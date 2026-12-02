@@ -5,13 +5,11 @@ on:
     branches: [main]
     paths:
       - 'website/**'
-      - 'functions/**'
       - '.github/workflows/deploy_website.yml'
   pull_request:
     branches: [main]
     paths:
       - 'website/**'
-      - 'functions/**'
       - '.github/workflows/deploy_website.yml'
   workflow_dispatch:
 
@@ -52,10 +50,6 @@ jobs:
         run: node website/check.mjs
       - name: Test release proxy
         run: node --test website/tests/*.test.mjs
-      - name: Bundle Pages Functions for direct uploads
-        run: |
-          npx --yes wrangler@4 pages functions build functions --outdir "$RUNNER_TEMP/echo-functions" --output-routes-path website/dist/_routes.json
-          cp "$RUNNER_TEMP/echo-functions/index.js" website/dist/_worker.js
       - name: Upload static website artifact
         uses: actions/upload-artifact@v6
         with:

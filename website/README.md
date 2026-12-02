@@ -32,7 +32,7 @@ node website/check.mjs
 
 检查覆盖双语页面结构、SEO 元数据、本地资源与锚点链接、截图替代文本等必要内容。它不替代浏览器操作或完整无障碍审核。
 
-**发布 `website/dist/` 内的内容。** HTML 源文件只有基础元数据，完整 SEO 由构建脚本注入，直接上传源码会漏掉这些发布产物。
+**推荐发布 `website/dist/` 内的内容。** 构建脚本生成完整 SEO 元数据、站点地图和 404 页面，并将版本代理一起放入发布目录。
 
 ## Cloudflare Pages 发布
 
@@ -53,7 +53,7 @@ node website/check.mjs
 3. 将官网改动推送到 `main`，或在 Actions 中选择 `main` 手动运行 **Publish Echoes Website**。
 4. 在 Pages 项目的 **Custom domains** 中添加 `echoesmusic.app`，完成下方域名步骤。
 
-向 `main` 推送 `website/**`、`functions/**` 或官网工作流改动时，CI 构建网站并将 Pages Functions 编译为 `_worker.js`。工作流的 `echoes-website` 附件包含完整站点，可以在现有 Direct Upload 项目的「创建部署」中上传 ZIP。配置了项目名和凭据后，CI 会自动上传 Pages。GHCR 镜像继续独立发布。
+向 `main` 推送 `website/**` 或官网工作流改动时，CI 构建网站。构建会将 `website/_worker.js` 和 `website/_routes.json` 原样复制到 `website/dist/`。工作流的 `echoes-website` 附件包含完整站点，可以在现有 Direct Upload 项目的「创建部署」中上传 ZIP。配置了项目名和凭据后，CI 会自动上传 Pages。GHCR 镜像继续独立发布。
 
 官方参考：[通过 CI 使用 Direct Upload](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)。
 
@@ -71,7 +71,7 @@ node website/check.mjs
 | Environment variable | `NODE_VERSION=22` |
 | Environment variable | `SITE_URL=https://echoesmusic.app/` |
 
-版本代理的 Functions 位于仓库根目录的 `functions/`。使用 Git 集成时请将 Root directory 留在仓库根目录，让 Pages 同时构建代理和网站。
+版本代理使用 [Pages Functions 高级模式](https://developers.cloudflare.com/pages/functions/advanced-mode/)。Pages 从发布目录加载 `_worker.js`，按照 `_routes.json` 将版本查询和安装包下载交给它处理。已有项目如果直接发布源码目录 `website/`，这两个文件也位于该目录内，重新部署后即可使用同一代理。上表的构建配置还会生成完整的 SEO 元数据、站点地图和 404 页面。
 
 Git 集成与 Actions Direct Upload 选择一种负责 Pages 部署，避免同一提交重复发布。选择 Git 集成时，保持仓库变量 `CLOUDFLARE_PAGES_PROJECT` 未设置，以跳过 Actions 的 Pages 上传；GHCR 镜像发布仍可由 Actions 负责。
 
@@ -166,7 +166,7 @@ node website/check.mjs
 
 代理只读取公开仓库 `Azincc/echo`。版本信息在边缘缓存 5 分钟，新发布的附件会随缓存刷新出现。新版客户端优先从官网获取最新版本，官网不可用时回退 GitHub。v1.1.1 及更早的客户端仍使用原有更新地址，可以直接用浏览器打开官网版本列表下载。
 
-在仓库根目录运行 `node website/build.mjs`，再运行 `npx wrangler@4 pages dev website/dist` 可同时预览页面与代理。Docker 或其他静态托管提供版本页面，由浏览器访问官方代理获取数据。页面不收集音乐服务器地址、账号或密码。
+在仓库根目录运行 `node website/build.mjs`，再运行 `npx wrangler@4 pages dev website/dist` 可同时预览页面与代理。要复现直接发布源码目录的配置，可运行 `npx wrangler@4 pages dev website`。打开本地 `/releases/` 可查看版本列表，访问 `/api/releases?page=1` 可查看同一份 JSON 数据。Docker 或其他静态托管提供版本页面，由浏览器访问官方代理获取数据。页面不收集音乐服务器地址、账号或密码。
 
 ## 文件说明
 
@@ -176,6 +176,7 @@ node website/check.mjs
 | `styles.css`、`script.js` | 共享响应式样式、导航和截图预览 |
 | `assets/` | Logo、真实截图及分享图 |
 | `build.mjs`、`check.mjs` | 静态产物生成与核心检查 |
+| `_worker.js`、`_routes.json` | Pages 版本代理及其请求路径 |
 | `serve.mjs` | 只供本机使用的预览服务 |
 | `dist/` | 自动生成的发布目录，不作为页面源码维护 |
 | `Dockerfile`、`nginx.conf`、`compose.yaml` | 容器构建、Nginx 与 Compose 配置 |
@@ -210,6 +211,6 @@ docker compose -f website/compose.yaml up -d --build
 
 This serves a local build at [http://localhost:8080/](http://localhost:8080/). For production, set the build-time `SITE_URL` to your public HTTPS URL. Setting an environment variable on a running container does not rewrite SEO metadata.
 
-For Cloudflare Pages, either configure Actions with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the `CLOUDFLARE_PAGES_PROJECT` repository variable for an existing Direct Upload project, or use Pages Git integration with build command `node website/build.mjs` and output directory `website/dist`. Choose one deployment method. Add `echoesmusic.app` in the Pages project's Custom domains before configuring DNS, then confirm HTTPS is active.
+For Cloudflare Pages, either configure Actions with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the `CLOUDFLARE_PAGES_PROJECT` repository variable for an existing Direct Upload project, or use Pages Git integration from the repository root with build command `node website/build.mjs` and output directory `website/dist`. Both publish the release proxy from `website/_worker.js` along with its `_routes.json`. Existing Pages projects that publish `website/` directly also load these files on deployment. Choose one deployment method. Add `echoesmusic.app` in the Pages project's Custom domains before configuring DNS, then confirm HTTPS is active.
 
 The workflow also publishes Linux AMD64 / ARM64 images to `ghcr.io/azincc/echo-website` after eligible pushes to `main`; pull requests only validate. Published images use `https://echoesmusic.app/` unless the `WEBSITE_SITE_URL` repository variable overrides it. Prebuilt images can be pulled after the first successful publication; anonymous pulls require a public package. Docker was unavailable locally, so container execution is delegated to the configured CI checks.

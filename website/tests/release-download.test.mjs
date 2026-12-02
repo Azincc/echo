@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { onRequest } from '../../functions/download/[tag]/[asset].js';
+import worker from '../_worker.js';
 
 const tag = 'v1.1.0';
 const asset = 'app-arm64-v8a-release.apk';
@@ -15,12 +15,10 @@ function request(t, upstream) {
     put: async (key, response) => { pointers.set(key.url, response); },
   }) };
   t.mock.method(globalThis, 'fetch', upstream);
-  return async (options = {}, params = { tag, asset }) => {
+  return async (options = {}, path = '/download/' + tag + '/' + asset) => {
     const pending = [];
-    const result = await onRequest({
-      request: new Request('https://echoesmusic.app/download/' + tag + '/' + asset, options),
-      params, waitUntil: (task) => pending.push(task),
-    });
+    const incoming = new Request('https://echoesmusic.app' + path, options);
+    const result = await worker.fetch(incoming, {}, { waitUntil: (task) => pending.push(task) });
     await Promise.all(pending);
     return result;
   };
@@ -84,8 +82,9 @@ test('rejects unrelated paths, methods and redirect hosts', async (t) => {
     return Response.redirect('https://example.org/asset', 302);
   });
   assert.equal((await download({ method: 'POST' })).status, 405);
-  assert.equal((await download({}, { tag, asset: '..%2fexample' })).status, 404);
-  assert.equal((await download({}, { tag: 'not-a-version', asset })).status, 404);
+  assert.equal((await download({}, '/download/' + tag + '/..%2fexample')).status, 404);
+  assert.equal((await download({}, '/download/not-a-version/' + asset)).status, 404);
+  assert.equal((await download({}, '/download/' + tag)).status, 404);
   assert.equal((await download()).status, 502);
   assert.equal(globalThis.fetch.mock.callCount(), 1);
 });

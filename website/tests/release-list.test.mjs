@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { onRequest } from '../../functions/api/releases/index.js';
+import worker from '../_worker.js';
+
+test('passes the public version page through to Pages static assets', async () => {
+  const request = new Request('https://preview.example.org/releases/');
+  const page = new Response('<h1>Releases</h1>', { headers: { 'Content-Type': 'text/html' } });
+  const env = { ASSETS: { fetch(received) {
+    assert.equal(received, request);
+    return page;
+  } } };
+  assert.equal(await worker.fetch(request, env, {}), page);
+});
 
 test('release history, latest and download links use the Pages origin', async (t) => {
   const saved = new Map();
@@ -25,10 +35,9 @@ test('release history, latest and download links use the Pages origin', async (t
     });
   });
   const site = 'https://preview.example.org';
-  const request = (path, method = 'GET') => onRequest({
-    request: new Request(site + path, { method }), waitUntil() {},
-  });
-  const list = await request('/api/releases');
+  const request = (path, method = 'GET') =>
+    worker.fetch(new Request(site + path, { method }), {}, { waitUntil() {} });
+  const list = await request('/api/releases?page=1');
   assert.equal(list.status, 200);
   assert.equal(list.headers.get('Link'), `<${site}/api/releases?page=2>; rel="next"`);
   const [item] = await list.json();

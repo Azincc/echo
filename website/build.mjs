@@ -121,7 +121,8 @@ export async function buildSite(value = process.env.SITE_URL || defaultSiteUrl) 
       await mkdir(join(output, directory), { recursive: true });
       await writeFile(join(output, directory, 'index.html'), addSeo(html, language, siteUrl, section));
     })),
-    ...['styles.css', 'script.js', 'releases.js', '_headers'].map((file) => cp(join(sourceRoot, file), join(output, file))),
+    ...['styles.css', 'script.js', 'releases.js', '_headers', '_worker.js', '_routes.json']
+      .map((file) => cp(join(sourceRoot, file), join(output, file))),
     cp(join(sourceRoot, 'assets'), join(output, 'assets'), { recursive: true }),
     writeFile(join(output, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${new URL('sitemap.xml', siteUrl).href}\n`),
     writeFile(join(output, 'sitemap.xml'), sitemap(siteUrl)),

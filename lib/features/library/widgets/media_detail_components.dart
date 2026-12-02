@@ -164,7 +164,10 @@ class MediaDetailArtwork extends StatelessWidget {
     if (heroTag != null) {
       artwork = Hero(
         tag: heroTag!,
-        transitionOnUserGestures: true,
+        // Android's predictive back preview moves the whole detail page.
+        // Keep the cover inside that page while the gesture is held.
+        transitionOnUserGestures:
+            Theme.of(context).platform != TargetPlatform.android,
         // The list thumbnail is already decoded even when the larger detail
         // image is still loading. Use it for the duration of the flight.
         flightShuttleBuilder: (context, animation, direction, from, to) {

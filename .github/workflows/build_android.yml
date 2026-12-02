@@ -2,6 +2,11 @@ name: Build Android
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to rebuild and publish (optional)
+        type: string
+        required: false
   push:
     tags:
       - 'v*'
@@ -15,8 +20,17 @@ env:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_NAME: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: subosito/flutter-action@v2
         id: flutter-action
         with:
@@ -24,6 +38,9 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
           pub-cache: true
+
+      - name: Select JDK for Flutter Android builds
+        run: flutter config --jdk-dir "$JAVA_HOME"
 
       - name: Cache Gradle packages
         uses: actions/cache@v5
@@ -68,7 +85,7 @@ jobs:
         run: flutter pub get
 
       - name: Verify tag matches pubspec version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE_NAME != ''
         run: |
           pubspec_version=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | cut -d'+' -f1)
           if [[ -z "$pubspec_version" ]]; then
@@ -76,8 +93,8 @@ jobs:
             exit 1
           fi
           expected_tag="v${pubspec_version}"
-          if [[ "${GITHUB_REF_NAME}" != "${expected_tag}" ]]; then
-            echo "Tag ${GITHUB_REF_NAME} does not match pubspec version ${pubspec_version}"
+          if [[ "$RELEASE_NAME" != "${expected_tag}" ]]; then
+            echo "Tag $RELEASE_NAME does not match pubspec version ${pubspec_version}"
             exit 1
           fi
 
@@ -87,21 +104,10 @@ jobs:
       - name: Build APK (split per ABI)
         run: flutter build apk --release --no-pub --split-per-abi
 
-      - name: Get version name
-        id: version
-        run: |
-          if [[ "${{ github.ref_type }}" == "tag" ]]; then
-            echo "name=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-          else
-            version=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | cut -d'+' -f1)
-            echo "name=v${version}" >> $GITHUB_OUTPUT
-          fi
-
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE_NAME != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_NAME: ${{ github.ref_name }}
         run: |
           assets=(
             "build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"

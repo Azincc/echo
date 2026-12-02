@@ -12,7 +12,6 @@ import '../../../providers/api_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/metadata_cache_provider.dart';
-import '../../../providers/navigation_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
 import '../../../widgets/song_list_item.dart';
@@ -20,13 +19,21 @@ import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import '../utils/library_sorting.dart';
 import '../widgets/media_detail_components.dart';
+import '../widgets/media_detail_scaffold.dart';
 import '../widgets/playlist_manage_dialogs.dart';
 import '../widgets/playlist_options_sheet.dart';
 
 class PlaylistDetailPage extends ConsumerStatefulWidget {
-  const PlaylistDetailPage({super.key, required this.playlistId});
+  const PlaylistDetailPage({
+    super.key,
+    required this.playlistId,
+    this.initialPlaylist,
+    this.heroTag,
+  });
 
   final String playlistId;
+  final Playlist? initialPlaylist;
+  final Object? heroTag;
 
   @override
   ConsumerState<PlaylistDetailPage> createState() => _PlaylistDetailPageState();
@@ -60,6 +67,9 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       playlistDetailLoadFailedProvider(widget.playlistId),
     );
     final currentPlaylist = playlistAsync.valueOrNull;
+    final playlist =
+        currentPlaylist ??
+        (playlistAsync.isLoading ? widget.initialPlaylist : null);
     _scheduleSelectionResetIfStale(currentPlaylist);
     final hasActiveLibrary = ref.watch(
       authStateProvider.select((state) {
@@ -95,39 +105,31 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
               ),
             ],
           )
-        : EchoTopBar.back(
-            context: context,
-            title: '歌单',
-            actions: <Widget>[
-              EchoIconButton(
-                icon: AppIcons.selectAll,
-                label: '管理歌单歌曲',
-                onPressed:
-                    currentPlaylist == null ||
-                        currentSongCount == 0 ||
-                        _isRemovingSongs
-                    ? null
-                    : () => _enterSelectionMode(currentPlaylist),
-              ),
-              EchoIconButton(
-                icon: AppIcons.sort,
-                label: '歌曲排序：${_sortOption.label}',
-                onPressed: currentPlaylist == null || _isRemovingSongs
-                    ? null
-                    : _selectSortOption,
-              ),
-              EchoIconButton(
-                icon: AppIcons.more,
-                label: '歌单操作',
-                onPressed: currentPlaylist == null || _isRemovingSongs
-                    ? null
-                    : () => _showPlaylistActions(
-                        currentPlaylist,
-                        hasActiveLibrary,
-                      ),
-              ),
-            ],
-          );
+        : null;
+    final actions = <Widget>[
+      EchoIconButton(
+        icon: AppIcons.selectAll,
+        label: '管理歌单歌曲',
+        onPressed:
+            currentPlaylist == null || currentSongCount == 0 || _isRemovingSongs
+            ? null
+            : () => _enterSelectionMode(currentPlaylist),
+      ),
+      EchoIconButton(
+        icon: AppIcons.sort,
+        label: '歌曲排序：${_sortOption.label}',
+        onPressed: currentPlaylist == null || _isRemovingSongs
+            ? null
+            : _selectSortOption,
+      ),
+      EchoIconButton(
+        icon: AppIcons.more,
+        label: '歌单操作',
+        onPressed: currentPlaylist == null || _isRemovingSongs
+            ? null
+            : () => _showPlaylistActions(currentPlaylist, hasActiveLibrary),
+      ),
+    ];
 
     return PopScope<void>(
       canPop: !_selectionMode,
@@ -137,13 +139,18 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
         }
       },
       child: VisibleRemoteRetryScope(
-        branchIndex: libraryBranchIndex,
         debugLabel: 'playlist_detail_page',
         shouldRetry: (ref) => loadFailed || playlistAsync.hasError,
         onRetry: (ref) =>
             ref.invalidate(playlistDetailProvider(widget.playlistId)),
-        child: EchoScaffold(
-          topBar: topBar,
+        child: MediaDetailScaffold(
+          category: '歌单',
+          name: playlist?.name,
+          selectionBar: topBar,
+          actions: actions,
+          loadingView: playlist == null && playlistAsync.isLoading
+              ? const MediaDetailLoadingView()
+              : null,
           bottomBar: _selectionMode && currentPlaylist != null
               ? _PlaylistSelectionBar(
                   selectedCount: _selectedSongIndexes.length,
@@ -153,47 +160,53 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
                       : () => _confirmBatchRemoval(currentPlaylist),
                 )
               : null,
-          body: playlistAsync.when(
-            data: (playlist) {
-              if (playlist == null) {
-                return loadFailed
-                    ? EchoErrorState(
-                        title: '歌单加载失败',
-                        description: '无法读取歌单详情。请检查网络后重试。',
-                        actionLabel: '重试',
-                        onAction: _retry,
-                      )
-                    : const EchoEmptyState(
-                        title: '歌单不存在',
-                        description: '这个歌单可能已经被删除，或当前服务器不再提供它。',
-                        icon: AppIcons.playlist,
-                      );
-              }
+          bodyBuilder: (titleKey) {
+            if (playlist == null) {
+              return loadFailed || playlistAsync.hasError
+                  ? EchoErrorState(
+                      title: '歌单加载失败',
+                      description: '无法读取歌单详情。请检查网络后重试。',
+                      actionLabel: '重试',
+                      onAction: _retry,
+                    )
+                  : const EchoEmptyState(
+                      title: '歌单不存在',
+                      description: '这个歌单可能已经被删除，或当前服务器不再提供它。',
+                      icon: AppIcons.playlist,
+                    );
+            }
 
-              final entries = _sortPlaylistEntries(
-                playlist.songs ?? const <Song>[],
-                _sortOption,
-              );
-              final songs = entries
-                  .map((entry) => entry.song)
-                  .toList(growable: false);
-              return Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1400),
-                  child: CustomScrollView(
-                    slivers: <Widget>[
-                      SliverToBoxAdapter(
-                        child: _PlaylistIdentityHeader(
-                          playlist: playlist,
-                          songs: songs,
-                          onPlay: songs.isEmpty
-                              ? null
-                              : () => ref
-                                    .read(playerProvider.notifier)
-                                    .playQueue(songs),
-                        ),
+            final entries = _sortPlaylistEntries(
+              currentPlaylist?.songs ?? const <Song>[],
+              _sortOption,
+            );
+            final songs = entries
+                .map((entry) => entry.song)
+                .toList(growable: false);
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1400),
+                child: CustomScrollView(
+                  slivers: <Widget>[
+                    SliverToBoxAdapter(
+                      child: _PlaylistIdentityHeader(
+                        playlist: playlist,
+                        songCount: currentPlaylist == null
+                            ? playlist.songCount
+                            : songs.length,
+                        titleKey: titleKey,
+                        heroTag: widget.heroTag,
+                        onPlay: songs.isEmpty
+                            ? null
+                            : () => ref
+                                  .read(playerProvider.notifier)
+                                  .playQueue(songs),
                       ),
+                    ),
+                    if (currentPlaylist == null)
+                      const MediaDetailLoadingSliver()
+                    else ...[
                       if (loadFailed)
                         SliverToBoxAdapter(
                           child: Padding(
@@ -269,31 +282,24 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
                             );
                           }, childCount: songs.length),
                         ),
-                      SliverToBoxAdapter(
-                        child: SizedBox(
-                          key: const ValueKey<String>(
-                            'playlist-detail-bottom-spacer',
-                          ),
-                          height:
-                              context.echoSpacing.xxl +
-                              (_selectionMode
-                                  ? 0
-                                  : context.echoShellBottomObstruction),
-                        ),
-                      ),
                     ],
-                  ),
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        key: const ValueKey<String>(
+                          'playlist-detail-bottom-spacer',
+                        ),
+                        height:
+                            context.echoSpacing.xxl +
+                            (_selectionMode
+                                ? 0
+                                : context.echoShellBottomObstruction),
+                      ),
+                    ),
+                  ],
                 ),
-              );
-            },
-            loading: () => const MediaDetailLoadingView(),
-            error: (error, stackTrace) => EchoErrorState(
-              title: '歌单加载失败',
-              description: '无法读取歌单详情。请检查网络后重试。',
-              actionLabel: '重试',
-              onAction: _retry,
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -882,12 +888,16 @@ class _PlaylistSelectionBar extends StatelessWidget {
 class _PlaylistIdentityHeader extends StatelessWidget {
   const _PlaylistIdentityHeader({
     required this.playlist,
-    required this.songs,
+    required this.songCount,
+    required this.heroTag,
+    required this.titleKey,
     required this.onPlay,
   });
 
   final Playlist playlist;
-  final List<Song> songs;
+  final int songCount;
+  final Object? heroTag;
+  final Key titleKey;
   final VoidCallback? onPlay;
 
   @override
@@ -907,7 +917,7 @@ class _PlaylistIdentityHeader extends StatelessWidget {
               child: MediaDetailArtwork(
                 coverArtId: playlist.coverArt,
                 semanticLabel: '${playlist.name} 封面',
-                heroTag: 'playlist-cover-${playlist.id}',
+                heroTag: heroTag,
                 requestSize: 480,
               ),
             );
@@ -915,6 +925,7 @@ class _PlaylistIdentityHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Semantics(
+                  key: titleKey,
                   header: true,
                   child: Text(
                     playlist.name,
@@ -931,7 +942,7 @@ class _PlaylistIdentityHeader extends StatelessWidget {
                   runSpacing: context.echoSpacing.xxs,
                   children: <Widget>[
                     Text(
-                      '${songs.length} 首',
+                      '$songCount 首',
                       style: context.echoTypography.metadata.copyWith(
                         color: context.echoColors.muted,
                       ),

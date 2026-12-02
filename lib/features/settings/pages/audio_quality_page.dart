@@ -26,9 +26,9 @@ class AudioQualityPage extends ConsumerWidget {
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
             padding: EdgeInsets.fromLTRB(
-              context.echoSpacing.md,
+              context.echoPageHorizontalPadding,
               context.echoSpacing.sm,
-              context.echoSpacing.md,
+              context.echoPageHorizontalPadding,
               context.echoSpacing.xxl + context.echoShellBottomObstruction,
             ),
             children: <Widget>[
@@ -36,23 +36,39 @@ class AudioQualityPage extends ConsumerWidget {
                 level: EchoSurfaceLevel.raised,
                 borderColor: context.echoColors.controlBoundary,
                 padding: EdgeInsets.all(context.echoSpacing.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Text('当前播放策略', style: context.echoTypography.headline),
-                    SizedBox(height: context.echoSpacing.sm),
-                    _StatusLine(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final stackStatus =
+                        constraints.maxWidth < 340 ||
+                        MediaQuery.textScalerOf(context).scale(1) > 1.35;
+                    final networkStatus = _StatusLine(
                       icon: _networkIcon(networkType),
-                      label: '网络',
+                      label: '当前网络',
                       value: _networkName(networkType),
-                    ),
-                    SizedBox(height: context.echoSpacing.xs),
-                    _StatusLine(
+                    );
+                    final qualityStatus = _StatusLine(
                       icon: AppIcons.quality,
                       label: '生效音质',
                       value: effectiveQuality.displayName,
-                    ),
-                  ],
+                    );
+                    if (stackStatus) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          networkStatus,
+                          SizedBox(height: context.echoSpacing.xs),
+                          qualityStatus,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: <Widget>[
+                        Expanded(child: networkStatus),
+                        SizedBox(width: context.echoSpacing.sm),
+                        Expanded(child: qualityStatus),
+                      ],
+                    );
+                  },
                 ),
               ),
               SizedBox(height: context.echoSpacing.xl),

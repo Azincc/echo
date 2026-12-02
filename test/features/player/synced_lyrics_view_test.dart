@@ -74,8 +74,8 @@ void main() {
     );
     expect(activeStyle.style.fontSize, 22);
     expect(activeStyle.style.fontWeight, FontWeight.w700);
-    expect(inactiveStyle.style.fontSize, 17);
-    expect(inactiveStyle.style.fontWeight, FontWeight.w500);
+    expect(inactiveStyle.style.fontSize, activeStyle.style.fontSize);
+    expect(inactiveStyle.style.fontWeight, activeStyle.style.fontWeight);
     expect(activeStyle.duration, Duration.zero);
 
     final activeMarker = tester.widget<AnimatedOpacity>(
@@ -98,144 +98,21 @@ void main() {
     expect(seeks, <Duration>[const Duration(seconds: 3)]);
   });
 
-  testWidgets('edge softening filters lyric glyphs without blurring backdrop', (
+  testWidgets('one viewport mask softens the edges of the lyric list', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 640);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-
-    final longLyrics = StructuredLyrics(
-      synced: true,
-      lines: <LyricsLine>[
-        for (var index = 0; index < 30; index += 1)
-          LyricsLine(startMs: index * 1000, value: 'Lyric line $index'),
-      ],
-    );
-
     await tester.pumpWidget(
-      buildSubject(
-        position: const Duration(seconds: 15),
-        onSeek: (_) async {},
-        subjectLyrics: longLyrics,
-      ),
+      buildSubject(position: Duration.zero, onSeek: (_) async {}),
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(BackdropFilter), findsNothing);
-    final textFilters = find.byWidgetPredicate((widget) {
-      final key = widget.key;
-      return widget is ImageFiltered &&
-          key is ValueKey<String> &&
-          key.value.startsWith('lyrics-text-filter-');
-    });
-    expect(textFilters, findsWidgets);
-    final enabledTextFilters = find.byWidgetPredicate((widget) {
-      final key = widget.key;
-      return widget is ImageFiltered &&
-          widget.enabled &&
-          key is ValueKey<String> &&
-          key.value.startsWith('lyrics-text-filter-');
-    });
-    expect(enabledTextFilters, findsWidgets);
-    expect(
-      find.descendant(
-        of: textFilters,
-        matching: find.byType(AnimatedDefaultTextStyle),
-      ),
-      findsWidgets,
+    final mask = find.ancestor(
+      of: find.byType(ScrollablePositionedList),
+      matching: find.byType(ShaderMask),
     );
-    final lineMarkers = find.byWidgetPredicate((widget) {
-      final key = widget.key;
-      return widget is AnimatedOpacity &&
-          key is ValueKey<String> &&
-          key.value.startsWith('lyrics-line-marker-');
-    });
-    expect(
-      find.descendant(of: textFilters, matching: lineMarkers),
-      findsNothing,
-    );
-    final softenedText = find.byWidgetPredicate((widget) {
-      final key = widget.key;
-      return widget is Opacity &&
-          widget.opacity < 1 &&
-          key is ValueKey<String> &&
-          key.value.startsWith('lyrics-text-softening-');
-    });
-    expect(softenedText, findsWidgets);
-    final softenedOpacities = softenedText
-        .evaluate()
-        .map((element) => (element.widget as Opacity).opacity)
-        .toList(growable: false);
-    expect(softenedOpacities.any((opacity) => opacity <= 0.05), isTrue);
-    expect(
-      softenedOpacities.any((opacity) => opacity >= 0.9 && opacity < 1),
-      isTrue,
-    );
-
-    final currentText = tester.widget<Opacity>(
-      find.byKey(const ValueKey<String>('lyrics-text-softening-15')),
-    );
-    expect(currentText.opacity, 1);
-    expect(
-      tester
-          .widget<ImageFiltered>(
-            find.byKey(const ValueKey<String>('lyrics-text-filter-15')),
-          )
-          .enabled,
-      isFalse,
-    );
-
-    await tester.pumpWidget(
-      buildSubject(
-        position: Duration.zero,
-        onSeek: (_) async {},
-        subjectLyrics: longLyrics,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<Opacity>(
-            find.byKey(const ValueKey<String>('lyrics-text-softening-0')),
-          )
-          .opacity,
-      1,
-    );
-    expect(
-      tester
-          .widget<ImageFiltered>(
-            find.byKey(const ValueKey<String>('lyrics-text-filter-0')),
-          )
-          .enabled,
-      isFalse,
-    );
-
-    await tester.pumpWidget(
-      buildSubject(
-        position: const Duration(milliseconds: 29500),
-        onSeek: (_) async {},
-        subjectLyrics: longLyrics,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<Opacity>(
-            find.byKey(const ValueKey<String>('lyrics-text-softening-29')),
-          )
-          .opacity,
-      1,
-    );
-    expect(
-      tester
-          .widget<ImageFiltered>(
-            find.byKey(const ValueKey<String>('lyrics-text-filter-29')),
-          )
-          .enabled,
-      isFalse,
-    );
+    expect(mask, findsOneWidget);
+    expect(tester.widget<ShaderMask>(mask).blendMode, BlendMode.dstIn);
+    expect(find.byType(ImageFiltered), findsNothing);
   });
 
   testWidgets('invisible current lines do not show the emphasis rail', (
@@ -363,7 +240,9 @@ void main() {
     expect(markerRect.left, greaterThan(textRect.right));
   });
 
-  testWidgets('line state morphs over the 220ms state token', (tester) async {
+  testWidgets('highlight animates scale and color without reflowing lyrics', (
+    tester,
+  ) async {
     final position = ValueNotifier<Duration>(
       const Duration(milliseconds: 1200),
     );
@@ -404,6 +283,27 @@ void main() {
       const Duration(milliseconds: 220),
     );
 
+    final row = find.byKey(const ValueKey<String>('lyrics-line-1'));
+    final initialHeight = tester.getSize(row).height;
+    final initialColor = _resolvedTextStyle(
+      tester,
+      const ValueKey<String>('lyrics-primary-style-1'),
+    ).color;
+    double lineScale(int index) {
+      return tester
+          .widgetList<ScaleTransition>(
+            find.ancestor(
+              of: find.byKey(ValueKey<String>('lyrics-primary-$index')),
+              matching: find.byType(ScaleTransition),
+            ),
+          )
+          .first
+          .scale
+          .value;
+    }
+
+    expect(lineScale(1), 1);
+    expect(lineScale(2), closeTo(0.82, 0.001));
     position.value = const Duration(milliseconds: 2500);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 110));
@@ -416,8 +316,12 @@ void main() {
       tester,
       const ValueKey<String>('lyrics-primary-style-1'),
     );
-    expect(becomingCurrent.fontSize, inExclusiveRange(17, 22));
-    expect(becomingInactive.fontSize, inExclusiveRange(17, 22));
+    expect(becomingCurrent.fontSize, 22);
+    expect(becomingInactive.fontSize, 22);
+    expect(becomingInactive.color, isNot(initialColor));
+    expect(lineScale(1), inExclusiveRange(0.82, 1));
+    expect(lineScale(2), inExclusiveRange(0.82, 1));
+    expect(tester.getSize(row).height, initialHeight);
 
     await tester.pump(const Duration(milliseconds: 110));
     expect(
@@ -432,8 +336,11 @@ void main() {
         tester,
         const ValueKey<String>('lyrics-primary-style-1'),
       ).fontSize,
-      17,
+      22,
     );
+    expect(lineScale(1), closeTo(0.82, 0.001));
+    expect(lineScale(2), 1);
+    expect(tester.getSize(row).height, initialHeight);
   });
 
   testWidgets(
@@ -453,6 +360,7 @@ void main() {
       );
       final position = ValueNotifier<Duration>(const Duration(seconds: 8));
       addTearDown(position.dispose);
+      final playedLines = <Duration>[];
 
       await tester.pumpWidget(
         MaterialApp(
@@ -464,7 +372,8 @@ void main() {
                 return SyncedLyricsSurface(
                   lyrics: longLyrics,
                   position: value,
-                  onSeek: (_) async {},
+                  onSeek: (_) async => fail('The timestamp plays the line'),
+                  onPlayLine: (target) async => playedLines.add(target),
                 );
               },
             ),
@@ -494,11 +403,35 @@ void main() {
       );
 
       await tester.pump(const Duration(seconds: 3));
+      expect(find.text('回到当前'), findsOneWidget);
+      expect(
+        tester.state<ScrollableState>(scrollable).position.pixels,
+        closeTo(pausedOffset, 0.5),
+      );
+      await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(
         tester.state<ScrollableState>(scrollable).position.pixels,
         isNot(closeTo(pausedOffset, 0.5)),
       );
+      expect(find.text('回到当前'), findsNothing);
+
+      await tester.drag(list, const Offset(0, 120));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('回到当前'));
+      await tester.pumpAndSettle();
+      expect(find.text('回到当前'), findsNothing);
+      expect(playedLines, isEmpty);
+
+      await tester.drag(list, const Offset(0, 160));
+      await tester.pumpAndSettle();
+      final playLine = find.bySemanticsLabel(RegExp('播放此行'));
+      final label = tester.getSemantics(playLine).label;
+      final seconds = int.parse(label.split(':').last);
+      await tester.tap(playLine);
+      await tester.pumpAndSettle();
+      expect(playedLines, [Duration(seconds: seconds)]);
+      expect(find.text('回到当前'), findsNothing);
     },
   );
 }

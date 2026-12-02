@@ -11,9 +11,6 @@ import 'gd_music_provider.dart';
 /// Search type: keyword, artist, album, or playlist ID
 enum ExploreSearchType { song, artist, album, playlist }
 
-/// Search mode: local (Navidrome library) or remote (online sources)
-enum ExploreSearchMode { local, remote }
-
 // ── Remote search state ──
 
 @immutable
@@ -78,6 +75,7 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
   final Ref _ref;
   final Duration retryTimeout;
   final Duration initialRetryDelay;
+  int _generation = 0;
 
   ExploreRemoteSearchNotifier(
     this._ref, {
@@ -92,6 +90,7 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
     required ExploreSearchType type,
   }) async {
     final q = keyword.trim();
+    final generation = ++_generation;
     if (q.isEmpty) {
       state = const ExploreRemoteState();
       return;
@@ -105,44 +104,36 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
       hasMore: true,
     );
 
-    await _fetchPage(1);
+    await _fetchPage(1, generation);
   }
 
   /// Load the next page (called by scroll listener).
   Future<void> loadNextPage() async {
     if (state.isLoading || !state.hasMore || state.query.isEmpty) return;
     state = state.copyWith(isLoading: true, clearError: true);
-    await _fetchPage(state.page + 1);
-  }
-
-  /// Change the remote source and re-search.
-  Future<void> changeSource(String source) async {
-    if (state.query.isEmpty) {
-      state = state.copyWith(source: source);
-      return;
-    }
-    await search(keyword: state.query, source: source, type: state.searchType);
+    await _fetchPage(state.page + 1, _generation);
   }
 
   /// Reset all state.
   void reset() {
+    _generation++;
     state = const ExploreRemoteState();
   }
 
   /// Fetch a single page with auto-retry on error.
-  Future<void> _fetchPage(int page) async {
+  Future<void> _fetchPage(int page, int generation) async {
     final stopwatch = Stopwatch()..start();
     Object? lastError;
     var attempt = 0;
 
     while (stopwatch.elapsed < retryTimeout) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       final remaining = retryTimeout - stopwatch.elapsed;
       try {
         final results = await _requestPage(page).timeout(remaining);
 
-        if (!mounted) return;
-        if (results.isEmpty) {
+        if (!mounted || generation != _generation) return;
+        if (page == 1 && results.isEmpty) {
           throw const _EmptyGdStudioResponse();
         }
 
@@ -159,7 +150,7 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
         return;
       } catch (e) {
         lastError = e;
-        if (!mounted) return;
+        if (!mounted || generation != _generation) return;
         attempt += 1;
         final retryRemaining = retryTimeout - stopwatch.elapsed;
         if (retryRemaining <= Duration.zero) break;
@@ -174,12 +165,11 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
         final delay = _retryDelay(attempt, retryRemaining);
         if (delay > Duration.zero) {
           await Future.delayed(delay);
-          if (!mounted) return;
         }
       }
     }
 
-    if (!mounted) return;
+    if (!mounted || generation != _generation) return;
     state = state.copyWith(
       isLoading: false,
       error: lastError is _EmptyGdStudioResponse
@@ -220,10 +210,6 @@ class _EmptyGdStudioResponse implements Exception {
 }
 
 // ── Providers ──
-
-final exploreSearchModeProvider = StateProvider<ExploreSearchMode>(
-  (ref) => ExploreSearchMode.remote,
-);
 
 final exploreSearchTypeProvider = StateProvider<ExploreSearchType>(
   (ref) => ExploreSearchType.song,

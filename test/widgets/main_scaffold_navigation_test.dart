@@ -1,5 +1,15 @@
+import 'dart:async';
+
+import 'package:echoes/app.dart';
+import 'package:echoes/core/design/components/echo_page_route.dart';
+import 'package:echoes/providers/auth_provider.dart';
+import 'package:echoes/data/sources/remote/embed_service_client.dart';
+import 'package:echoes/providers/download_provider.dart';
+import 'package:echoes/providers/offline_download_provider.dart';
 import 'package:echoes/core/theme/app_theme.dart';
+import 'package:echoes/providers/home_layout_provider.dart';
 import 'package:echoes/providers/navigation_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:echoes/widgets/main_scaffold.dart';
 import 'package:echoes/widgets/echo_app_shell/echo_network_status_bar.dart';
 import 'package:flutter/material.dart';
@@ -9,19 +19,40 @@ import 'package:go_router/go_router.dart';
 
 void main() {
   group('MainScaffold back decision', () {
-    test('keeps the established five-level priority', () {
+    testWidgets(
+      'back targets the visible branch and preserves the hidden detail',
+      (tester) async {
+        await _pumpMainScaffold(tester);
+        Future<EchoPageRoute<void>> openDetail(String page) async {
+          final context = tester.element(find.text('$page root'));
+          final route = EchoPageRoute<void>(
+            context: context,
+            builder: (_) => _BranchPage('$page detail'),
+          );
+          Navigator.of(context).push(route);
+          await tester.pumpAndSettle();
+          return route;
+        }
+
+        final homeDetail = await openDetail('Home');
+        await tester.tap(find.bySemanticsLabel('我的'));
+        await tester.pumpAndSettle();
+        final libraryDetail = await openDetail('Library');
+        expect(homeDetail.popGestureEnabled, isFalse);
+        expect(libraryDetail.popGestureEnabled, isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Library root'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Home detail'), findsOneWidget);
+        expect(homeDetail.popGestureEnabled, isTrue);
+      },
+    );
+
+    test('checks the root and branch before switching home or leaving', () {
       expect(
         resolveEchoBackAction(
-          drawerOpen: true,
-          rootCanPop: true,
-          branchCanPop: true,
-          currentBranchIndex: libraryBranchIndex,
-        ),
-        EchoBackAction.closeDrawer,
-      );
-      expect(
-        resolveEchoBackAction(
-          drawerOpen: false,
           rootCanPop: true,
           branchCanPop: true,
           currentBranchIndex: libraryBranchIndex,
@@ -30,7 +61,6 @@ void main() {
       );
       expect(
         resolveEchoBackAction(
-          drawerOpen: false,
           rootCanPop: false,
           branchCanPop: true,
           currentBranchIndex: libraryBranchIndex,
@@ -39,7 +69,6 @@ void main() {
       );
       expect(
         resolveEchoBackAction(
-          drawerOpen: false,
           rootCanPop: false,
           branchCanPop: false,
           currentBranchIndex: libraryBranchIndex,
@@ -48,7 +77,6 @@ void main() {
       );
       expect(
         resolveEchoBackAction(
-          drawerOpen: false,
           rootCanPop: false,
           branchCanPop: false,
           currentBranchIndex: discoverBranchIndex,
@@ -58,46 +86,90 @@ void main() {
     });
   });
 
-  group('MainScaffold destination mapping', () {
-    testWidgets('page drawer trigger is compact-only', (tester) async {
-      Future<void> pumpAtWidth(double width) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = Size(width, 800);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.light(),
-            home: Builder(
-              builder: (context) => Text(
-                shouldShowPageDrawerTrigger(context) ? 'compact' : 'wide',
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
+  testWidgets(
+    'legacy Explore opens search and account routes remain reachable',
+    (tester) async {
+      final auth = _RouteAuth();
+      final container = ProviderContainer(
+        overrides: [authStateProvider.overrideWith((_) => auth)],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(routerProvider);
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      final context = tester.element(find.byType(SizedBox).last);
+      Future<String> resolve(String location) async {
+        router.go(location);
+        final match = await router.routeInformationParser
+            .parseRouteInformationWithDependencies(
+              router.routeInformationProvider.value,
+              context,
+            );
+        expect(match.isError, isFalse);
+        return match.uri.toString();
       }
 
-      addTearDown(tester.view.reset);
-      await pumpAtWidth(599);
-      expect(find.text('compact'), findsOneWidget);
+      expect(await resolve('/explore'), '/home/search?source=explore');
+      expect(await resolve('/library/edit/demo'), '/library/edit/demo');
+      expect(await resolve('/login?add=true'), '/login?add=true');
+      await auth.logout();
+      expect(await resolve('/home'), '/login');
+    },
+  );
 
-      await pumpAtWidth(600);
-      expect(find.text('wide'), findsOneWidget);
-    });
-
-    test('keeps fixed branch indices while Explore is dynamically visible', () {
-      expect(
-        echoMainDestinations(
-          showExploreTab: true,
-        ).map((destination) => destination.branchIndex),
-        <int>[discoverBranchIndex, exploreBranchIndex, libraryBranchIndex],
-      );
-      expect(
-        echoMainDestinations(
-          showExploreTab: false,
-        ).map((destination) => destination.branchIndex),
-        <int>[discoverBranchIndex, libraryBranchIndex],
-      );
-    });
+  group('MainScaffold destination mapping', () {
+    testWidgets(
+      'the library activity dot follows device and server downloads',
+      (tester) async {
+        final downloads = StreamController<int>.broadcast();
+        final jobs = StreamController<List<EmbedJobStatus>>.broadcast();
+        addTearDown(downloads.close);
+        addTearDown(jobs.close);
+        final harness = await _pumpMainScaffold(
+          tester,
+          downloads: downloads.stream,
+          jobs: jobs.stream,
+        );
+        final dot = find.byKey(const ValueKey('echo-navigation-activity-1'));
+        final accessible = find.bySemanticsLabel('我的，有下载任务进行中');
+        expect(dot, findsNothing);
+        downloads.add(2);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(dot), const Size.square(6));
+        expect(accessible, findsOneWidget);
+        final date = DateTime(2026);
+        jobs.add([
+          EmbedJobStatus(
+            jobId: '1',
+            status: 'queued',
+            createdAt: date,
+            updatedAt: date,
+          ),
+        ]);
+        downloads.add(0);
+        await tester.pumpAndSettle();
+        for (final width in [680.0, 960.0]) {
+          tester.view.physicalSize = Size(width, 800);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(dot), const Size.square(6));
+          expect(accessible, findsOneWidget);
+        }
+        await harness.container
+            .read(homeLayoutProvider.notifier)
+            .setLibraryMerged(true);
+        await tester.pumpAndSettle();
+        expect(dot, findsNothing);
+        await harness.container
+            .read(homeLayoutProvider.notifier)
+            .setLibraryMerged(false);
+        await tester.pumpAndSettle();
+        expect(dot, findsOneWidget);
+        jobs.add([]);
+        await tester.pumpAndSettle();
+        expect(dot, findsNothing);
+        expect(accessible, findsNothing);
+        expect(find.bySemanticsLabel('我的'), findsOneWidget);
+      },
+    );
 
     testWidgets('preserves branch stacks and resets a reselected branch', (
       tester,
@@ -109,6 +181,25 @@ void main() {
       expect(find.text('Home detail'), findsOneWidget);
 
       await tester.tap(find.bySemanticsLabel('我的'));
+      await tester.pump();
+      final entryFade = tester.widget<FadeTransition>(
+        find
+            .descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('Library root'),
+                    matching: find.byType(AnimatedOpacity),
+                  )
+                  .first,
+              matching: find.byType(FadeTransition),
+            )
+            .first,
+      );
+      expect(entryFade.opacity.value, lessThan(1));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(entryFade.opacity.value, inExclusiveRange(0.72, 1));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(entryFade.opacity.value, 1);
       await tester.pumpAndSettle();
       expect(find.text('Library root'), findsOneWidget);
       expect(
@@ -131,57 +222,56 @@ void main() {
     });
 
     testWidgets(
-      'hiding active Explore falls back to Home and syncs visibility',
+      'merging My Library returns home and keeps the player and network status',
       (tester) async {
         final harness = await _pumpMainScaffold(tester);
-
-        await tester.tap(find.bySemanticsLabel('探索'));
-        await tester.pumpAndSettle();
-        expect(find.text('Explore root'), findsOneWidget);
-        expect(
-          harness.container.read(currentVisibleBranchIndexProvider),
-          exploreBranchIndex,
-        );
-
-        harness.router.go('/explore/detail');
-        await tester.pumpAndSettle();
-        expect(find.text('Explore detail'), findsOneWidget);
-
-        harness.showExplore.value = false;
-        await tester.pumpAndSettle();
-
-        expect(find.text('Home root'), findsOneWidget);
         expect(find.bySemanticsLabel('探索'), findsNothing);
+        await tester.tap(find.bySemanticsLabel('我的'));
+        await tester.pumpAndSettle();
+        expect(find.text('Library root'), findsOneWidget);
+        final settings = harness.container.read(homeLayoutProvider.notifier);
+        await settings.setLibraryMerged(true);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('echo-compact-navigation')),
+          findsNothing,
+        );
+        expect(find.text('Home root'), findsOneWidget);
+        expect(find.text('Player controls'), findsOneWidget);
+        expect(find.textContaining('离线'), findsWidgets);
         expect(
           harness.container.read(currentVisibleBranchIndexProvider),
           discoverBranchIndex,
         );
 
-        harness.showExplore.value = true;
+        await settings.setLibraryMerged(false);
         await tester.pumpAndSettle();
-        await tester.tap(find.bySemanticsLabel('探索'));
+        await tester.tap(find.bySemanticsLabel('我的'));
         await tester.pumpAndSettle();
-        expect(find.text('Explore detail'), findsOneWidget);
-        expect(
-          harness.container.read(currentVisibleBranchIndexProvider),
-          exploreBranchIndex,
-        );
+        expect(find.text('Library root'), findsOneWidget);
       },
     );
   });
 }
 
-Future<_MainScaffoldHarness> _pumpMainScaffold(WidgetTester tester) async {
+Future<_MainScaffoldHarness> _pumpMainScaffold(
+  WidgetTester tester, {
+  Stream<int> downloads = const Stream.empty(),
+  Stream<List<EmbedJobStatus>> jobs = const Stream.empty(),
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 800);
   addTearDown(tester.view.reset);
 
-  final container = ProviderContainer();
+  SharedPreferences.setMockInitialValues({});
+  final container = ProviderContainer(
+    overrides: [
+      activeDownloadCountProvider.overrideWith((_) => downloads),
+      offlineDownloadJobsProvider.overrideWith((_) => jobs),
+    ],
+  );
   addTearDown(container.dispose);
-  final showExplore = ValueNotifier<bool>(true);
-  addTearDown(showExplore.dispose);
   final branchNavigatorKeys = <GlobalKey<NavigatorState>>[
-    GlobalKey<NavigatorState>(),
     GlobalKey<NavigatorState>(),
     GlobalKey<NavigatorState>(),
   ];
@@ -189,21 +279,18 @@ Future<_MainScaffoldHarness> _pumpMainScaffold(WidgetTester tester) async {
   final router = GoRouter(
     initialLocation: '/home',
     routes: <RouteBase>[
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
+        navigatorContainerBuilder: buildEchoBranchContainer,
         builder: (context, state, navigationShell) {
-          return ValueListenableBuilder<bool>(
-            valueListenable: showExplore,
-            builder: (context, showExploreTab, child) {
-              return MainScaffold(
-                navigationShell: navigationShell,
-                branchNavigatorKeys: branchNavigatorKeys,
-                showExploreTabOverride: showExploreTab,
-                showMiniPlayerOverride: false,
-                networkStatusOverride: EchoNetworkStatus.online,
-                drawerOverride: const SizedBox(width: 320),
-                miniPlayerOverride: const SizedBox(height: 72),
-              );
-            },
+          return MainScaffold(
+            navigationShell: navigationShell,
+            branchNavigatorKeys: branchNavigatorKeys,
+            showMiniPlayerOverride: true,
+            networkStatusOverride: EchoNetworkStatus.offline,
+            miniPlayerOverride: const SizedBox(
+              height: 72,
+              child: Text('Player controls'),
+            ),
           );
         },
         branches: <StatefulShellBranch>[
@@ -218,22 +305,6 @@ Future<_MainScaffoldHarness> _pumpMainScaffold(WidgetTester tester) async {
                     path: 'detail',
                     builder: (context, state) =>
                         const _BranchPage('Home detail'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            navigatorKey: branchNavigatorKeys[exploreBranchIndex],
-            routes: <RouteBase>[
-              GoRoute(
-                path: '/explore',
-                builder: (context, state) => const _BranchPage('Explore root'),
-                routes: <RouteBase>[
-                  GoRoute(
-                    path: 'detail',
-                    builder: (context, state) =>
-                        const _BranchPage('Explore detail'),
                   ),
                 ],
               ),
@@ -262,23 +333,14 @@ Future<_MainScaffoldHarness> _pumpMainScaffold(WidgetTester tester) async {
   );
   await tester.pumpAndSettle();
 
-  return _MainScaffoldHarness(
-    router: router,
-    container: container,
-    showExplore: showExplore,
-  );
+  return _MainScaffoldHarness(router: router, container: container);
 }
 
 class _MainScaffoldHarness {
-  const _MainScaffoldHarness({
-    required this.router,
-    required this.container,
-    required this.showExplore,
-  });
+  const _MainScaffoldHarness({required this.router, required this.container});
 
   final GoRouter router;
   final ProviderContainer container;
-  final ValueNotifier<bool> showExplore;
 }
 
 class _BranchPage extends StatelessWidget {
@@ -290,4 +352,15 @@ class _BranchPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(body: Center(child: Text(label)));
   }
+}
+
+class _RouteAuth extends StateNotifier<AuthState> implements AuthNotifier {
+  _RouteAuth() : super(AuthState(isAuthenticated: true, isInitializing: false));
+  @override
+  Future<void> logout() async {
+    state = AuthState(isInitializing: false);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

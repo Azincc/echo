@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -9,10 +11,11 @@ import '../../../core/design/echo_design.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/palette_provider.dart';
 import '../../../providers/player_provider.dart';
-import '../../../widgets/cover_art_image.dart';
 import '../pages/full_player_page.dart';
 import 'play_queue_sheet.dart';
+import 'player_cover_art.dart';
 import 'player_hero_helpers.dart';
+import 'player_palette_transition.dart';
 import 'song_options_sheet.dart';
 
 /// Stable bridge between the application shell and the immersive player.
@@ -27,6 +30,7 @@ class MiniPlayer extends ConsumerWidget {
       playerProvider.select(
         (state) => (
           currentSong: state.currentSong,
+          artwork: state.currentSong?.artworkReference,
           queue: state.queue,
           currentIndex: state.currentIndex,
           isPlaying: state.isPlaying,
@@ -71,18 +75,7 @@ class MiniPlayer extends ConsumerWidget {
       context,
       context.echoMotion.scene,
     );
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        pageBuilder: (context, animation, secondaryAnimation) {
-          return const FullPlayerPage();
-        },
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return child;
-        },
-        transitionDuration: duration,
-        reverseTransitionDuration: duration,
-      ),
-    );
+    Navigator.of(context).push(FullPlayerRoute(duration: duration));
   }
 
   static Future<void> _showPlayerActions({
@@ -200,15 +193,19 @@ class MiniPlayerView extends StatefulWidget {
   State<MiniPlayerView> createState() => _MiniPlayerViewState();
 }
 
-class _MiniPlayerViewState extends State<MiniPlayerView> {
+class _MiniPlayerViewState extends State<MiniPlayerView>
+    with TickerProviderStateMixin {
   static const double _swipeActionThreshold = 72;
   static const double _verticalExpandThreshold = 36;
+  static const double _liftRatio = 0.25;
+  static const double _overdragFalloff = 96;
 
-  double _horizontalDragDx = 0;
+  late final _swipe = AnimationController.unbounded(vsync: this);
+  late final _pullDistance = AnimationController.unbounded(vsync: this);
   double _swipeViewportWidth = 0;
-  double _verticalDragDy = 0;
+  bool _expandHapticSent = false;
+  bool _pullCancelled = false;
   Song? _pendingVisualSong;
-  bool _settlingSwipe = false;
   bool _awaitingSongConfirmation = false;
 
   PlayerState get _playerState => widget.playerState;
@@ -216,13 +213,19 @@ class _MiniPlayerViewState extends State<MiniPlayerView> {
   @override
   void didUpdateWidget(covariant MiniPlayerView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.playerState.currentSong?.id !=
-        widget.playerState.currentSong?.id) {
+    if (oldWidget.playerState.currentSong?.id != _playerState.currentSong?.id ||
+        oldWidget.playerState.currentIndex != _playerState.currentIndex) {
       _pendingVisualSong = null;
-      _horizontalDragDx = 0;
-      _settlingSwipe = false;
+      _swipe.value = 0;
       _awaitingSongConfirmation = false;
     }
+  }
+
+  @override
+  void dispose() {
+    _swipe.dispose();
+    _pullDistance.dispose();
+    super.dispose();
   }
 
   void _togglePlayPause() {
@@ -232,38 +235,44 @@ class _MiniPlayerViewState extends State<MiniPlayerView> {
 
   void _handleSwipeDragStart(DragStartDetails details) {
     if (_awaitingSongConfirmation) return;
-    setState(() {
-      _horizontalDragDx = 0;
-      _pendingVisualSong = null;
-      _settlingSwipe = false;
-    });
+    _swipe.stop();
   }
 
   void _handleSwipeDragUpdate(DragUpdateDetails details) {
     if (_awaitingSongConfirmation) return;
-    setState(() {
-      _horizontalDragDx += details.primaryDelta ?? 0;
-    });
+    _swipe.value = (_swipe.value + (details.primaryDelta ?? 0)).clamp(
+      -_swipeViewportWidth,
+      _swipeViewportWidth,
+    );
   }
 
   void _handleSwipeDragEnd(DragEndDetails details) {
     if (_awaitingSongConfirmation) return;
     final shouldGoNext =
-        _horizontalDragDx <= -_swipeActionThreshold && _playerState.hasNext;
+        _swipe.value <= -_swipeActionThreshold && _playerState.hasNext;
     final shouldGoPrevious =
-        _horizontalDragDx >= _swipeActionThreshold && _playerState.hasPrevious;
+        _swipe.value >= _swipeActionThreshold && _playerState.hasPrevious;
 
     if (shouldGoNext || shouldGoPrevious) {
       unawaited(_switchTrack(next: shouldGoNext));
       return;
     }
 
-    setState(() => _horizontalDragDx = 0);
+    _handleSwipeDragCancel();
   }
 
   void _handleSwipeDragCancel() {
     if (_awaitingSongConfirmation) return;
-    setState(() => _horizontalDragDx = 0);
+    _settle(_swipe, 0);
+  }
+
+  TickerFuture _settle(AnimationController controller, double target) {
+    final motion = context.echoMotion;
+    return controller.animateTo(
+      target,
+      duration: motion.resolve(context, motion.feedback),
+      curve: motion.easeOut,
+    );
   }
 
   Future<void> _switchTrack({required bool next}) async {
@@ -274,74 +283,89 @@ class _MiniPlayerViewState extends State<MiniPlayerView> {
         ? _adjacentSong(_playerState, next ? 1 : -1)
         : null;
     final targetOffset = next ? -_swipeViewportWidth : _swipeViewportWidth;
-    final settleDuration = context.echoMotion.resolve(
-      context,
-      context.echoMotion.feedback,
-    );
-
-    setState(() {
-      _awaitingSongConfirmation = true;
-      _settlingSwipe = _swipeViewportWidth > 0;
-      _horizontalDragDx = _settlingSwipe ? targetOffset : 0;
-    });
-
-    if (_settlingSwipe && settleDuration > Duration.zero) {
-      await Future<void>.delayed(settleDuration);
-      if (!mounted) return;
-    }
-
-    if (mounted && canPredictVisualTarget) {
-      setState(() {
-        _pendingVisualSong = targetSong;
-        _horizontalDragDx = 0;
-        _settlingSwipe = false;
-      });
-    } else if (mounted) {
-      setState(() {
-        _horizontalDragDx = 0;
-        _settlingSwipe = false;
-      });
-    }
+    setState(() => _awaitingSongConfirmation = true);
 
     try {
+      await _settle(_swipe, targetOffset).orCancel;
+      if (!mounted || !_awaitingSongConfirmation) return;
+      setState(() {
+        _pendingVisualSong = targetSong;
+        _swipe.value = 0;
+      });
       if (next) {
         await widget.onNext();
       } else {
         await widget.onPrevious();
       }
+      if (mounted && _playerState.queue.length == 1) {
+        setState(() {
+          _pendingVisualSong = null;
+          _awaitingSongConfirmation = false;
+        });
+      }
+    } on TickerCanceled {
+      // The route was removed or the active queue item changed mid-swipe.
+      return;
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _pendingVisualSong = null;
-        _horizontalDragDx = 0;
-        _settlingSwipe = false;
+        _swipe.value = 0;
         _awaitingSongConfirmation = false;
       });
     }
   }
 
+  double get _cardLift {
+    final pull = _pullDistance.value;
+    if (pull <= _verticalExpandThreshold) return pull * _liftRatio;
+
+    // Match the initial slope at the threshold, then taper toward 33dp.
+    final overdrag = pull - _verticalExpandThreshold;
+    final stretch =
+        _overdragFalloff * (1 - math.exp(-overdrag / _overdragFalloff));
+    return (_verticalExpandThreshold + stretch) * _liftRatio;
+  }
+
   void _handleVerticalDragStart(DragStartDetails details) {
     if (_awaitingSongConfirmation) return;
-    _verticalDragDy = 0;
+    _pullDistance.stop();
+    _pullCancelled = false;
+    _expandHapticSent = false;
   }
 
   void _handleVerticalDragUpdate(DragUpdateDetails details) {
     if (_awaitingSongConfirmation) return;
-    _verticalDragDy += details.primaryDelta ?? 0;
+    _pullDistance.value = math.max(
+      0.0,
+      _pullDistance.value - (details.primaryDelta ?? 0),
+    );
+    if (!_expandHapticSent && _pullDistance.value >= _verticalExpandThreshold) {
+      HapticFeedback.lightImpact();
+      _expandHapticSent = true;
+    }
   }
 
   void _handleVerticalDragEnd(DragEndDetails details) {
-    if (_awaitingSongConfirmation) {
-      _verticalDragDy = 0;
-      return;
-    }
     final velocity = details.primaryVelocity ?? 0;
     final shouldExpand =
-        velocity < -600 || _verticalDragDy <= -_verticalExpandThreshold;
-    _verticalDragDy = 0;
-    if (!shouldExpand) return;
-    HapticFeedback.selectionClick();
+        !_pullCancelled &&
+        !_awaitingSongConfirmation &&
+        (velocity < -600 || _pullDistance.value >= _verticalExpandThreshold);
+    if (!shouldExpand) {
+      _handleVerticalDragCancel();
+      return;
+    }
+    if (!_expandHapticSent) HapticFeedback.lightImpact();
     widget.onOpenPlayer();
+    // Let the route measure its Heroes at the release position first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _settle(_pullDistance, 0);
+    });
+  }
+
+  void _handleVerticalDragCancel() {
+    _settle(_pullDistance, 0);
   }
 
   Song? _adjacentSong(PlayerState state, int offset) {
@@ -379,7 +403,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView> {
           seed: widget.albumColor ?? EchoColors.contentTintFallback,
         );
 
-    return EchoMediaColorScope(
+    return PlayerPaletteTransition(
       visuals: visuals,
       role: EchoMediaSurfaceRole.mini,
       child: Builder(
@@ -395,7 +419,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView> {
               ? '，${song.artist!.trim()}'
               : '';
 
-          return Semantics(
+          final surface = Semantics(
             container: true,
             explicitChildNodes: true,
             label: '迷你播放器，${song.title}$semanticSubtitle',
@@ -417,6 +441,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView> {
                   },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
+              dragStartBehavior: DragStartBehavior.down,
               excludeFromSemantics: true,
               onVerticalDragStart: _awaitingSongConfirmation
                   ? null
@@ -427,150 +452,164 @@ class _MiniPlayerViewState extends State<MiniPlayerView> {
               onVerticalDragEnd: _awaitingSongConfirmation
                   ? null
                   : _handleVerticalDragEnd,
-              child: SizedBox(
-                key: const Key('mini-player-surface'),
-                height: MiniPlayer.height,
-                child: Stack(
-                  children: <Widget>[
-                    Positioned.fill(
-                      child: Hero(
-                        tag: playerBackgroundHeroTag,
-                        flightShuttleBuilder:
-                            playerBackgroundFlightShuttleBuilder,
-                        child: EchoPlayerBackdrop(
-                          visuals: visuals,
-                          mode: EchoPlayerBackdropMode.mini,
+              onVerticalDragCancel: _handleVerticalDragCancel,
+              child: AnimatedBuilder(
+                animation: _pullDistance,
+                builder: (context, child) => Transform.translate(
+                  offset: Offset(0, -_cardLift),
+                  child: child,
+                ),
+                child: SizedBox(
+                  key: const Key('mini-player-surface'),
+                  height: MiniPlayer.height,
+                  child: Stack(
+                    children: <Widget>[
+                      Positioned.fill(
+                        child: Hero(
+                          tag: playerBackgroundHeroTag,
+                          transitionOnUserGestures: true,
+                          flightShuttleBuilder:
+                              playerBackgroundFlightShuttleBuilder,
+                          child: EchoPlayerBackdrop(
+                            visuals: visuals,
+                            mode: EchoPlayerBackdropMode.mini,
+                          ),
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: EdgeInsetsDirectional.fromSTEB(
-                        context.echoSpacing.sm,
-                        context.echoSpacing.xs,
-                        context.echoSpacing.xs,
-                        context.echoSpacing.xs,
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: GestureDetector(
-                              key: const Key('mini-player-track'),
-                              behavior: HitTestBehavior.opaque,
-                              onTap: _awaitingSongConfirmation
-                                  ? null
-                                  : widget.onOpenPlayer,
-                              onDoubleTap: _togglePlayPause,
-                              onHorizontalDragStart: _handleSwipeDragStart,
-                              onHorizontalDragUpdate: _handleSwipeDragUpdate,
-                              onHorizontalDragEnd: _handleSwipeDragEnd,
-                              onHorizontalDragCancel: _handleSwipeDragCancel,
-                              child: ClipRect(
-                                child: LayoutBuilder(
-                                  builder: (context, constraints) {
-                                    final width = constraints.maxWidth;
-                                    _swipeViewportWidth = width;
-                                    final dragOffset = _horizontalDragDx.clamp(
-                                      -width,
-                                      width,
-                                    );
-                                    final translateX = -width + dragOffset;
-
-                                    return OverflowBox(
-                                      alignment: Alignment.centerLeft,
-                                      minWidth: width * 3,
-                                      maxWidth: width * 3,
-                                      child: AnimatedContainer(
-                                        width: width * 3,
-                                        duration: _settlingSwipe
-                                            ? context.echoMotion.resolve(
-                                                context,
-                                                context.echoMotion.feedback,
-                                              )
-                                            : Duration.zero,
-                                        curve: context.echoMotion.easeOut,
-                                        transform: Matrix4.translationValues(
-                                          translateX,
-                                          0,
-                                          0,
-                                        ),
-                                        child: Row(
-                                          children: <Widget>[
-                                            SizedBox(
-                                              width: width,
-                                              child: previousSong == null
-                                                  ? const SizedBox.shrink()
-                                                  : _MiniPlayerTrack(
-                                                      song: previousSong,
-                                                      useHero: false,
-                                                      showSubtitle:
-                                                          showSubtitle,
-                                                    ),
+                      ClipPath.shape(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: context.echoRadii.surface,
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: GestureDetector(
+                                key: const Key('mini-player-track'),
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _awaitingSongConfirmation
+                                    ? null
+                                    : widget.onOpenPlayer,
+                                onHorizontalDragStart: _handleSwipeDragStart,
+                                onHorizontalDragUpdate: _handleSwipeDragUpdate,
+                                onHorizontalDragEnd: _handleSwipeDragEnd,
+                                onHorizontalDragCancel: _handleSwipeDragCancel,
+                                child: Padding(
+                                  padding: EdgeInsetsDirectional.fromSTEB(
+                                    context.echoSpacing.sm,
+                                    context.echoSpacing.xs,
+                                    0,
+                                    context.echoSpacing.xs,
+                                  ),
+                                  child: ClipRect(
+                                    child: LayoutBuilder(
+                                      builder: (context, constraints) {
+                                        final width = constraints.maxWidth;
+                                        _swipeViewportWidth = width;
+                                        return OverflowBox(
+                                          alignment: Alignment.centerLeft,
+                                          minWidth: width * 3,
+                                          maxWidth: width * 3,
+                                          child: AnimatedBuilder(
+                                            animation: _swipe,
+                                            builder: (context, child) =>
+                                                Transform.translate(
+                                                  offset: Offset(
+                                                    _swipe.value - width,
+                                                    0,
+                                                  ),
+                                                  child: child,
+                                                ),
+                                            child: Row(
+                                              children: <Widget>[
+                                                SizedBox(
+                                                  width: width,
+                                                  child: previousSong == null
+                                                      ? const SizedBox.shrink()
+                                                      : _MiniPlayerTrack(
+                                                          song: previousSong,
+                                                          useHero: false,
+                                                          showSubtitle:
+                                                              showSubtitle,
+                                                        ),
+                                                ),
+                                                SizedBox(
+                                                  width: width,
+                                                  child: _MiniPlayerTrack(
+                                                    song: song,
+                                                    useHero:
+                                                        !_awaitingSongConfirmation,
+                                                    showSubtitle: showSubtitle,
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                  width: width,
+                                                  child: nextSong == null
+                                                      ? const SizedBox.shrink()
+                                                      : _MiniPlayerTrack(
+                                                          song: nextSong,
+                                                          useHero: false,
+                                                          showSubtitle:
+                                                              showSubtitle,
+                                                        ),
+                                                ),
+                                              ],
                                             ),
-                                            SizedBox(
-                                              width: width,
-                                              child: _MiniPlayerTrack(
-                                                song: song,
-                                                useHero:
-                                                    !_awaitingSongConfirmation,
-                                                showSubtitle: showSubtitle,
-                                              ),
-                                            ),
-                                            SizedBox(
-                                              width: width,
-                                              child: nextSong == null
-                                                  ? const SizedBox.shrink()
-                                                  : _MiniPlayerTrack(
-                                                      song: nextSong,
-                                                      useHero: false,
-                                                      showSubtitle:
-                                                          showSubtitle,
-                                                    ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          EchoIconButton(
-                            icon: _playerState.isPlaying
-                                ? AppIcons.pause
-                                : AppIcons.play,
-                            label: _playerState.isPlaying ? '暂停' : '播放',
-                            foregroundColor: context.echoColors.ink,
-                            backgroundColor: Colors.transparent,
-                            onPressed: _togglePlayPause,
-                          ),
-                          EchoIconButton(
-                            icon: AppIcons.more,
-                            label: '更多播放操作',
-                            foregroundColor: context.echoColors.ink,
-                            backgroundColor: Colors.transparent,
-                            onPressed: widget.onOpenActions,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: ClipRRect(
-                        key: const Key('mini-player-surface-clip'),
-                        borderRadius: context.echoRadii.surface,
-                        child:
-                            widget.progressLayer ??
-                            _MiniPlayerProgressSurface(
-                              position: _playerState.position,
-                              duration: _playerState.duration,
-                              onSeek: widget.onSeek,
+                            EchoIconButton(
+                              icon: _playerState.isPlaying
+                                  ? AppIcons.pause
+                                  : AppIcons.play,
+                              label: _playerState.isPlaying ? '暂停' : '播放',
+                              iconBuilder: EchoAnimatedIconSwitcher.playback,
+                              foregroundColor: context.echoColors.ink,
+                              backgroundColor: Colors.transparent,
+                              onPressed: _togglePlayPause,
                             ),
+                            EchoIconButton(
+                              icon: AppIcons.more,
+                              label: '更多播放操作',
+                              foregroundColor: context.echoColors.ink,
+                              backgroundColor: Colors.transparent,
+                              onPressed: widget.onOpenActions,
+                            ),
+                            SizedBox(width: context.echoSpacing.xs),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                      Positioned.fill(
+                        child: ClipRRect(
+                          key: const Key('mini-player-surface-clip'),
+                          borderRadius: context.echoRadii.surface,
+                          child:
+                              widget.progressLayer ??
+                              _MiniPlayerProgressSurface(
+                                key: ValueKey((
+                                  _playerState.currentSong?.id,
+                                  _playerState.currentIndex,
+                                )),
+                                position: _playerState.position,
+                                duration: _playerState.duration,
+                                onSeek: widget.onSeek,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
+          );
+          // An accepted vertical drag also receives onEnd on pointer cancel.
+          return Listener(
+            onPointerCancel: (_) => _pullCancelled = true,
+            child: surface,
           );
         },
       ),
@@ -585,10 +624,15 @@ class _ProviderMiniPlayerProgress extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(
       playerProvider.select(
-        (state) => (position: state.position, duration: state.duration),
+        (state) => (
+          track: (state.currentSong?.id, state.currentIndex),
+          position: state.position,
+          duration: state.duration,
+        ),
       ),
     );
     return _MiniPlayerProgressSurface(
+      key: ValueKey(progress.track),
       position: progress.position,
       duration: progress.duration,
       onSeek: (target) => ref.read(playerProvider.notifier).seek(target),
@@ -598,6 +642,7 @@ class _ProviderMiniPlayerProgress extends ConsumerWidget {
 
 class _MiniPlayerProgressSurface extends StatefulWidget {
   const _MiniPlayerProgressSurface({
+    super.key,
     required this.position,
     required this.duration,
     required this.onSeek,
@@ -725,6 +770,7 @@ class _MiniPlayerProgressSurfaceState
               child: EchoProgressBar(
                 key: const Key('mini-player-progress'),
                 value: displayedProgress,
+                animate: !_scrubbing,
                 height: 3,
                 color: context.echoColors.accent,
                 trackColor: Colors.transparent,
@@ -774,20 +820,30 @@ class _MiniPlayerTrack extends StatelessWidget {
     final artist = song.artist?.trim() ?? '';
     final album = song.album?.trim() ?? '';
     final subtitle = artist.isNotEmpty ? artist : album;
-    final cover = _MiniPlayerCover(song: song);
-    final title = _MiniPlayerTitle(song: song);
-    final subtitleWidget = _MiniPlayerSubtitle(text: subtitle);
+    final title = Material(
+      type: MaterialType.transparency,
+      child: Text(
+        song.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: context.echoTypography.title,
+      ),
+    );
+    final subtitleWidget = Material(
+      type: MaterialType.transparency,
+      child: Text(
+        subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: context.echoTypography.metadata.copyWith(
+          color: context.echoColors.muted,
+        ),
+      ),
+    );
 
     return Row(
       children: <Widget>[
-        if (useHero)
-          Hero(
-            tag: playerCoverHeroTag,
-            createRectTween: playerCoverRectTween,
-            child: cover,
-          )
-        else
-          cover,
+        PlayerCoverArt(song: song, size: 48, useHero: useHero),
         SizedBox(width: context.echoSpacing.sm),
         Expanded(
           child: Column(
@@ -797,6 +853,7 @@ class _MiniPlayerTrack extends StatelessWidget {
               if (useHero)
                 Hero(
                   tag: playerTitleHeroTag,
+                  transitionOnUserGestures: true,
                   createRectTween: playerLinearRectTween,
                   flightShuttleBuilder: playerTextFlightShuttleBuilder,
                   child: title,
@@ -807,6 +864,7 @@ class _MiniPlayerTrack extends StatelessWidget {
                 if (useHero)
                   Hero(
                     tag: playerSubtitleHeroTag,
+                    transitionOnUserGestures: true,
                     createRectTween: playerLinearRectTween,
                     flightShuttleBuilder: playerTextFlightShuttleBuilder,
                     child: subtitleWidget,
@@ -817,69 +875,6 @@ class _MiniPlayerTrack extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MiniPlayerCover extends StatelessWidget {
-  const _MiniPlayerCover({required this.song});
-
-  final Song song;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: 48,
-      child: ClipRRect(
-        borderRadius: context.echoRadii.detail,
-        child: CoverArtImage(
-          coverArtId: song.artworkReference,
-          size: 48,
-          requestSize: 320,
-          fit: BoxFit.cover,
-          semanticLabel: '${song.title} 封面',
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniPlayerTitle extends StatelessWidget {
-  const _MiniPlayerTitle({required this.song});
-
-  final Song song;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
-      child: Text(
-        song.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: context.echoTypography.title,
-      ),
-    );
-  }
-}
-
-class _MiniPlayerSubtitle extends StatelessWidget {
-  const _MiniPlayerSubtitle({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: context.echoTypography.metadata.copyWith(
-          color: context.echoColors.muted,
-        ),
-      ),
     );
   }
 }

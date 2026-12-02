@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../core/design/media/echo_media_visuals.dart';
+import 'player_palette_transition.dart';
 
 export 'player_backdrop.dart';
 
@@ -135,28 +137,19 @@ Widget playerTextFlightShuttleBuilder(
   final fromText = _extractTextSnapshot(fromChild, fromHeroContext);
   final toText = _extractTextSnapshot(toChild, toHeroContext);
 
-  // 文本英雄使用"单文本样式插值"，避免双层叠加导致的颜色重影。
-  //
-  // 三个维度分别使用不同的插值策略：
-  //
-  // 1) 字号/字重 — 线性，与 Hero Rect 线性 tween 保持同步，
-  //    防止 FittedBox 缩放与字号变化产生冲突导致大小跳变。
-  //
-  // 2) 颜色 — 方向感知的陡峭曲线：
-  //    Push (mini→full): easeOutQuart — 文字迅速变白，匹配背景快速变暗
-  //    Pop  (full→mini): easeInQuart — 文字保持白色更久，直到背景变亮才转暗
-  //
-  // 3) 对齐 — 从源端对齐平滑过渡到目标端对齐（左↔居中），
-  //    避免 Hero 降落最后一帧的对齐跳变。
   if (fromText != null &&
       toText != null &&
       _isPrefixTextPair(fromText.data, toText.data)) {
     // Resolve effective alignment for each side.
     final fromAlign = _textAlignToAlignment(fromText.textAlign);
     final toAlign = _textAlignToAlignment(toText.textAlign);
+    final fromPalette = PlayerPaletteTransition.paletteOf(
+      fromHeroContext,
+    )?.value;
+    final destination = PlayerPaletteTransition.paletteOf(toHeroContext);
 
     return AnimatedBuilder(
-      animation: animation,
+      animation: Listenable.merge([animation, destination]),
       builder: (context, _) {
         final raw = animation.value;
 
@@ -175,13 +168,18 @@ Widget playerTextFlightShuttleBuilder(
           progress,
         );
 
-        // 2) Colour — synchronize with the flight progress to match the background transition linearly.
-        final colorStyle = TextStyle.lerp(
-          fromText.style,
-          toText.style,
-          progress,
-        );
-        final style = sizeStyle?.copyWith(color: colorStyle?.color);
+        // Use the same palette as the background flight, including colours
+        // arriving while the text and artwork Heroes are in the overlay.
+        final palette = fromPalette != null && destination != null
+            ? EchoMediaVisuals.lerp(fromPalette, destination.value, progress)
+            : null;
+        final style = palette == null
+            ? sizeStyle
+            : sizeStyle?.copyWith(
+                color: fromHero.tag == playerSubtitleHeroTag
+                    ? palette.mutedForeground
+                    : palette.foreground,
+              );
 
         // 3) Alignment — smooth interpolation from source to destination.
         final alignment = Alignment.lerp(fromAlign, toAlign, progress)!;

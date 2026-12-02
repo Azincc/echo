@@ -10,11 +10,12 @@ import 'package:echoes/data/models/embed_service_config.dart';
 import 'package:echoes/data/models/music_library.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/sources/remote/embed_service_client.dart';
-import 'package:echoes/features/explore/pages/explore_page.dart';
+import 'package:echoes/features/discover/pages/search_page.dart';
 import 'package:echoes/features/explore/widgets/explore_widgets.dart';
 import 'package:echoes/providers/api_provider.dart';
 import 'package:echoes/providers/explore_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
+import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/offline_download_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../player/test_player_notifier.dart';
+
+const _configuredEmbed = EmbedServiceConfig(
+  enabled: true,
+  baseUrl: 'https://embed.example.test',
+  apiKey: 'test-key',
+);
 
 void main() {
   testWidgets('selection actions stay above the compact shell obstruction', (
@@ -50,6 +57,9 @@ void main() {
       ProviderScope(
         overrides: <Override>[
           connectivityMonitorProvider.overrideWithValue(connectivity),
+          activeEmbedServiceConfigProvider.overrideWithValue(_configuredEmbed),
+          musicRepositoryProvider.overrideWithValue(null),
+          playerProvider.overrideWith((_) => TestPlayerNotifier(PlayerState())),
           exploreRemoteSearchProvider.overrideWith(
             (ref) => _StaticExploreRemoteSearchNotifier(
               ref,
@@ -70,7 +80,7 @@ void main() {
             children: <Widget>[
               const EchoShellObstructionScope(
                 bottom: bottomObstruction,
-                child: ExplorePage(),
+                child: SearchPage(explore: true),
               ),
               const Positioned(
                 left: 0,
@@ -93,6 +103,16 @@ void main() {
 
     await tester.enterText(find.byType(TextField), '浮层避让');
     await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 70));
+    final resultFade = tester.widget<SliverFadeTransition>(
+      find.descendant(
+        of: find.byType(SliverAnimatedOpacity),
+        matching: find.byType(SliverFadeTransition),
+      ),
+    );
+    expect(resultFade.opacity.value, inExclusiveRange(0, 1));
     await tester.pumpAndSettle();
 
     await tester.longPress(find.byType(ExploreRemoteSongRow).first);
@@ -153,6 +173,10 @@ void main() {
           overrides: <Override>[
             connectivityMonitorProvider.overrideWithValue(connectivity),
             activeLibraryProvider.overrideWithValue(library),
+            musicRepositoryProvider.overrideWithValue(null),
+            playerProvider.overrideWith(
+              (_) => TestPlayerNotifier(PlayerState()),
+            ),
             offlineDownloadServiceProvider.overrideWithValue(downloadService),
             exploreRemoteSearchProvider.overrideWith(
               (ref) => _StaticExploreRemoteSearchNotifier(
@@ -169,7 +193,7 @@ void main() {
           ],
           child: MaterialApp(
             theme: AppTheme.light(),
-            home: const ExplorePage(),
+            home: const SearchPage(explore: true),
           ),
         ),
       );
@@ -223,6 +247,8 @@ void main() {
       ProviderScope(
         overrides: <Override>[
           connectivityMonitorProvider.overrideWithValue(connectivity),
+          activeEmbedServiceConfigProvider.overrideWithValue(_configuredEmbed),
+          musicRepositoryProvider.overrideWithValue(null),
           playerProvider.overrideWith((ref) => player),
           exploreRemoteSearchProvider.overrideWith(
             (ref) => _StaticExploreRemoteSearchNotifier(
@@ -237,7 +263,10 @@ void main() {
             ),
           ),
         ],
-        child: MaterialApp(theme: AppTheme.light(), home: const ExplorePage()),
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SearchPage(explore: true),
+        ),
       ),
     );
 
@@ -281,16 +310,20 @@ class _ControllableOfflineDownloadService extends OfflineDownloadService {
 }
 
 class _StaticExploreRemoteSearchNotifier extends ExploreRemoteSearchNotifier {
-  _StaticExploreRemoteSearchNotifier(super.ref, ExploreRemoteState initial) {
+  _StaticExploreRemoteSearchNotifier(super.ref, this.initial) {
     state = initial;
   }
+
+  final ExploreRemoteState initial;
 
   @override
   Future<void> search({
     required String keyword,
     required String source,
     required ExploreSearchType type,
-  }) async {}
+  }) async {
+    state = initial.copyWith(query: keyword, source: source, searchType: type);
+  }
 
   @override
   Future<void> loadNextPage() async {}

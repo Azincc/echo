@@ -6,18 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/design/echo_design.dart';
 import '../../../data/repositories/music_repository.dart';
 import '../../../providers/music_provider.dart';
-import '../../../providers/navigation_provider.dart';
+import '../../../providers/offline_download_provider.dart';
 import '../../../providers/player_provider.dart';
-import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
-import '../../library/pages/album_detail_page.dart';
-import '../../library/pages/artist_detail_page.dart';
-import '../../library/widgets/library_collection_components.dart';
-import '../../player/widgets/song_options_sheet.dart';
+import '../../explore/widgets/explore_search_panel.dart';
+import '../widgets/search_results_list.dart';
 
 /// 搜索页面
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.explore = false});
+
+  final bool explore;
 
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
@@ -25,12 +24,22 @@ class SearchPage extends ConsumerStatefulWidget {
 
 class _SearchPageState extends ConsumerState<SearchPage> {
   static const Duration _searchDebounce = Duration(milliseconds: 500);
+  static final _exploreAvailable = activeEmbedServiceConfigProvider.select(
+    (config) => config.isEnabledAndConfigured,
+  );
 
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode(debugLabel: 'library_search');
   Timer? _searchTimer;
   String _draftQuery = '';
   String _query = '';
+  late bool _explore = widget.explore;
+
+  @override
+  void didUpdateWidget(SearchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.explore != widget.explore) _explore = widget.explore;
+  }
 
   @override
   void dispose() {
@@ -87,6 +96,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final canExplore = ref.watch(_exploreAvailable);
+    ref.listen(_exploreAvailable, (_, available) {
+      if (!available && _explore) setState(() => _explore = false);
+    });
+    final showExplore = canExplore && _explore;
     final committedQueryIsVisible = _query.isNotEmpty && _draftQuery == _query;
     final searchResultAsync = !committedQueryIsVisible
         ? null
@@ -94,12 +108,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final searchLoadFailed = !committedQueryIsVisible
         ? false
         : ref.watch(searchLoadFailedProvider(_query));
-    final currentSongId = ref.watch(
-      playerProvider.select((state) => state.currentSong?.id),
-    );
 
     return VisibleRemoteRetryScope(
-      branchIndex: discoverBranchIndex,
       debugLabel: 'search_page',
       shouldRetry: (ref) =>
           committedQueryIsVisible &&
@@ -115,12 +125,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               EchoPageHeader(
-                title: '搜索',
+                title: showExplore ? '外部探索' : '搜索',
                 leading: EchoIconButton(
                   icon: AppIcons.back,
-                  label: '返回音乐流',
+                  label: '返回',
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),
+                trailing: canExplore
+                    ? EchoButton.ghost(
+                        label: showExplore ? '返回本库' : '外部探索',
+                        leadingIcon: showExplore
+                            ? AppIcons.library
+                            : AppIcons.discover,
+                        onPressed: () {
+                          _searchFocusNode.unfocus();
+                          setState(() => _explore = !showExplore);
+                        },
+                      )
+                    : null,
               ),
               Padding(
                 padding: EdgeInsets.fromLTRB(
@@ -134,7 +156,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   builder: (context, value, child) {
                     final draftQuery = value.text.trim();
                     late final String helperText;
-                    if (draftQuery.isEmpty) {
+                    if (showExplore) {
+                      helperText = '搜索所选外部来源中的音乐。';
+                    } else if (draftQuery.isEmpty) {
                       helperText = '输入后会自动搜索，也可以按搜索键立即开始。';
                     } else if (draftQuery != _query) {
                       helperText = '停止输入后将自动搜索。';
@@ -149,43 +173,72 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     return EchoTextField(
                       controller: _searchController,
                       focusNode: _searchFocusNode,
-                      label: '搜索音乐库',
-                      hintText: '歌曲、专辑或歌手',
+                      label: showExplore ? '探索关键词' : '搜索音乐库',
+                      hintText: showExplore ? '输入关键词或歌单 ID' : '歌曲、专辑或歌手',
                       helperText: helperText,
                       leadingIcon: AppIcons.search,
                       autofocus: true,
                       textInputAction: TextInputAction.search,
                       onChanged: _scheduleSearch,
                       onSubmitted: _submitSearch,
-                      trailing: value.text.isEmpty
-                          ? null
-                          : EchoIconButton(
-                              icon: AppIcons.close,
-                              label: '清空搜索',
-                              onPressed: _clearSearch,
+                      trailing: ExcludeFocus(
+                        excluding: value.text.isEmpty,
+                        child: ExcludeSemantics(
+                          excluding: value.text.isEmpty,
+                          child: IgnorePointer(
+                            ignoring: value.text.isEmpty,
+                            child: AnimatedOpacity(
+                              opacity: value.text.isEmpty ? 0 : 1,
+                              duration: context.echoMotion.resolve(
+                                context,
+                                context.echoMotion.feedback,
+                              ),
+                              curve: context.echoMotion.easeOut,
+                              child: EchoIconButton(
+                                icon: AppIcons.close,
+                                label: '清空搜索',
+                                onPressed: _clearSearch,
+                              ),
                             ),
+                          ),
+                        ),
+                      ),
                     );
                   },
                 ),
               ),
               Expanded(
-                child: _draftQuery.isEmpty
-                    ? _withBottomObstruction(
-                        const EchoEmptyState(
-                          title: '搜索你的音乐库',
-                          description: '输入歌曲、专辑或歌手名称，结果会自动出现。',
-                          icon: AppIcons.search,
+                child: EchoPanelSwitcher(
+                  showSecond: showExplore,
+                  keepFirstAlive: true,
+                  first: _draftQuery.isEmpty
+                      ? _withBottomObstruction(
+                          const EchoEmptyState(
+                            title: '搜索你的音乐库',
+                            description: '输入歌曲、专辑或歌手名称，结果会自动出现。',
+                            icon: AppIcons.search,
+                          ),
+                        )
+                      : !committedQueryIsVisible
+                      ? _withBottomObstruction(
+                          _SearchDraftState(query: _draftQuery),
+                        )
+                      : _buildSearchResults(
+                          searchResultAsync!,
+                          searchLoadFailed: searchLoadFailed,
                         ),
-                      )
-                    : !committedQueryIsVisible
-                    ? _withBottomObstruction(
-                        _SearchDraftState(query: _draftQuery),
-                      )
-                    : _buildSearchResults(
-                        searchResultAsync!,
-                        searchLoadFailed: searchLoadFailed,
-                        currentSongId: currentSongId,
-                      ),
+                  second: canExplore
+                      ? ExploreSearchPanel(
+                          query: committedQueryIsVisible ? _query : '',
+                          libraryMatch: _libraryMatch(
+                            searchResultAsync?.asData?.value,
+                          ),
+                          drafting:
+                              _draftQuery.isNotEmpty &&
+                              !committedQueryIsVisible,
+                        )
+                      : null,
+                ),
               ),
             ],
           ),
@@ -194,12 +247,37 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     );
   }
 
+  Widget? _libraryMatch(SearchResult? result) {
+    if (result == null || result.isEmpty) return null;
+    final song = result.songs.firstOrNull;
+    if (song != null) {
+      final artist = song.artist?.trim() ?? '';
+      return EchoActionRow(
+        icon: AppIcons.play,
+        title: song.title,
+        subtitle: artist.isEmpty ? '本库歌曲' : '本库歌曲 · $artist',
+        semanticLabel: '播放本库歌曲，${song.title}，$artist',
+        onPressed: () =>
+            ref.read(playerProvider.notifier).playQueue(result.songs),
+      );
+    }
+    final album = result.albums.firstOrNull;
+    return EchoActionRow(
+      icon: AppIcons.library,
+      title: album?.name ?? result.artists.first.name,
+      subtitle: album == null ? '查看本库歌手结果' : '查看本库专辑结果',
+      onPressed: () {
+        _searchFocusNode.unfocus();
+        setState(() => _explore = false);
+      },
+    );
+  }
+
   Widget _buildSearchResults(
     AsyncValue<SearchResult> resultAsync, {
     required bool searchLoadFailed,
-    required String? currentSongId,
   }) {
-    return resultAsync.when(
+    return resultAsync.whenEchoContent(
       skipLoadingOnRefresh: false,
       skipLoadingOnReload: false,
       data: (result) {
@@ -239,132 +317,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           );
         }
 
-        final resultCount =
-            result.songs.length + result.albums.length + result.artists.length;
-        return Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1000),
-            child: ListView(
-              key: const ValueKey<String>('search_results_list'),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: EdgeInsets.fromLTRB(
-                context.echoPageHorizontalPadding,
-                context.echoSpacing.xs,
-                context.echoPageHorizontalPadding,
-                context.echoSpacing.xxl + context.echoShellBottomObstruction,
-              ),
-              children: <Widget>[
-                Semantics(
-                  key: const ValueKey<String>('search_results_summary'),
-                  container: true,
-                  liveRegion: true,
-                  excludeSemantics: true,
-                  label: '“$_query”搜索完成，找到 $resultCount 项结果',
-                  child: Text(
-                    '找到 $resultCount 项结果',
-                    style: context.echoTypography.metadata.copyWith(
-                      color: context.echoColors.muted,
-                    ),
-                  ),
-                ),
-                SizedBox(height: context.echoSpacing.md),
-                if (result.songs.isNotEmpty) ...<Widget>[
-                  KeyedSubtree(
-                    key: const ValueKey<String>('search_section_songs'),
-                    child: EchoSectionHeader(
-                      title: '歌曲',
-                      trailing: _ResultCount(count: result.songs.length),
-                    ),
-                  ),
-                  SizedBox(height: context.echoSpacing.xs),
-                  for (var index = 0; index < result.songs.length; index++)
-                    EchoSongRow(
-                      song: result.songs[index],
-                      index: index,
-                      contentPadding: EdgeInsets.symmetric(
-                        vertical: context.echoSpacing.xs,
-                      ),
-                      isCurrent: result.songs[index].id == currentSongId,
-                      onPressed: () {
-                        ref
-                            .read(playerProvider.notifier)
-                            .playQueue(result.songs, startIndex: index);
-                      },
-                      onLongPress: () => showSongOptionsSheet(
-                        context: context,
-                        song: result.songs[index],
-                      ),
-                      onMorePressed: () => showSongOptionsSheet(
-                        context: context,
-                        song: result.songs[index],
-                      ),
-                    ),
-                ],
-                if (result.songs.isNotEmpty &&
-                    (result.albums.isNotEmpty ||
-                        result.artists.isNotEmpty)) ...<Widget>[
-                  SizedBox(height: context.echoSpacing.xl),
-                ],
-                if (result.albums.isNotEmpty) ...<Widget>[
-                  KeyedSubtree(
-                    key: const ValueKey<String>('search_section_albums'),
-                    child: EchoSectionHeader(
-                      title: '专辑',
-                      trailing: _ResultCount(count: result.albums.length),
-                    ),
-                  ),
-                  SizedBox(height: context.echoSpacing.xs),
-                  for (final album in result.albums)
-                    EchoAlbumRow(
-                      album: album,
-                      contentPadding: EdgeInsets.symmetric(
-                        vertical: context.echoSpacing.xs,
-                      ),
-                      onPressed: () {
-                        Navigator.of(context).push<void>(
-                          EchoPageRoute<void>(
-                            context: context,
-                            builder: (context) =>
-                                AlbumDetailPage(albumId: album.id),
-                          ),
-                        );
-                      },
-                    ),
-                ],
-                if (result.albums.isNotEmpty &&
-                    result.artists.isNotEmpty) ...<Widget>[
-                  SizedBox(height: context.echoSpacing.xl),
-                ],
-                if (result.artists.isNotEmpty) ...<Widget>[
-                  KeyedSubtree(
-                    key: const ValueKey<String>('search_section_artists'),
-                    child: EchoSectionHeader(
-                      title: '歌手',
-                      trailing: _ResultCount(count: result.artists.length),
-                    ),
-                  ),
-                  SizedBox(height: context.echoSpacing.xs),
-                  for (final artist in result.artists)
-                    EchoArtistRow(
-                      artist: artist,
-                      contentPadding: EdgeInsets.symmetric(
-                        vertical: context.echoSpacing.xs,
-                      ),
-                      onPressed: () {
-                        Navigator.of(context).push<void>(
-                          EchoPageRoute<void>(
-                            context: context,
-                            builder: (context) =>
-                                ArtistDetailPage(artistId: artist.id),
-                          ),
-                        );
-                      },
-                    ),
-                ],
-              ],
-            ),
-          ),
+        return SearchResultsList(
+          key: ValueKey((_query, result)),
+          query: _query,
+          firstPage: result,
         );
       },
       loading: () => Align(
@@ -542,22 +498,6 @@ class _SearchLoadingRow extends StatelessWidget {
             const EchoSkeleton.circle(size: 48),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _ResultCount extends StatelessWidget {
-  const _ResultCount({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      '$count 项',
-      style: context.echoTypography.metadata.copyWith(
-        color: context.echoColors.muted,
       ),
     );
   }

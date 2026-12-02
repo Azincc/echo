@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'core/design/echo_design.dart';
-import 'core/utils/logger.dart';
 import 'core/utils/toast_notifier.dart';
 import 'core/theme/app_theme.dart';
 import 'package:flutter/foundation.dart'
@@ -14,7 +13,7 @@ import 'providers/auth_provider.dart';
 import 'providers/theme_provider.dart';
 import 'widgets/main_scaffold.dart';
 import 'features/discover/pages/discover_page.dart';
-import 'features/explore/pages/explore_page.dart';
+import 'features/discover/pages/search_page.dart';
 import 'features/library/pages/library_page.dart';
 import 'features/library/pages/edit_library_page.dart';
 
@@ -82,6 +81,10 @@ class App extends ConsumerWidget {
     final themeSettings = ref.watch(themeSettingsProvider);
 
     return MaterialApp.router(
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        overscroll: false,
+        scrollbars: false,
+      ),
       title: 'echoes',
       theme: AppTheme.light(seedColor: themeSettings.seedColor),
       darkTheme: AppTheme.dark(seedColor: themeSettings.seedColor),
@@ -130,40 +133,72 @@ class App extends ConsumerWidget {
 
 /// 路由配置
 final _homeBranchNavigatorKey = GlobalKey<NavigatorState>();
-final _exploreBranchNavigatorKey = GlobalKey<NavigatorState>();
 final _libraryBranchNavigatorKey = GlobalKey<NavigatorState>();
 
 final _branchNavigatorKeys = <GlobalKey<NavigatorState>>[
   _homeBranchNavigatorKey,
-  _exploreBranchNavigatorKey,
   _libraryBranchNavigatorKey,
 ];
+
+Page<void> _echoRoutePage(GoRouterState state, Widget child) {
+  return EchoTransitionPage<void>(
+    key: state.pageKey,
+    name: state.name ?? state.path,
+    arguments: <String, String>{
+      ...state.pathParameters,
+      ...state.uri.queryParameters,
+    },
+    restorationId: state.pageKey.value,
+    child: child,
+  );
+}
+
+Widget buildEchoBranchContainer(
+  BuildContext context,
+  StatefulNavigationShell shell,
+  List<Widget> branches,
+) {
+  final active = shell.currentIndex;
+  final motion = context.echoMotion;
+  final duration = motion.resolve(context, motion.feedback);
+
+  return IndexedStack(
+    index: active,
+    sizing: StackFit.expand,
+    children: [
+      for (var i = 0; i < branches.length; i++)
+        AnimatedOpacity(
+          opacity: i == active || duration == Duration.zero ? 1 : 0.72,
+          duration: i == active ? duration : Duration.zero,
+          curve: motion.easeOut,
+          child: TickerMode(
+            enabled: i == active,
+            child: HeroMode(enabled: i == active, child: branches[i]),
+          ),
+        ),
+    ],
+  );
+}
 
 final routerProvider = Provider<GoRouter>((ref) {
   // 定义 NavigatorKey，以便在 ShellRoute 中使用
   final rootNavigatorKey = GlobalKey<NavigatorState>();
 
-  // 监听认证状态变化
-  ref.listen<AuthState>(authStateProvider, (previous, next) {
-    // 当认证状态变化时，刷新路由
-    final wasAuth = previous?.isAuthenticated ?? false;
-    final wasInit = previous?.isInitializing ?? true;
-
-    // 认证状态变化 OR 初始化完成 → 执行路由跳转
-    if (wasAuth != next.isAuthenticated || (wasInit && !next.isInitializing)) {
-      Logger.infoWithTag(
-        'ROUTER',
-        'auth changed: auth=$wasAuth->${next.isAuthenticated} init=$wasInit->${next.isInitializing}',
-      );
-      rootNavigatorKey.currentState?.context.go(
-        next.isAuthenticated ? '/home' : '/login',
-      );
-    }
-  });
-
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/home',
+    errorPageBuilder: (context, state) => _echoRoutePage(
+      state,
+      EchoScaffold(
+        body: EchoErrorState(
+          icon: AppIcons.help,
+          title: '找不到这个页面',
+          description: '请检查链接，或返回音乐流。',
+          actionLabel: '返回音乐流',
+          onAction: () => context.go('/home'),
+        ),
+      ),
+    ),
     redirect: (context, state) {
       final authState = ref.read(authStateProvider);
       final isGoingToLogin = state.matchedLocation == '/login';
@@ -190,34 +225,25 @@ final routerProvider = Provider<GoRouter>((ref) {
       // 登录页
       GoRoute(
         path: '/login',
-        pageBuilder: (context, state) => EchoTransitionPage<void>(
-          key: state.pageKey,
-          name: state.name ?? state.path,
-          arguments: <String, String>{
-            ...state.pathParameters,
-            ...state.uri.queryParameters,
-          },
-          restorationId: state.pageKey.value,
-          child: const LoginPage(),
-        ),
+        pageBuilder: (context, state) =>
+            _echoRoutePage(state, const LoginPage()),
       ),
       // Library Edit
       GoRoute(
         path: '/library/edit/:id',
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => EchoTransitionPage<void>(
-          key: state.pageKey,
-          name: state.name ?? state.path,
-          arguments: <String, String>{
-            ...state.pathParameters,
-            ...state.uri.queryParameters,
-          },
-          restorationId: state.pageKey.value,
-          child: EditLibraryPage(libraryId: state.pathParameters['id']!),
+        pageBuilder: (context, state) => _echoRoutePage(
+          state,
+          EditLibraryPage(libraryId: state.pathParameters['id']!),
         ),
       ),
+      GoRoute(
+        path: '/explore',
+        redirect: (context, state) => '/home/search?source=explore',
+      ),
       // StatefulShellRoute 为主要导航结构
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
+        navigatorContainerBuilder: buildEchoBranchContainer,
         builder: (context, state, navigationShell) {
           return MainScaffold(
             navigationShell: navigationShell,
@@ -231,27 +257,31 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/home',
-                builder: (context, state) => const DiscoverPage(),
+                pageBuilder: (context, state) =>
+                    _echoRoutePage(state, const DiscoverPage()),
+                routes: [
+                  GoRoute(
+                    path: 'search',
+                    pageBuilder: (context, state) => _echoRoutePage(
+                      state,
+                      SearchPage(
+                        explore:
+                            state.uri.queryParameters['source'] == 'explore',
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          // Tab 2: 探索
-          StatefulShellBranch(
-            navigatorKey: _exploreBranchNavigatorKey,
-            routes: [
-              GoRoute(
-                path: '/explore',
-                builder: (context, state) => const ExplorePage(),
-              ),
-            ],
-          ),
-          // Tab 3: 我的
+          // Tab 2: 我的
           StatefulShellBranch(
             navigatorKey: _libraryBranchNavigatorKey,
             routes: [
               GoRoute(
                 path: '/library',
-                builder: (context, state) => const LibraryPage(),
+                pageBuilder: (context, state) =>
+                    _echoRoutePage(state, const LibraryPage()),
               ),
             ],
           ),
@@ -259,4 +289,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.listen<AuthState>(authStateProvider, (previous, next) {
+    if (previous?.isAuthenticated != next.isAuthenticated ||
+        previous?.isInitializing != next.isInitializing) {
+      router.refresh();
+    }
+  });
+  ref.onDispose(router.dispose);
+  return router;
 });

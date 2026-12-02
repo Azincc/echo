@@ -1,4 +1,4 @@
-import 'dart:ui' show Tristate;
+import 'dart:ui' show ImageByteFormat, Tristate;
 
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
@@ -9,6 +9,7 @@ import 'package:echoes/widgets/echo_app_shell/echo_app_shell.dart';
 import 'package:echoes/widgets/echo_app_shell/echo_network_status_bar.dart';
 import 'package:echoes/widgets/echo_app_shell/echo_shell_navigation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,12 +22,6 @@ const _destinations = <EchoShellDestination>[
   ),
   EchoShellDestination(
     branchIndex: 1,
-    label: '探索',
-    icon: AppIcons.discover,
-    selectedIcon: AppIcons.discoverFilled,
-  ),
-  EchoShellDestination(
-    branchIndex: 2,
     label: '我的',
     icon: AppIcons.library,
     selectedIcon: AppIcons.libraryFilled,
@@ -44,15 +39,18 @@ void main() {
       expect(_expandedNavigation, findsNothing);
       expect(find.byType(NavigationBar), findsNothing);
       expect(tester.getSize(_compactNavigation).height, 64);
+      expect(find.byType(DrawerController), findsNothing);
+      await tester.dragFrom(const Offset(2, 160), const Offset(240, 0));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('应用菜单'), findsNothing);
 
       await _pumpShell(tester, size: const Size(600, 800));
       expect(_compactNavigation, findsNothing);
       expect(_mediumNavigation, findsOneWidget);
       expect(_expandedNavigation, findsNothing);
       expect(find.byType(NavigationRail), findsNothing);
-      expect(find.bySemanticsLabel('打开应用菜单'), findsOneWidget);
+      expect(find.bySemanticsLabel('打开应用菜单'), findsNothing);
       expect(find.bySemanticsLabel('音乐流'), findsOneWidget);
-      expect(find.bySemanticsLabel('探索'), findsOneWidget);
       expect(find.bySemanticsLabel('我的'), findsOneWidget);
       expect(tester.getSize(_mediumNavigation).width, 96);
       expect(_verticalShellDividers, findsNothing);
@@ -65,6 +63,7 @@ void main() {
       expect(_mediumNavigation, findsNothing);
       expect(_expandedNavigation, findsOneWidget);
       expect(find.byType(NavigationDrawer), findsNothing);
+      expect(find.bySemanticsLabel('打开应用菜单'), findsNothing);
       expect(tester.getSize(_expandedNavigation).width, 232);
       expect(_verticalShellDividers, findsNothing);
     });
@@ -82,15 +81,15 @@ void main() {
       );
 
       final musicFeed = find.bySemanticsLabel('音乐流');
-      final explore = find.bySemanticsLabel('探索');
+      final library = find.bySemanticsLabel('我的');
       expect(musicFeed, findsOneWidget);
       expect(
         tester.getSemantics(musicFeed).flagsCollection.isSelected,
         Tristate.isTrue,
       );
-      expect(tester.getSize(explore).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(library).height, greaterThanOrEqualTo(48));
 
-      await tester.tap(explore);
+      await tester.tap(library);
       await tester.pump();
       expect(selectedBranch, 1);
     });
@@ -107,7 +106,7 @@ void main() {
       expect(tester.widget<AnimatedOpacity>(unselectedMarker).opacity, 0);
       expect(find.byIcon(AppIcons.homeFilled), findsOneWidget);
       expect(find.byIcon(AppIcons.home), findsNothing);
-      expect(find.byIcon(AppIcons.discover), findsOneWidget);
+      expect(find.byIcon(AppIcons.library), findsOneWidget);
 
       await _pumpShell(
         tester,
@@ -119,7 +118,7 @@ void main() {
         1,
       );
       expect(tester.getSize(_mediumSelectionIndicator(1)), const Size(3, 28));
-      expect(find.byIcon(AppIcons.discoverFilled), findsOneWidget);
+      expect(find.byIcon(AppIcons.libraryFilled), findsOneWidget);
     });
 
     testWidgets('200 percent text remains usable in every window class', (
@@ -133,13 +132,61 @@ void main() {
         await _pumpShell(tester, size: size, textScale: 2);
         expect(tester.takeException(), isNull, reason: 'viewport: $size');
         expect(find.bySemanticsLabel('音乐流'), findsOneWidget);
-        expect(find.bySemanticsLabel('探索'), findsOneWidget);
         expect(find.bySemanticsLabel('我的'), findsOneWidget);
       }
     });
   });
 
   group('EchoAppShell MiniPlayer slot', () {
+    testWidgets('a lifted MiniPlayer paints above its resting slot', (
+      tester,
+    ) async {
+      const cardColor = Color(0xFFDB4072);
+      await _pumpShell(
+        tester,
+        size: const Size(390, 800),
+        showMiniPlayer: true,
+        miniPlayer: Transform.translate(
+          offset: const Offset(0, -24),
+          child: const SizedBox(
+            height: MiniPlayer.height,
+            child: ColoredBox(color: cardColor),
+          ),
+        ),
+      );
+
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find
+            .ancestor(
+              of: find.byType(EchoAppShell),
+              matching: find.byType(RepaintBoundary),
+            )
+            .first,
+      );
+      final slot = tester.getRect(_miniPlayerSlot);
+      final sample = boundary.globalToLocal(
+        slot.topCenter - const Offset(0, 5),
+      );
+      final pixel = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          final bytes = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          final i = (sample.dy.floor() * image.width + sample.dx.floor()) * 4;
+          return Color.fromARGB(
+            bytes.getUint8(i + 3),
+            bytes.getUint8(i),
+            bytes.getUint8(i + 1),
+            bytes.getUint8(i + 2),
+          );
+        } finally {
+          image.dispose();
+        }
+      });
+      expect(pixel, cardColor);
+    });
+
     testWidgets(
       'compact shell paints content behind a truly transparent MiniPlayer slot',
       (tester) async {
@@ -536,8 +583,6 @@ Future<void> _pumpShell(
             disableAnimations: disableAnimations,
           ),
           child: EchoAppShell(
-            scaffoldKey: GlobalKey<ScaffoldState>(),
-            drawer: const SizedBox(width: 320),
             destinations: _destinations,
             selectedBranchIndex: selectedBranchIndex,
             onDestinationSelected: onDestinationSelected ?? (_) {},

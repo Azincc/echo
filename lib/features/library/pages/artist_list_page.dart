@@ -1,14 +1,13 @@
-import 'package:azlistview/azlistview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/artist.dart';
 import '../../../providers/music_provider.dart';
-import '../../../providers/navigation_provider.dart';
-import '../../../utils/az_item.dart';
-import '../../../utils/pinyin_helper.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
+import '../utils/library_initial_groups.dart';
+import '../widgets/library_alphabet_index.dart';
 import '../widgets/library_collection_components.dart';
 import 'artist_detail_page.dart';
 
@@ -21,37 +20,63 @@ class ArtistListPage extends ConsumerStatefulWidget {
 }
 
 class _ArtistListPageState extends ConsumerState<ArtistListPage> {
-  List<AzItem<Artist>> _azArtists = const <AzItem<Artist>>[];
-  int _artistsSignature = 0;
+  final _scrollController = ItemScrollController();
+  final _positions = ItemPositionsListener.create();
+  final _currentTag = ValueNotifier('');
+  List<Artist>? _source;
+  List<({Artist artist, String tag})> _rows = [];
+  Map<String, int> _firstIndex = {};
+  List<String> _letters = [];
 
-  int _buildSignature(List<Artist> artists) {
-    return Object.hashAll(
-      artists.map(
-        (artist) => Object.hash(
-          artist.id,
-          artist.name,
-          artist.coverArt,
-          artist.albumCount,
-          artist.starred,
-        ),
-      ),
-    );
+  @override
+  void initState() {
+    super.initState();
+    _positions.itemPositions.addListener(_updateCurrentTag);
   }
 
-  void _processArtists(List<Artist> artists, int signature) {
-    final items = artists
-        .map((artist) {
-          return AzItem<Artist>(
-            data: artist,
-            tag: PinyinUtils.getFirstChar(artist.name),
-            namePinyin: PinyinUtils.getPinyin(artist.name),
-          );
-        })
-        .toList(growable: false);
-    SuspensionUtil.sortListBySuspensionTag(items);
-    SuspensionUtil.setShowSuspensionStatus(items);
-    _azArtists = items;
-    _artistsSignature = signature;
+  @override
+  void dispose() {
+    _positions.itemPositions.removeListener(_updateCurrentTag);
+    _currentTag.dispose();
+    super.dispose();
+  }
+
+  void _indexArtists(List<Artist> artists) {
+    if (identical(artists, _source)) return;
+    final groups = groupLibraryItemsByInitial(artists, (artist) => artist.name);
+    final rows = <({Artist artist, String tag})>[];
+    final firstIndex = <String, int>{};
+    for (final group in groups.entries) {
+      firstIndex[group.key] = rows.length;
+      for (final artist in group.value) {
+        rows.add((artist: artist, tag: group.key));
+      }
+    }
+    _source = artists;
+    _rows = rows;
+    _firstIndex = firstIndex;
+    _letters = firstIndex.keys.toList(growable: false);
+    _updateCurrentTag();
+  }
+
+  void _updateCurrentTag() {
+    if (_rows.isEmpty) return;
+    var first = _rows.length;
+    for (final item in _positions.itemPositions.value) {
+      if (item.itemTrailingEdge > 0 &&
+          item.itemLeadingEdge < 1 &&
+          item.index < first) {
+        first = item.index;
+      }
+    }
+    _currentTag.value = _rows[first == _rows.length ? 0 : first].tag;
+  }
+
+  void _jumpToLetter(String letter) {
+    final index = _firstIndex[letter];
+    if (index != null && _scrollController.isAttached) {
+      _scrollController.jumpTo(index: index);
+    }
   }
 
   @override
@@ -61,7 +86,6 @@ class _ArtistListPageState extends ConsumerState<ArtistListPage> {
     final artistCount = artistsAsync.valueOrNull?.length;
 
     return VisibleRemoteRetryScope(
-      branchIndex: libraryBranchIndex,
       debugLabel: 'artist_list_page',
       shouldRetry: (ref) => loadFailed || artistsAsync.hasError,
       onRetry: (ref) => ref.invalidate(allArtistsProvider),
@@ -71,7 +95,7 @@ class _ArtistListPageState extends ConsumerState<ArtistListPage> {
           title: '所有歌手',
           subtitle: artistCount == null ? null : '$artistCount 位歌手',
         ),
-        body: artistsAsync.when(
+        body: artistsAsync.whenEchoContent(
           data: (artists) {
             if (artists.isEmpty) {
               if (loadFailed) {
@@ -89,63 +113,56 @@ class _ArtistListPageState extends ConsumerState<ArtistListPage> {
               );
             }
 
-            final signature = _buildSignature(artists);
-            if (signature != _artistsSignature ||
-                _azArtists.length != artists.length) {
-              _processArtists(artists, signature);
-            }
-
-            return Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1400),
-                child: EchoAzIndexReveal(
-                  builder: (context, opacity, _) => AzListView(
-                    key: const ValueKey<String>('artist-list-scroll'),
-                    data: _azArtists,
-                    itemCount: _azArtists.length,
-                    padding: EdgeInsets.only(
-                      bottom:
-                          context.echoSpacing.xxl +
-                          context.echoShellBottomObstruction,
+            _indexArtists(artists);
+            return LayoutBuilder(
+              builder: (context, constraints) => LibraryAlphabetIndex(
+                tags: _letters,
+                currentTag: _currentTag,
+                onJump: _jumpToLetter,
+                mode: libraryHasIndexGutter(constraints.maxWidth)
+                    ? LibraryAlphabetIndexMode.external
+                    : LibraryAlphabetIndexMode.floating,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: libraryCollectionMaxWidth,
                     ),
-                    itemBuilder: (context, index) {
-                      final item = _azArtists[index];
-                      final artist = item.data;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          if (item.isShowSuspension)
-                            EchoLibrarySectionLabel(
-                              label: item.getSuspensionTag(),
-                            ),
-                          EchoArtistRow(
-                            artist: artist,
-                            contentPadding: EdgeInsetsDirectional.fromSTEB(
-                              context.echoPageHorizontalPadding,
-                              context.echoSpacing.xs,
-                              44,
-                              context.echoSpacing.xs,
-                            ),
-                            onPressed: () => Navigator.of(context).push<void>(
-                              EchoPageRoute<void>(
-                                context: context,
-                                builder: (_) =>
-                                    ArtistDetailPage(artistId: artist.id),
+                    child: ScrollablePositionedList.builder(
+                      key: const ValueKey('artist-list-scroll'),
+                      itemScrollController: _scrollController,
+                      itemPositionsListener: _positions,
+                      itemCount: _rows.length,
+                      padding: EdgeInsets.only(
+                        bottom:
+                            context.echoSpacing.xxl +
+                            context.echoShellBottomObstruction,
+                      ),
+                      itemBuilder: (context, index) {
+                        final row = _rows[index];
+                        final heroTag = 'library-artist-${row.artist.id}';
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (index == _firstIndex[row.tag])
+                              EchoLibrarySectionLabel(label: row.tag),
+                            EchoArtistRow(
+                              artist: row.artist,
+                              heroTag: heroTag,
+                              onPressed: () => Navigator.of(context).push<void>(
+                                EchoPageRoute<void>(
+                                  context: context,
+                                  builder: (_) => ArtistDetailPage(
+                                    artistId: row.artist.id,
+                                    initialArtist: row.artist,
+                                    heroTag: heroTag,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      );
-                    },
-                    indexBarData: SuspensionUtil.getTagIndexList(_azArtists),
-                    indexBarWidth: 24,
-                    indexBarMargin: EdgeInsetsDirectional.only(
-                      end: context.echoSpacing.xxs,
-                    ),
-                    indexBarOptions: echoIndexBarOptions(
-                      context,
-                      opacity: opacity,
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),

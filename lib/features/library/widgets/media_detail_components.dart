@@ -42,7 +42,7 @@ Future<SongSortOption?> showMediaSongSortSheet({
   );
 }
 
-class MediaDetailHeaderSurface extends ConsumerWidget {
+class MediaDetailHeaderSurface extends ConsumerStatefulWidget {
   const MediaDetailHeaderSurface({
     super.key,
     required this.child,
@@ -55,36 +55,54 @@ class MediaDetailHeaderSurface extends ConsumerWidget {
   final bool useContentTint;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MediaDetailHeaderSurface> createState() =>
+      _MediaDetailHeaderSurfaceState();
+}
+
+class _MediaDetailHeaderSurfaceState
+    extends ConsumerState<MediaDetailHeaderSurface> {
+  Color? _lastSeed;
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.echoColors;
-    final normalizedCoverArtId = coverArtId?.trim() ?? '';
-    final palette = useContentTint && normalizedCoverArtId.isNotEmpty
-        ? ref
-              .watch(
-                mediaPaletteProvider(
-                  MediaPaletteRequest.coverReference(normalizedCoverArtId),
-                ),
-              )
-              .valueOrNull
-        : null;
-    final paletteColor =
-        palette?.dominantColor?.color ??
-        palette?.vibrantColor?.color ??
-        palette?.mutedColor?.color;
-    final background = useContentTint
-        ? mediaDetailHeaderBackgroundColor(context, paletteColor)
+    final cover = widget.coverArtId?.trim() ?? '';
+    if (widget.useContentTint && cover.isNotEmpty) {
+      final result = ref.watch(
+        mediaPaletteProvider(MediaPaletteRequest.coverReference(cover)),
+      );
+      // Hold the previous tint while the next cover is being sampled.
+      if (!result.isLoading) {
+        final palette = result.valueOrNull;
+        _lastSeed =
+            palette?.dominantColor?.color ??
+            palette?.vibrantColor?.color ??
+            palette?.mutedColor?.color ??
+            colors.contentTint;
+      }
+    } else {
+      _lastSeed = widget.useContentTint ? colors.contentTint : null;
+    }
+    final background = _lastSeed != null
+        ? mediaDetailHeaderBackgroundColor(context, _lastSeed)
         : colors.canvas;
     final motion = context.echoMotion;
+    final duration = motion.resolve(context, motion.scene);
 
-    return AnimatedContainer(
-      key: const ValueKey<String>('media-detail-header-surface'),
-      duration: motion.resolve(context, motion.state),
-      curve: motion.easeOut,
-      decoration: BoxDecoration(
-        color: background,
-        border: Border(bottom: BorderSide(color: colors.divider)),
+    return TweenAnimationBuilder<Color?>(
+      // Even a warm palette starts on the same canvas as the detail skeleton.
+      tween: ColorTween(begin: colors.canvas, end: background),
+      duration: duration,
+      curve: Curves.easeInOut,
+      builder: (context, color, child) => DecoratedBox(
+        key: const ValueKey<String>('media-detail-header-surface'),
+        decoration: BoxDecoration(
+          color: duration == Duration.zero ? background : color,
+          border: Border(bottom: BorderSide(color: colors.divider)),
+        ),
+        child: child,
       ),
-      child: child,
+      child: widget.child,
     );
   }
 }
@@ -144,71 +162,24 @@ class MediaDetailArtwork extends StatelessWidget {
         : ClipRRect(borderRadius: context.echoRadii.surface, child: artwork);
 
     if (heroTag != null) {
-      artwork = Hero(tag: heroTag!, child: artwork);
+      artwork = Hero(
+        tag: heroTag!,
+        transitionOnUserGestures: true,
+        // The list thumbnail is already decoded even when the larger detail
+        // image is still loading. Use it for the duration of the flight.
+        flightShuttleBuilder: (context, animation, direction, from, to) {
+          final thumbnail = direction == HeroFlightDirection.push ? from : to;
+          return (thumbnail.widget as Hero).child;
+        },
+        // Keep resolving the detail rendition behind the flying thumbnail.
+        placeholderBuilder: (_, size, child) => SizedBox.fromSize(
+          size: size,
+          child: Offstage(child: TickerMode(enabled: false, child: child)),
+        ),
+        child: artwork,
+      );
     }
     return artwork;
-  }
-}
-
-class MediaDetailSectionSwitcher extends StatelessWidget {
-  const MediaDetailSectionSwitcher({
-    super.key,
-    required this.labels,
-    required this.selectedIndex,
-    required this.onSelected,
-  });
-
-  final List<String> labels;
-  final int selectedIndex;
-  final ValueChanged<int> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: context.echoColors.canvas,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: context.echoSpacing.md,
-          vertical: context.echoSpacing.xs,
-        ),
-        child: Row(
-          children: <Widget>[
-            for (var index = 0; index < labels.length; index++) ...<Widget>[
-              if (index > 0) SizedBox(width: context.echoSpacing.xs),
-              Expanded(
-                child: EchoPressable(
-                  semanticLabel: labels[index],
-                  selected: index == selectedIndex,
-                  onPressed: () => onSelected(index),
-                  minimumSize: const Size(double.infinity, 48),
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      color: index == selectedIndex
-                          ? context.echoColors.accent.withValues(alpha: 0.12)
-                          : Colors.transparent,
-                      borderRadius: context.echoRadii.control,
-                    ),
-                    child: Center(
-                      child: Text(
-                        labels[index],
-                        style: context.echoTypography.label.copyWith(
-                          color: index == selectedIndex
-                              ? context.echoColors.accent
-                              : context.echoColors.ink,
-                          fontWeight: index == selectedIndex
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -233,6 +204,7 @@ class MediaDetailAlbumTile extends StatelessWidget {
 
     return EchoPressable(
       semanticLabel: '${album.name}，$metadata',
+      scaleOnPress: true,
       onPressed: onPressed,
       onLongPress: onLongPress,
       minimumSize: const Size(double.infinity, 64),
@@ -290,17 +262,45 @@ class MediaDetailLoadingView extends StatelessWidget {
         SizedBox(height: context.echoSpacing.sm),
         const EchoSkeleton.line(width: 160),
         SizedBox(height: context.echoSpacing.lg),
-        for (var index = 0; index < 6; index++) ...<Widget>[
-          Row(
-            children: <Widget>[
-              const EchoSkeleton.circle(),
-              SizedBox(width: context.echoSpacing.sm),
-              const Expanded(child: EchoSkeleton.line(height: 18)),
-            ],
-          ),
-          SizedBox(height: context.echoSpacing.md),
-        ],
+        const MediaDetailTracksSkeleton(),
       ],
+    );
+  }
+}
+
+class MediaDetailTracksSkeleton extends StatelessWidget {
+  const MediaDetailTracksSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (var index = 0; index < 6; index++)
+          Padding(
+            padding: EdgeInsets.only(bottom: context.echoSpacing.md),
+            child: Row(
+              children: [
+                const EchoSkeleton.circle(),
+                SizedBox(width: context.echoSpacing.sm),
+                const Expanded(child: EchoSkeleton.line(height: 18)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class MediaDetailLoadingSliver extends StatelessWidget {
+  const MediaDetailLoadingSliver({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: EdgeInsets.all(context.echoSpacing.md),
+        child: const MediaDetailTracksSkeleton(),
+      ),
     );
   }
 }

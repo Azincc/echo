@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/song.dart';
-import '../../../widgets/cover_art_image.dart';
+import '../../../widgets/echo_artwork.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../library/widgets/library_collection_components.dart';
 
@@ -43,12 +43,14 @@ class DiscoverAlbumTile extends StatelessWidget {
     required this.album,
     required this.onPressed,
     required this.width,
+    this.heroTag,
     this.onLongPress,
   });
 
   final Album album;
   final VoidCallback onPressed;
   final double width;
+  final Object? heroTag;
   final VoidCallback? onLongPress;
 
   @override
@@ -57,6 +59,7 @@ class DiscoverAlbumTile extends StatelessWidget {
       width: width,
       child: EchoAlbumTile(
         album: album,
+        heroTag: heroTag,
         onPressed: onPressed,
         onLongPress: onLongPress,
       ),
@@ -68,11 +71,13 @@ class DiscoverRecentAlbumRail extends StatelessWidget {
   const DiscoverRecentAlbumRail({
     super.key,
     required this.albums,
+    required this.heroTagFor,
     required this.onAlbumPressed,
     this.onAlbumLongPress,
   });
 
   final List<Album> albums;
+  final Object Function(Album) heroTagFor;
   final ValueChanged<Album> onAlbumPressed;
   final ValueChanged<Album>? onAlbumLongPress;
 
@@ -90,6 +95,7 @@ class DiscoverRecentAlbumRail extends StatelessWidget {
               for (final album in albums)
                 EchoAlbumRow(
                   album: album,
+                  heroTag: heroTagFor(album),
                   contentPadding: EdgeInsets.symmetric(
                     vertical: context.echoSpacing.xs,
                   ),
@@ -128,6 +134,7 @@ class DiscoverRecentAlbumRail extends StatelessWidget {
               final album = albums[index];
               return DiscoverRecentAlbumCard(
                 album: album,
+                heroTag: heroTagFor(album),
                 width: cardWidth,
                 height: cardHeight,
                 onPressed: () => onAlbumPressed(album),
@@ -150,10 +157,12 @@ class DiscoverRecentAlbumCard extends StatelessWidget {
     required this.width,
     required this.height,
     required this.onPressed,
+    this.heroTag,
     this.onLongPress,
   });
 
   final Album album;
+  final Object? heroTag;
   final double width;
   final double height;
   final VoidCallback onPressed;
@@ -183,7 +192,7 @@ class DiscoverRecentAlbumCard extends StatelessWidget {
         onLongPress: onLongPress,
         minimumSize: Size(width, height),
         borderRadius: context.echoRadii.surface,
-        child: Ink(
+        child: DecoratedBox(
           decoration: BoxDecoration(
             color: context.echoColors.surface,
             borderRadius: context.echoRadii.surface,
@@ -193,15 +202,12 @@ class DiscoverRecentAlbumCard extends StatelessWidget {
             padding: EdgeInsets.all(context.echoSpacing.sm),
             child: Row(
               children: <Widget>[
-                ClipRRect(
-                  borderRadius: context.echoRadii.surface,
-                  child: CoverArtImage(
-                    coverArtId: album.coverArt,
-                    size: artworkSize,
-                    requestSize: 320,
-                    fit: BoxFit.cover,
-                    semanticLabel: '${album.name} 封面',
-                  ),
+                EchoArtwork(
+                  coverArtId: album.coverArt,
+                  size: artworkSize,
+                  requestSize: 320,
+                  semanticLabel: '${album.name} 封面',
+                  heroTag: heroTag,
                 ),
                 SizedBox(width: context.echoSpacing.sm),
                 Expanded(
@@ -261,11 +267,13 @@ class DiscoverAlbumRail extends StatelessWidget {
   const DiscoverAlbumRail({
     super.key,
     required this.albums,
+    required this.heroTagFor,
     required this.onAlbumPressed,
     this.onAlbumLongPress,
   });
 
   final List<Album> albums;
+  final Object Function(Album) heroTagFor;
   final ValueChanged<Album> onAlbumPressed;
   final ValueChanged<Album>? onAlbumLongPress;
 
@@ -283,6 +291,7 @@ class DiscoverAlbumRail extends StatelessWidget {
               for (final album in albums)
                 EchoAlbumRow(
                   album: album,
+                  heroTag: heroTagFor(album),
                   contentPadding: EdgeInsets.symmetric(
                     vertical: context.echoSpacing.xs,
                   ),
@@ -310,6 +319,7 @@ class DiscoverAlbumRail extends StatelessWidget {
               final album = albums[index];
               return DiscoverAlbumTile(
                 album: album,
+                heroTag: heroTagFor(album),
                 width: tileWidth,
                 onPressed: () => onAlbumPressed(album),
                 onLongPress: onAlbumLongPress == null
@@ -328,11 +338,13 @@ class DiscoverFrequentAlbumShelf extends StatelessWidget {
   const DiscoverFrequentAlbumShelf({
     super.key,
     required this.albums,
+    required this.heroTagFor,
     required this.onAlbumPressed,
     this.onAlbumLongPress,
   });
 
   final List<Album> albums;
+  final Object Function(Album) heroTagFor;
   final ValueChanged<Album> onAlbumPressed;
   final ValueChanged<Album>? onAlbumLongPress;
 
@@ -352,6 +364,7 @@ class DiscoverFrequentAlbumShelf extends StatelessWidget {
               for (final album in albums)
                 EchoAlbumRow(
                   album: album,
+                  heroTag: heroTagFor(album),
                   contentPadding: EdgeInsets.symmetric(
                     vertical: context.echoSpacing.xs,
                   ),
@@ -390,6 +403,7 @@ class DiscoverFrequentAlbumShelf extends StatelessWidget {
               return _DiscoverFrequentAlbumGroup(
                 key: ValueKey<String>('discover-frequent-group-$groupIndex'),
                 albums: albums.sublist(start, end),
+                heroTagFor: heroTagFor,
                 width: tileWidth,
                 onAlbumPressed: onAlbumPressed,
                 onAlbumLongPress: onAlbumLongPress,
@@ -406,12 +420,14 @@ class _DiscoverFrequentAlbumGroup extends StatelessWidget {
   const _DiscoverFrequentAlbumGroup({
     super.key,
     required this.albums,
+    required this.heroTagFor,
     required this.width,
     required this.onAlbumPressed,
     this.onAlbumLongPress,
   });
 
   final List<Album> albums;
+  final Object Function(Album) heroTagFor;
   final double width;
   final ValueChanged<Album> onAlbumPressed;
   final ValueChanged<Album>? onAlbumLongPress;
@@ -450,6 +466,7 @@ class _DiscoverFrequentAlbumGroup extends StatelessWidget {
                     Expanded(
                       child: EchoAlbumRow(
                         album: albums[index],
+                        heroTag: heroTagFor(albums[index]),
                         allowFullText: false,
                         contentPadding: EdgeInsets.symmetric(
                           vertical: spacing.xs,

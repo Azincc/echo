@@ -1,8 +1,7 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter, TileMode;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -47,6 +46,16 @@ class SyncedLyricsView extends ConsumerWidget {
       inactivePrimaryColor: inactivePrimaryColor,
       inactiveSecondaryColor: inactiveSecondaryColor,
       onSeek: (target) => ref.read(playerProvider.notifier).seek(target),
+      onPlayLine: (target) async {
+        final songId = ref.read(playerProvider).currentSong?.id;
+        final player = ref.read(playerProvider.notifier);
+        await player.seek(target);
+        if (!context.mounted) return;
+        final state = ref.read(playerProvider);
+        if (state.currentSong?.id == songId && !state.isPlaying) {
+          await player.play();
+        }
+      },
     );
   }
 }
@@ -59,6 +68,7 @@ class SyncedLyricsSurface extends StatefulWidget {
     required this.lyrics,
     required this.position,
     required this.onSeek,
+    this.onPlayLine,
     this.activePrimaryColor,
     this.activeSecondaryColor,
     this.inactivePrimaryColor,
@@ -68,6 +78,7 @@ class SyncedLyricsSurface extends StatefulWidget {
   final StructuredLyrics lyrics;
   final Duration position;
   final Future<void> Function(Duration target) onSeek;
+  final Future<void> Function(Duration target)? onPlayLine;
   final Color? activePrimaryColor;
   final Color? activeSecondaryColor;
   final Color? inactivePrimaryColor;
@@ -78,6 +89,17 @@ class SyncedLyricsSurface extends StatefulWidget {
 }
 
 class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
+  static const _edgeFade = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      Colors.transparent,
+      Colors.white,
+      Colors.white,
+      Colors.transparent,
+    ],
+    stops: [0, 0.09, 0.91, 1],
+  );
   static final RegExp _cjkRegExp = RegExp(r'[\u4e00-\u9fff]');
   static final RegExp _latinRegExp = RegExp(r'[A-Za-z]');
   static final RegExp _enZhBoundary = RegExp(
@@ -202,22 +224,45 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     return _visibleLyricsCharacter.hasMatch(value);
   }
 
+  bool _handleScroll(ScrollNotification notification) {
+    if (!widget.lyrics.synced || notification.depth != 0) return false;
+    final userInput =
+        (notification is ScrollStartNotification &&
+            notification.dragDetails != null) ||
+        (notification is UserScrollNotification &&
+            notification.direction != ScrollDirection.idle);
+    if (userInput) {
+      _userScrollTimer?.cancel();
+      if (!_isUserScrolling) setState(() => _isUserScrolling = true);
+    } else if (notification is ScrollEndNotification && _isUserScrolling) {
+      _userScrollTimer?.cancel();
+      _userScrollTimer = Timer(const Duration(seconds: 5), _resumeFollow);
+    }
+    return false;
+  }
+
+  void _resumeFollow([int? index]) {
+    _userScrollTimer?.cancel();
+    if (_isUserScrolling) setState(() => _isUserScrolling = false);
+    _scrollToLine(index ?? _currentIndex);
+  }
+
+  Duration _seekTarget(int startMs) => Duration(
+    milliseconds: (startMs + widget.lyrics.offsetMs).clamp(0, 1 << 53).toInt(),
+  );
+
+  void _seekLine(int index, Duration target, {bool play = false}) {
+    HapticFeedback.selectionClick();
+    if (_isUserScrolling) _resumeFollow(index);
+    final action = play ? widget.onPlayLine ?? widget.onSeek : widget.onSeek;
+    unawaited(action(target));
+  }
+
   @override
   Widget build(BuildContext context) {
     final lines = widget.lyrics.lines;
     if (lines.isEmpty) return const SizedBox.shrink();
 
-    final colors = context.echoColors;
-    final activePrimaryColor = widget.activePrimaryColor ?? colors.accent;
-    final activeSecondaryColor =
-        widget.activeSecondaryColor ?? activePrimaryColor;
-    final inactivePrimaryColor = widget.inactivePrimaryColor ?? colors.muted;
-    final inactiveSecondaryColor =
-        widget.inactiveSecondaryColor ?? colors.muted;
-    final stateDuration = context.echoMotion.resolve(
-      context,
-      context.echoMotion.state,
-    );
     final newIndex = _findCurrentLineIndex(widget.position.inMilliseconds);
     final initialIndex = newIndex.clamp(0, lines.length - 1).toInt();
 
@@ -234,98 +279,152 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     return Semantics(
       container: true,
       label: widget.lyrics.synced ? '同步歌词' : '歌词',
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          final userStarted =
-              notification is ScrollStartNotification &&
-              notification.dragDetails != null;
-          final userUpdated =
-              notification is ScrollUpdateNotification &&
-              notification.dragDetails != null;
-          if (userStarted || userUpdated) {
-            _isUserScrolling = true;
-            _userScrollTimer?.cancel();
-          } else if (notification is ScrollEndNotification &&
-              _isUserScrolling) {
-            _userScrollTimer?.cancel();
-            _userScrollTimer = Timer(const Duration(seconds: 3), () {
-              if (!mounted) return;
-              _isUserScrolling = false;
-              _scrollToLine(_currentIndex);
-            });
-          }
-          return false;
-        },
-        child: ScrollablePositionedList.builder(
-          itemScrollController: _itemScrollController,
-          itemPositionsListener: _itemPositionsListener,
-          initialScrollIndex: initialIndex,
-          initialAlignment: _alignmentForIndex(initialIndex),
-          padding: EdgeInsets.symmetric(
-            vertical: context.echoSpacing.xxl * 2,
-            horizontal: context.echoSpacing.md,
-          ),
-          itemCount: lines.length,
-          itemBuilder: (context, index) {
-            final line = lines[index];
-            final isCurrent = widget.lyrics.synced && index == newIndex;
-            final parts = _splitBilingualLine(line.value);
-            final secondary = parts.secondary;
-            final hasVisibleLyrics = _hasVisibleLyricsCharacters(line.value);
-            final canSeek = widget.lyrics.synced && line.startMs != null;
-            final target = Duration(
-              milliseconds: ((line.startMs ?? 0) + widget.lyrics.offsetMs)
-                  .clamp(0, 1 << 53)
-                  .toInt(),
-            );
-            final timeLabel = _formatDuration(target);
-            final semanticLabel = <String>[
-              if (isCurrent && hasVisibleLyrics) '当前歌词',
-              if (_hasVisibleLyricsCharacters(parts.primary)) parts.primary,
-              if (secondary != null && _hasVisibleLyricsCharacters(secondary))
-                secondary,
-              if (canSeek) '跳转到 $timeLabel',
-            ].join('，');
-            final lineContent = _SyncedLyricLineContent(
-              key: ValueKey<String>('lyrics-line-$index'),
-              index: index,
-              primary: parts.primary,
-              secondary: secondary,
-              isCurrent: isCurrent,
-              showIndicator: isCurrent && hasVisibleLyrics,
-              itemPositions: _itemPositionsListener.itemPositions,
-              itemCount: lines.length,
-              duration: stateDuration,
-              activePrimaryColor: activePrimaryColor,
-              activeSecondaryColor: activeSecondaryColor,
-              inactivePrimaryColor: inactivePrimaryColor,
-              inactiveSecondaryColor: inactiveSecondaryColor,
-            );
-
-            if (!canSeek) {
-              return Semantics(
-                container: true,
-                selected: isCurrent,
-                label: semanticLabel,
-                child: ExcludeSemantics(child: lineContent),
-              );
-            }
-            return EchoPressable(
-              semanticLabel: semanticLabel,
-              selected: isCurrent,
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                unawaited(widget.onSeek(target));
-              },
-              minimumSize: Size(
-                double.infinity,
-                context.echoInteraction.minimumTouchTarget,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: _edgeFade.createShader,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _handleScroll,
+              child: ScrollablePositionedList.builder(
+                itemScrollController: _itemScrollController,
+                itemPositionsListener: _itemPositionsListener,
+                initialScrollIndex: initialIndex,
+                initialAlignment: _alignmentForIndex(initialIndex),
+                padding: EdgeInsets.symmetric(
+                  vertical: context.echoSpacing.xxl * 2,
+                  horizontal: context.echoSpacing.md,
+                ),
+                itemCount: lines.length,
+                itemBuilder: _buildLine,
               ),
-              child: lineContent,
-            );
-          },
-        ),
+            ),
+          ),
+          if (_isUserScrolling) ...[
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: IgnorePointer(
+                child: Container(
+                  width: context.echoSpacing.sm,
+                  height: 1,
+                  color: context.echoColors.muted,
+                ),
+              ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.bottomEnd,
+              child: Padding(
+                padding: EdgeInsets.all(context.echoSpacing.xs),
+                child: _buildBrowseActions(),
+              ),
+            ),
+          ],
+        ],
       ),
+    );
+  }
+
+  Widget _buildLine(BuildContext context, int index) {
+    final colors = context.echoColors;
+    final activePrimaryColor = widget.activePrimaryColor ?? colors.accent;
+    final activeSecondaryColor =
+        widget.activeSecondaryColor ?? activePrimaryColor;
+    final inactivePrimaryColor = widget.inactivePrimaryColor ?? colors.muted;
+    final inactiveSecondaryColor =
+        widget.inactiveSecondaryColor ?? colors.muted;
+    final stateDuration = context.echoMotion.resolve(
+      context,
+      context.echoMotion.state,
+    );
+    final line = widget.lyrics.lines[index];
+    final isCurrent = widget.lyrics.synced && index == _currentIndex;
+    final parts = _splitBilingualLine(line.value);
+    final secondary = parts.secondary;
+    final hasVisibleLyrics = _hasVisibleLyricsCharacters(line.value);
+    final canSeek = widget.lyrics.synced && line.startMs != null;
+    final target = _seekTarget(line.startMs ?? 0);
+    final timeLabel = _formatDuration(target);
+    final semanticLabel = <String>[
+      if (isCurrent && hasVisibleLyrics) '当前歌词',
+      if (_hasVisibleLyricsCharacters(parts.primary)) parts.primary,
+      if (secondary != null && _hasVisibleLyricsCharacters(secondary))
+        secondary,
+      if (canSeek) '跳转到 $timeLabel',
+    ].join('，');
+    final lineContent = _SyncedLyricLineContent(
+      key: ValueKey<String>('lyrics-line-$index'),
+      index: index,
+      primary: parts.primary,
+      secondary: secondary,
+      isCurrent: isCurrent,
+      showIndicator: isCurrent && hasVisibleLyrics,
+      duration: stateDuration,
+      activePrimaryColor: activePrimaryColor,
+      activeSecondaryColor: activeSecondaryColor,
+      inactivePrimaryColor: inactivePrimaryColor,
+      inactiveSecondaryColor: inactiveSecondaryColor,
+    );
+
+    if (!canSeek) {
+      return Semantics(
+        container: true,
+        selected: isCurrent,
+        label: semanticLabel,
+        child: ExcludeSemantics(child: lineContent),
+      );
+    }
+    return EchoPressable(
+      semanticLabel: semanticLabel,
+      selected: isCurrent,
+      onPressed: () => _seekLine(index, target),
+      minimumSize: Size(
+        double.infinity,
+        context.echoInteraction.minimumTouchTarget,
+      ),
+      child: lineContent,
+    );
+  }
+
+  Widget _buildBrowseActions() {
+    return ValueListenableBuilder<Iterable<ItemPosition>>(
+      valueListenable: _itemPositionsListener.itemPositions,
+      builder: (context, positions, _) {
+        int? index;
+        for (final item in positions) {
+          if (item.itemLeadingEdge <= 0.5 &&
+              item.itemTrailingEdge > 0.5 &&
+              item.index < widget.lyrics.lines.length) {
+            index = item.index;
+            break;
+          }
+        }
+        final selectedIndex = index;
+        final start = selectedIndex == null
+            ? null
+            : widget.lyrics.lines[selectedIndex].startMs;
+        final target = start == null ? null : _seekTarget(start);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: context.echoColors.raised,
+            borderRadius: context.echoRadii.pill,
+          ),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (target != null && selectedIndex != null)
+                EchoButton.ghost(
+                  label: _formatDuration(target),
+                  leadingIcon: AppIcons.play,
+                  semanticLabel: '播放此行 ${_formatDuration(target)}',
+                  onPressed: () => _seekLine(selectedIndex, target, play: true),
+                ),
+              EchoButton.ghost(label: '回到当前', onPressed: _resumeFollow),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -337,92 +436,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
   }
 }
 
-class _LyricsTextEdgeEffect extends StatelessWidget {
-  const _LyricsTextEdgeEffect({
-    required this.index,
-    required this.itemCount,
-    required this.itemPositions,
-    required this.child,
-  });
-
-  static const double _edgeExtent = 0.15;
-  static const double _maximumSigma = 2.4;
-  static const double _terminalOpacity = 0;
-
-  final int index;
-  final int itemCount;
-  final ValueListenable<Iterable<ItemPosition>> itemPositions;
-  final Widget child;
-
-  double _resolveStrength(Iterable<ItemPosition> positions) {
-    ItemPosition? current;
-    ItemPosition? first;
-    ItemPosition? last;
-
-    for (final position in positions) {
-      final visible =
-          position.itemTrailingEdge > 0 && position.itemLeadingEdge < 1;
-      if (!visible) continue;
-      if (position.index == index) current = position;
-      if (first == null || position.index < first.index) first = position;
-      if (last == null || position.index > last.index) last = position;
-    }
-
-    if (current == null || first == null || last == null || itemCount <= 1) {
-      return 0;
-    }
-
-    final hasContentAbove = first.index > 0 || first.itemLeadingEdge < -0.001;
-    final hasContentBelow =
-        last.index < itemCount - 1 || last.itemTrailingEdge > 1.001;
-    final center = (current.itemLeadingEdge + current.itemTrailingEdge) / 2;
-    var topStrength = 0.0;
-    var bottomStrength = 0.0;
-
-    if (hasContentAbove && center < _edgeExtent) {
-      topStrength = ((_edgeExtent - center) / _edgeExtent).clamp(0.0, 1.0);
-    }
-    if (hasContentBelow && center > 1 - _edgeExtent) {
-      bottomStrength = ((center - (1 - _edgeExtent)) / _edgeExtent).clamp(
-        0.0,
-        1.0,
-      );
-    }
-
-    final strength = topStrength > bottomStrength
-        ? topStrength
-        : bottomStrength;
-    return strength * strength * strength;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<Iterable<ItemPosition>>(
-      valueListenable: itemPositions,
-      child: child,
-      builder: (context, positions, child) {
-        final strength = _resolveStrength(positions);
-        final opacity = 1 - (1 - _terminalOpacity) * strength;
-        final content = child!;
-        return Opacity(
-          key: ValueKey<String>('lyrics-text-softening-$index'),
-          opacity: opacity,
-          child: ImageFiltered(
-            key: ValueKey<String>('lyrics-text-filter-$index'),
-            enabled: strength > 0.001,
-            imageFilter: ImageFilter.blur(
-              sigmaX: _maximumSigma * strength,
-              sigmaY: _maximumSigma * strength,
-              tileMode: TileMode.decal,
-            ),
-            child: content,
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _SyncedLyricLineContent extends StatelessWidget {
   const _SyncedLyricLineContent({
     super.key,
@@ -431,8 +444,6 @@ class _SyncedLyricLineContent extends StatelessWidget {
     required this.secondary,
     required this.isCurrent,
     required this.showIndicator,
-    required this.itemPositions,
-    required this.itemCount,
     required this.duration,
     required this.activePrimaryColor,
     required this.activeSecondaryColor,
@@ -445,8 +456,6 @@ class _SyncedLyricLineContent extends StatelessWidget {
   final String? secondary;
   final bool isCurrent;
   final bool showIndicator;
-  final ValueListenable<Iterable<ItemPosition>> itemPositions;
-  final int itemCount;
   final Duration duration;
   final Color activePrimaryColor;
   final Color activeSecondaryColor;
@@ -456,20 +465,18 @@ class _SyncedLyricLineContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final typography = context.echoTypography;
-    final primaryStyle = (isCurrent ? typography.headline : typography.title)
-        .copyWith(
-          fontSize: isCurrent ? 22 : 17,
-          fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-          height: isCurrent ? 1.20 : 1.30,
-          color: isCurrent ? activePrimaryColor : inactivePrimaryColor,
-        );
-    final secondaryStyle = (isCurrent ? typography.body : typography.metadata)
-        .copyWith(
-          fontSize: isCurrent ? 15 : 13,
-          fontWeight: isCurrent ? FontWeight.w500 : FontWeight.w400,
-          height: 1.35,
-          color: isCurrent ? activeSecondaryColor : inactiveSecondaryColor,
-        );
+    final primaryStyle = typography.headline.copyWith(
+      fontSize: 22,
+      fontWeight: FontWeight.w700,
+      height: 1.20,
+      color: isCurrent ? activePrimaryColor : inactivePrimaryColor,
+    );
+    final secondaryStyle = typography.body.copyWith(
+      fontSize: 15,
+      fontWeight: FontWeight.w500,
+      height: 1.35,
+      color: isCurrent ? activeSecondaryColor : inactiveSecondaryColor,
+    );
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -508,10 +515,13 @@ class _SyncedLyricLineContent extends StatelessWidget {
             ),
             SizedBox(width: context.echoSpacing.sm),
             Expanded(
-              child: _LyricsTextEdgeEffect(
-                index: index,
-                itemCount: itemCount,
-                itemPositions: itemPositions,
+              child: AnimatedScale(
+                duration: duration,
+                curve: context.echoMotion.easeOut,
+                scale: isCurrent ? 1 : 0.82,
+                alignment: AlignmentDirectional.centerStart.resolve(
+                  Directionality.of(context),
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -797,20 +797,20 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
             ),
           ],
         ),
-        body: _buildBody(context),
+        body: EchoContentReveal(
+          loading: _isLoading,
+          skeleton: const _MetadataLoadingView(
+            status: '正在准备元数据',
+            message: '正在读取当前歌曲信息',
+          ),
+          child: _isLoading ? const SizedBox.shrink() : _buildBody(context),
+        ),
         bottomBar: _buildSaveBar(context),
       ),
     );
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_isLoading) {
-      return const _MetadataLoadingView(
-        status: '正在准备元数据',
-        message: '正在读取当前歌曲信息',
-      );
-    }
-
     if (_errorText != null) {
       return EchoErrorState(
         title: '无法修改元数据',
@@ -1126,12 +1126,10 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
           ],
         ),
         SizedBox(height: context.echoSpacing.sm),
-        if (loading) ...<Widget>[
-          _InlineEditorNotice(
+        if (loading && candidates.isNotEmpty) ...<Widget>[
+          const _InlineEditorNotice(
             icon: AppIcons.timer,
-            message: candidates.isEmpty
-                ? '正在搜索歌曲并获取前三条结果的封面。'
-                : '正在刷新，完成前保留上一次结果。',
+            message: '正在刷新，完成前保留上一次结果。',
           ),
           SizedBox(height: context.echoSpacing.sm),
         ],
@@ -1143,32 +1141,49 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
           _InlineEditorNotice(icon: AppIcons.warning, message: warning),
           SizedBox(height: context.echoSpacing.sm),
         ],
-        if (candidates.isEmpty && !loading)
-          const _InlineEditorNotice(
-            icon: AppIcons.fileSearch,
-            message: '暂无有效结果；空列表不会阻塞其他渠道，可点击刷新重试。',
-          )
-        else
-          for (var index = 0; index < candidates.length; index++) ...<Widget>[
-            _MetadataCandidateRow(
-              candidate: candidates[index].$2,
-              resultNumber: index + 1,
-              selected: _selectedCandidateIndex == candidates[index].$1,
-              availableFieldCount: _metadataFieldOrder
-                  .where(
-                    (field) => _metadataFieldHasValue(
-                      field,
-                      candidates[index].$2.metadata,
-                    ),
-                  )
-                  .length,
-              enabled: !_isSubmitting,
-              onPressed: () =>
-                  _showCandidateFieldSelector(candidates[index].$1),
-            ),
-            if (index != candidates.length - 1)
-              SizedBox(height: context.echoSpacing.xs),
-          ],
+        EchoContentReveal(
+          key: ValueKey(source),
+          loading: loading && candidates.isEmpty,
+          skeleton: const _InlineEditorNotice(
+            icon: AppIcons.timer,
+            message: '正在搜索歌曲并获取前三条结果的封面。',
+          ),
+          child: candidates.isEmpty
+              ? const _InlineEditorNotice(
+                  icon: AppIcons.fileSearch,
+                  message: '暂无有效结果；空列表不会阻塞其他渠道，可点击刷新重试。',
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (
+                      var index = 0;
+                      index < candidates.length;
+                      index++
+                    ) ...<Widget>[
+                      _MetadataCandidateRow(
+                        candidate: candidates[index].$2,
+                        resultNumber: index + 1,
+                        selected:
+                            _selectedCandidateIndex == candidates[index].$1,
+                        availableFieldCount: _metadataFieldOrder
+                            .where(
+                              (field) => _metadataFieldHasValue(
+                                field,
+                                candidates[index].$2.metadata,
+                              ),
+                            )
+                            .length,
+                        enabled: !_isSubmitting,
+                        onPressed: () =>
+                            _showCandidateFieldSelector(candidates[index].$1),
+                      ),
+                      if (index != candidates.length - 1)
+                        SizedBox(height: context.echoSpacing.xs),
+                    ],
+                  ],
+                ),
+        ),
       ],
     );
   }
@@ -1581,7 +1596,7 @@ class _SearchDimensionToggle extends StatelessWidget {
         context.echoInteraction.minimumTouchTarget,
         context.echoInteraction.minimumTouchTarget,
       ),
-      child: Ink(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? colors.accent.withValues(alpha: 0.1)
@@ -1878,7 +1893,7 @@ class _MetadataFieldChoiceRow extends StatelessWidget {
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,
       ),
-      child: Ink(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? colors.accent.withValues(alpha: 0.1)
@@ -2009,7 +2024,7 @@ class _MetadataCandidateRow extends StatelessWidget {
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,
       ),
-      child: Ink(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? colors.accent.withValues(alpha: 0.1)
@@ -2117,7 +2132,7 @@ class _CoverCandidateTile extends StatelessWidget {
         selected: selected,
         onPressed: enabled ? onPressed : null,
         minimumSize: Size(width, width),
-        child: Ink(
+        child: DecoratedBox(
           decoration: BoxDecoration(
             color: selected
                 ? colors.accent.withValues(alpha: 0.1)
@@ -2214,14 +2229,15 @@ class _NetworkCoverArt extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
-        loadingBuilder: (context, image, loadingProgress) {
-          if (loadingProgress == null) return image;
-          return EchoSkeleton(
+        frameBuilder: (context, image, frame, synchronous) => EchoContentReveal(
+          loading: frame == null && !synchronous,
+          skeleton: EchoSkeleton(
             width: size,
             height: size,
             borderRadius: context.echoRadii.surface,
-          );
-        },
+          ),
+          child: image,
+        ),
         errorBuilder: (context, error, stackTrace) => _CoverFallback(
           icon: AppIcons.brokenImage,
           message: showMessage ? '无法加载封面' : null,

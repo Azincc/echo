@@ -203,35 +203,36 @@ class MusicRepository {
     }
   }
 
-  /// 获取所有歌曲 (通过 search3 接口变通实现)
-  Future<List<Song>> getAllSongs() async {
-    try {
-      // Subsonic API 没有直接的 getAllSongs 接口
-      // 这里使用 search3 接口，查询空字符串或通配符，获取大量歌曲
-      // 实际生产中可能需要分页处理，这里为了简化先一次性获取较多数量
+  /// 部分 Subsonic 服务器会限制每页大小，按原始行数推进到空页。
+  Future<List<Song>> getAllSongs({bool Function()? isCancelled}) async {
+    final songs = <Song>[];
+    final seenIds = <String>{};
+    var offset = 0;
+    while (isCancelled?.call() != true) {
       final response = await _apiClient.get(
         ApiConstants.search3,
         queryParameters: {
-          'query': '', // 尝试空字符串获取所有
-          'songCount': '5000', // 获取足够多的歌曲
+          'query': '',
+          'songCount': '500',
+          'songOffset': offset.toString(),
           'artistCount': '0',
           'albumCount': '0',
         },
       );
 
-      final searchResult = response['searchResult3'];
-      if (searchResult == null) return [];
-
-      final songList = searchResult['song'] as List?;
-      if (songList == null) return [];
-
-      return songList
-          .map((e) => Song.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } catch (e) {
-      Logger.error('Failed to get all songs', e);
-      rethrow;
+      if (isCancelled?.call() == true) break;
+      final rows = response['searchResult3']?['song'] as List?;
+      if (rows == null || rows.isEmpty) return songs;
+      final previousCount = songs.length;
+      for (final row in rows.cast<Map<String, dynamic>>()) {
+        if (seenIds.add(row['id'] as String)) songs.add(Song.fromJson(row));
+      }
+      if (songs.length == previousCount) {
+        throw StateError('歌曲分页没有返回新的记录，已停止读取');
+      }
+      offset += rows.length;
     }
+    throw StateError('歌曲列表请求已结束');
   }
 
   /// 搜索
@@ -240,16 +241,30 @@ class MusicRepository {
     int? artistCount,
     int? albumCount,
     int? songCount,
-  }) async {
+  }) => _search(query, {
+    if (artistCount != null) 'artistCount': artistCount.toString(),
+    if (albumCount != null) 'albumCount': albumCount.toString(),
+    if (songCount != null) 'songCount': songCount.toString(),
+  });
+
+  Future<SearchResult> searchCategoryPage({
+    required String query,
+    required SearchCategory category,
+    required int offset,
+  }) => _search(query, {
+    for (final type in SearchCategory.values)
+      '${type.name}Count': (type == category ? type.pageSize : 0).toString(),
+    '${category.name}Offset': offset.toString(),
+  });
+
+  Future<SearchResult> _search(
+    String query,
+    Map<String, String> pagination,
+  ) async {
     try {
       final response = await _apiClient.get(
         ApiConstants.search3,
-        queryParameters: {
-          'query': query,
-          if (artistCount != null) 'artistCount': artistCount.toString(),
-          if (albumCount != null) 'albumCount': albumCount.toString(),
-          if (songCount != null) 'songCount': songCount.toString(),
-        },
+        queryParameters: {'query': query, ...pagination},
       );
 
       final searchResult = response['searchResult3'];
@@ -403,6 +418,15 @@ class ArtistDetail {
     required this.albums,
     this.songs = const [],
   });
+}
+
+enum SearchCategory {
+  song(30),
+  album(20),
+  artist(10);
+
+  const SearchCategory(this.pageSize);
+  final int pageSize;
 }
 
 /// 搜索结果

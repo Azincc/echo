@@ -183,7 +183,9 @@ void main() {
       );
 
       await tester.tap(find.text('打开试听操作'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      // The sheet is actionable while the remote artwork is still loading.
+      await tester.pump(EchoMotion.standard.scene);
 
       expect(find.text('试听歌曲操作'), findsOneWidget);
       expect(find.text('下一曲播放'), findsOneWidget);

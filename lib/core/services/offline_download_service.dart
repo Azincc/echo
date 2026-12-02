@@ -15,6 +15,8 @@ class OfflineDownloadService {
   final _jobsController = StreamController<List<EmbedJobStatus>>.broadcast();
 
   Timer? _pollTimer;
+  int _refreshSequence = 0;
+  int _lastAppliedRefresh = 0;
   EmbedServiceConfig? _lastConfig;
 
   OfflineDownloadService({required EmbedServiceClient embedClient})
@@ -90,12 +92,15 @@ class OfflineDownloadService {
   /// 从服务端拉取最新任务列表
   Future<void> refreshNow({EmbedServiceConfig? config}) async {
     final cfg = config ?? _lastConfig;
-    if (cfg == null || !cfg.isConfigured) return;
+    if (cfg == null || !cfg.isConfigured || _jobsController.isClosed) return;
 
     _lastConfig = cfg;
-
+    final request = ++_refreshSequence;
     try {
-      _jobs = await _embedClient.listJobs(config: cfg);
+      final jobs = await _embedClient.listJobs(config: cfg);
+      if (_jobsController.isClosed || request < _lastAppliedRefresh) return;
+      _lastAppliedRefresh = request;
+      _jobs = jobs;
       _emit();
 
       Logger.debugWithTag(
@@ -103,7 +108,12 @@ class OfflineDownloadService {
         'refreshed ${_jobs.length} jobs from server',
       );
 
-      _stopPollingIfIdle();
+      if (_jobs.any((job) => job.isActive)) {
+        _startPolling();
+      } else {
+        _pollTimer?.cancel();
+        _pollTimer = null;
+      }
     } catch (e) {
       Logger.warnWithTag(_logTag, 'refresh jobs failed', e);
     }
@@ -158,26 +168,17 @@ class OfflineDownloadService {
     await refreshNow();
   }
 
-  /// 设置当前配置并加载任务（用于页面初始化）
+  /// 绑定当前库并读取服务端已有任务，有活跃任务时持续轮询。
   void setConfig(EmbedServiceConfig config) {
     if (!config.isConfigured) return;
-    _lastConfig = config;
-    refreshNow(config: config);
-    _startPolling();
+    unawaited(refreshNow(config: config));
   }
 
   void _startPolling() {
+    if (_jobsController.isClosed) return;
     _pollTimer ??= Timer.periodic(const Duration(seconds: 3), (_) {
       refreshNow();
     });
-  }
-
-  void _stopPollingIfIdle() {
-    final hasActive = _jobs.any((j) => j.isActive);
-    if (!hasActive) {
-      _pollTimer?.cancel();
-      _pollTimer = null;
-    }
   }
 
   void _emit() {

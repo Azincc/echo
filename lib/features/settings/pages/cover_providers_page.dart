@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -25,7 +26,7 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
-          child: configsAsync.when(
+          child: configsAsync.whenEchoContent(
             data: _buildProviderList,
             loading: () => const EchoProviderListSkeleton(),
             error: (error, stackTrace) => EchoErrorState(
@@ -54,20 +55,25 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
     return ReorderableListView.builder(
       buildDefaultDragHandles: false,
       padding: EdgeInsets.fromLTRB(
-        context.echoSpacing.md,
+        context.echoPageHorizontalPadding,
         context.echoSpacing.sm,
-        context.echoSpacing.md,
+        context.echoPageHorizontalPadding,
         context.echoSpacing.xxl + context.echoShellBottomObstruction,
       ),
       header: Padding(
         padding: EdgeInsets.only(bottom: context.echoSpacing.md),
         child: const EchoSectionHeader(
           title: '优先顺序',
-          description: '查找封面时会从上到下依次尝试。按住拖动图标可调整顺序。',
+          description: '查找封面时会从上到下依次尝试，按住左侧手柄可调整优先级。',
         ),
       ),
       itemCount: currentConfigs.length,
-      proxyDecorator: (child, index, animation) => child,
+      onReorderStart: (_) => HapticFeedback.selectionClick(),
+      proxyDecorator: (child, index, animation) => EchoSurface(
+        level: EchoSurfaceLevel.raised,
+        borderRadius: context.echoRadii.control,
+        child: child,
+      ),
       onReorder: (oldIndex, newIndex) {
         if (oldIndex < newIndex) newIndex -= 1;
         final item = currentConfigs.removeAt(oldIndex);
@@ -102,19 +108,32 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
     return (config.config?['apiKey'] as String? ?? '').trim();
   }
 
-  bool _isConfigurable(String sourceId) => sourceId == 'fanart';
+  String _customUrlTemplate(ProviderConfig config) {
+    return (config.config?['url'] as String? ?? '').trim();
+  }
+
+  bool _isConfigurable(String sourceId) =>
+      sourceId == 'fanart' || sourceId == 'custom';
 
   String _buildProviderSubtitle(ProviderConfig config) {
     final description = _getProviderDescription(config.sourceId);
-    if (config.sourceId != 'fanart') return description;
-
-    final hasKey = _fanartApiKey(config).isNotEmpty;
-    final status = hasKey ? 'API Key：已配置' : 'API Key：未配置';
-    return '$description\n$status';
+    if (config.sourceId == 'fanart') {
+      final hasKey = _fanartApiKey(config).isNotEmpty;
+      return '$description · ${hasKey ? '已配置 Key' : '未配置 Key'}';
+    }
+    if (config.sourceId == 'custom') {
+      final hasUrl = _customUrlTemplate(config).isNotEmpty;
+      return '$description · ${hasUrl ? '已配置' : '未配置地址'}';
+    }
+    return description;
   }
 
   Future<void> _openProviderConfigSheet(ProviderConfig config) async {
-    if (config.sourceId == 'fanart') await _editFanartApiKey(config);
+    if (config.sourceId == 'fanart') {
+      await _editFanartApiKey(config);
+    } else if (config.sourceId == 'custom') {
+      await _editCustomUrlTemplate(config);
+    }
   }
 
   Future<void> _editFanartApiKey(ProviderConfig config) async {
@@ -190,6 +209,110 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
     ref.invalidate(coverProviderConfigsProvider);
   }
 
+  Future<void> _editCustomUrlTemplate(ProviderConfig config) async {
+    final formKey = GlobalKey<FormState>();
+    final controller = TextEditingController(text: _customUrlTemplate(config));
+    final result = await showEchoBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => AnimatedPadding(
+        duration: sheetContext.echoMotion.resolve(
+          sheetContext,
+          sheetContext.echoMotion.state,
+        ),
+        curve: sheetContext.echoMotion.easeOut,
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: EchoBottomSheet(
+          title: '配置自定义封面源',
+          subtitle: '目标地址需直接指向可访问的图片资源（支持 HEAD 探测）。',
+          constrainToAvailableHeight: true,
+          child: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  EchoTextField(
+                    controller: controller,
+                    label: '图片 URL 模板',
+                    hintText:
+                        'https://example.com/cover?artist={artist}&album={album}',
+                    helperText:
+                        '可用变量：{artist}、{album}、{mbid}。点击“清空”可移除已保存的地址。',
+                    leadingIcon: AppIcons.cloud,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textInputAction: TextInputAction.done,
+                    validator: _validateOptionalHttpUrl,
+                    onSubmitted: (_) {
+                      if (formKey.currentState?.validate() ?? false) {
+                        Navigator.of(sheetContext).pop(controller.text.trim());
+                      }
+                    },
+                  ),
+                  SizedBox(height: sheetContext.echoSpacing.lg),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: sheetContext.echoSpacing.xs,
+                    runSpacing: sheetContext.echoSpacing.xs,
+                    children: <Widget>[
+                      EchoButton.ghost(
+                        label: '取消',
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                      EchoButton.secondary(
+                        label: '清空',
+                        onPressed: () => Navigator.of(sheetContext).pop(''),
+                      ),
+                      EchoButton.primary(
+                        label: '保存',
+                        onPressed: () {
+                          if (formKey.currentState?.validate() ?? false) {
+                            Navigator.of(
+                              sheetContext,
+                            ).pop(controller.text.trim());
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    controller.dispose();
+
+    if (result == null) return;
+
+    final db = ref.read(appDatabaseProvider);
+    await updateCoverProviderConfig(db, config.id, {'url': result});
+    ref.invalidate(coverProviderConfigsProvider);
+  }
+
+  static String? _validateOptionalHttpUrl(String? raw) {
+    final value = raw?.trim() ?? '';
+    if (value.isEmpty) return null;
+    final sanitized = value
+        .replaceAll('{artist}', 'a')
+        .replaceAll('{album}', 'b')
+        .replaceAll('{mbid}', 'm');
+    final uri = Uri.tryParse(sanitized);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return '请输入以 http:// 或 https:// 开头的有效地址';
+    }
+    return null;
+  }
+
   String _getProviderName(String sourceId) {
     switch (sourceId) {
       case 'subsonic':
@@ -210,11 +333,11 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
       case 'subsonic':
         return 'Subsonic 服务端封面';
       case 'fanart':
-        return 'Fanart.tv 高清封面（需要 API Key）';
+        return 'Fanart.tv 高清封面';
       case 'musicbrainz':
         return 'MusicBrainz Cover Art Archive';
       case 'custom':
-        return '自定义 API 地址';
+        return '自定义图片接口模板';
       default:
         return '';
     }

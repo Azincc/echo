@@ -11,6 +11,18 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  test('a catalog read sees the latest complete write for its library', () async {
+    final repository = MetadataCacheRepository();
+    final old = Song(id: 'a', title: 'First title');
+    final revised = old.copyWith(title: 'Revised title');
+    final oldWrite = repository.cacheAllSongs('main', [old]);
+    final newWrite = repository.cacheAllSongs('main', [revised]);
+    final otherWrite = repository.cacheAllSongs('other', [old]);
+    expect((await repository.getAllSongs('main'))!.single.title, revised.title);
+    expect((await repository.getAllSongs('other'))!.single.title, old.title);
+    await Future.wait([oldWrite, newWrite, otherWrite]);
+  });
+
   test('song removal repairs detail and summary caches', () async {
     final repository = MetadataCacheRepository();
     final songs = <Song>[

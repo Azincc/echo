@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/utils/logger.dart';
 import '../models/server_config.dart';
 import '../models/audio_quality.dart';
+import '../models/replay_gain_settings.dart';
 
 /// 本地存储封装（SharedPreferences）
 class LocalStorage {
@@ -19,6 +20,7 @@ class LocalStorage {
   static const String _keyMaxCacheSizeBytes = 'max_cache_size_bytes';
   static const String _keyHasLaunchedBefore = 'has_launched_before';
   static const String _keyCrossfadeDurationMs = 'crossfade_duration_ms';
+  static const String _keyReplayGainSettings = 'replay_gain_settings';
 
   /// 是否曾经启动过（用于判断是否显示开屏动画）
   static Future<bool> hasLaunchedBefore() async {
@@ -148,43 +150,50 @@ class LocalStorage {
     Logger.infoWithTag(_logTag, 'playback mode saved: $mode');
   }
 
-  /// 保存播放会话（队列 + 索引 + 进度 + 播放状态）
-  static Future<void> savePlaybackSession(Map<String, dynamic> session) async {
+  static String _sessionKey(String libraryId) =>
+      'playback_session_v2_$libraryId';
+
+  static Future<void> savePlaybackSession(
+    String libraryId,
+    Map<String, dynamic> session,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyPlaybackSession, jsonEncode(session));
-    Logger.debugWithTag(_logTag, 'playback session saved');
+    await prefs.setString(_sessionKey(libraryId), jsonEncode(session));
   }
 
-  /// 读取播放会话
-  static Future<Map<String, dynamic>?> getPlaybackSession() async {
+  /// V1 did not include a library ID. Keep unowned data separate even when
+  /// only one library exists today; the original library may have been removed.
+  static Future<Map<String, dynamic>?> getPlaybackSession(
+    String libraryId,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_keyPlaybackSession);
-    if (raw == null || raw.isEmpty) {
-      Logger.debugWithTag(_logTag, 'playback session not found');
-      return null;
+    final legacy = prefs.getString(_keyPlaybackSession);
+    if (legacy != null) {
+      final owner = _decodePlaybackSession(legacy)?['libraryId'];
+      final target = owner is String && owner.isNotEmpty
+          ? _sessionKey(owner)
+          : 'playback_session_v1_unassigned';
+      if (!prefs.containsKey(target)) {
+        await prefs.setString(target, legacy);
+      }
+      await prefs.remove(_keyPlaybackSession);
     }
+    return _decodePlaybackSession(prefs.getString(_sessionKey(libraryId)));
+  }
 
+  static Map<String, dynamic>? _decodePlaybackSession(String? raw) {
+    if (raw == null) return null;
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        return decoded;
-      }
-      if (decoded is Map) {
-        return decoded.map((key, value) => MapEntry(key.toString(), value));
-      }
-      Logger.warnWithTag(_logTag, 'invalid playback session payload type');
-      return null;
+      return jsonDecode(raw) as Map<String, dynamic>?;
     } catch (e) {
       Logger.warnWithTag(_logTag, 'failed to parse playback session', e);
       return null;
     }
   }
 
-  /// 清除播放会话
-  static Future<void> clearPlaybackSession() async {
+  static Future<void> clearPlaybackSession(String libraryId) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyPlaybackSession);
-    Logger.debugWithTag(_logTag, 'playback session cleared');
+    await prefs.remove(_sessionKey(libraryId));
   }
 
   /// 读取主题模式（system / light / dark）
@@ -337,5 +346,25 @@ class LocalStorage {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_keyCrossfadeDurationMs, ms);
     Logger.infoWithTag(_logTag, 'crossfadeDurationMs saved: $ms');
+  }
+
+  static Future<ReplayGainSettings> getReplayGainSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_keyReplayGainSettings);
+      if (raw != null) {
+        return ReplayGainSettings.fromJson(
+          jsonDecode(raw) as Map<String, dynamic>,
+        );
+      }
+    } catch (e) {
+      Logger.warnWithTag(_logTag, 'failed to load ReplayGain settings', e);
+    }
+    return const ReplayGainSettings();
+  }
+
+  static Future<void> setReplayGainSettings(ReplayGainSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyReplayGainSettings, jsonEncode(settings));
   }
 }

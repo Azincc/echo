@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -25,16 +27,15 @@ void main() {
     int priority = 0,
     bool isLocked = false,
     ServerAddressStatus status = ServerAddressStatus.unknown,
-  }) =>
-      ServerAddress(
-        id: id,
-        libraryId: 'lib-1',
-        label: label,
-        url: url,
-        priority: priority,
-        isLocked: isLocked,
-        status: status,
-      );
+  }) => ServerAddress(
+    id: id,
+    libraryId: 'lib-1',
+    label: label,
+    url: url,
+    priority: priority,
+    isLocked: isLocked,
+    status: status,
+  );
 
   // -------------------------------------------------------------------------
   // setAddresses
@@ -74,6 +75,70 @@ void main() {
       expect(pool.isManualMode, false);
     });
   });
+
+  test(
+    'single-route failure and successful fallback publish measured states',
+    () async {
+      final primary = addr(id: 'primary', url: 'https://primary.test');
+      final backup = addr(
+        id: 'backup',
+        url: 'https://backup.test',
+        priority: 1,
+      );
+      var primaryAvailable = false;
+      var holdBackup = false;
+      final backupStarted = Completer<void>();
+      final releaseBackup = Completer<void>();
+      final client = Dio();
+      addTearDown(client.close);
+      client.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) async {
+            final isPrimary = options.uri.host == 'primary.test';
+            if (!isPrimary && holdBackup) {
+              backupStarted.complete();
+              await releaseBackup.future;
+            }
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: isPrimary && !primaryAvailable ? 503 : 200,
+              ),
+            );
+          },
+        ),
+      );
+      Set<String> checking = {};
+      ServerAddress? visible;
+      final routes = AddressPool(
+        client,
+        onProbesChanged: (ids) => checking = ids,
+        onActiveAddressChanged: (address) => visible = address,
+      );
+      routes.setAddresses([primary]);
+      await routes.probeAll();
+      expect(routes.addresses.single.status, ServerAddressStatus.failed);
+      expect(visible?.status, isNot(ServerAddressStatus.ok));
+      expect(checking, isEmpty);
+
+      primaryAvailable = true;
+      routes.setAddresses([primary, backup]);
+      await routes.probeAll();
+      expect(visible?.id, primary.id);
+      routes.markFailed(primary);
+      holdBackup = true;
+      final reconnect = routes.switchTo(backup, manual: false);
+      await backupStarted.future;
+      expect(checking, {backup.id});
+      expect(visible?.status, ServerAddressStatus.failed);
+      releaseBackup.complete();
+      expect(await reconnect, isTrue);
+      expect(checking, isEmpty);
+      expect(visible?.id, backup.id);
+      expect(visible?.status, ServerAddressStatus.ok);
+      expect(visible?.lastLatencyMs, isNotNull);
+    },
+  );
 
   // -------------------------------------------------------------------------
   // addresses getter

@@ -4,6 +4,7 @@ import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/widgets/song_list_item.dart';
+import 'package:echoes/widgets/playing_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,7 @@ void main() {
                 child: EchoSongRow(
                   song: song,
                   isCurrent: true,
+                  isPlaying: true,
                   isDownloaded: true,
                   onPressed: () => playCount += 1,
                   onMorePressed: () => moreCount += 1,
@@ -58,7 +60,12 @@ void main() {
       final moreSize = tester.getSize(moreSemantics);
       expect(moreSize.width, greaterThanOrEqualTo(48));
       expect(moreSize.height, greaterThanOrEqualTo(48));
-      expect(find.byIcon(AppIcons.equalizer), findsOneWidget);
+      expect(
+        tester
+            .widget<PlayingIndicator>(find.byType(PlayingIndicator))
+            .isPlaying,
+        isTrue,
+      );
       expect(find.byIcon(AppIcons.heart), findsOneWidget);
       expect(find.byIcon(AppIcons.download), findsOneWidget);
       expect(find.byIcon(AppIcons.cloud), findsOneWidget);

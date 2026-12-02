@@ -3,11 +3,14 @@ import 'dart:ui' show SemanticsAction, Tristate;
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/audio_quality.dart';
+import 'package:echoes/data/models/music_library.dart';
 import 'package:echoes/data/models/song.dart';
+import 'package:echoes/data/repositories/library_repository.dart';
 import 'package:echoes/features/player/pages/full_player_page.dart';
 import 'package:echoes/features/player/widgets/mini_player.dart';
 import 'package:echoes/features/player/widgets/player_hero_helpers.dart';
 import 'package:echoes/features/player/widgets/player_scrubber.dart';
+import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/lyrics_cover_provider.dart';
 import 'package:echoes/providers/palette_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
@@ -16,8 +19,54 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
+import 'package:marquee/marquee.dart';
 
 import 'test_player_notifier.dart';
+
+class _EmptyLibraryRepository extends Fake implements LibraryRepository {
+  @override
+  Stream<List<MusicLibrary>> watchLibraries() => Stream.value(const []);
+}
+
+class _QueueTransport extends TestPlayerNotifier {
+  _QueueTransport(super.initialState);
+
+  @override
+  Future<void> next() =>
+      skipToQueueItem((state.currentIndex + 1) % state.queue.length);
+
+  @override
+  Future<void> previous() =>
+      skipToQueueItem((state.currentIndex - 1) % state.queue.length);
+}
+
+class _TimerTransport extends TestPlayerNotifier {
+  _TimerTransport(super.initialState);
+
+  Duration? requested;
+  bool extended = false;
+
+  @override
+  void setSleepTimer(Duration duration) {
+    requested = duration;
+    emit(
+      state.copyWith(
+        sleepTimer: SleepTimerState(deadlineAt: DateTime.now().add(duration)),
+      ),
+    );
+  }
+
+  @override
+  void extendSleepTimer() => extended = true;
+
+  @override
+  void setSleepTimerEndOfTrack() =>
+      emit(state.copyWith(sleepTimer: const SleepTimerState(endOfTrack: true)));
+
+  @override
+  void cancelSleepTimer() =>
+      emit(state.copyWith(sleepTimer: const SleepTimerState()));
+}
 
 void main() {
   final song = Song(
@@ -58,6 +107,7 @@ void main() {
     final resolvedVisuals = visuals ?? EchoMediaVisuals.fallback();
     return ProviderScope(
       overrides: [
+        libraryRepositoryProvider.overrideWithValue(_EmptyLibraryRepository()),
         playerProvider.overrideWith((ref) => notifier),
         currentSongPaletteProvider.overrideWith((ref) async => null),
         resolvedCurrentSongMediaVisualsProvider.overrideWithValue(
@@ -184,6 +234,7 @@ void main() {
       greaterThanOrEqualTo(48),
     );
     expectControlHierarchy(tester);
+    expect(find.byType(Marquee), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -280,6 +331,11 @@ void main() {
       expect(artworkRect.right, lessThan(detailsRect.left));
       expect(artworkRect.height, closeTo(detailsRect.height, 0.1));
       expectControlHierarchy(tester);
+      expect(find.byType(Marquee), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(find.byType(Marquee), findsOneWidget);
+      expect(find.bySemanticsLabel(song.title), findsOneWidget);
 
       for (final label in <String>['暂停', '显示歌词', '播放队列']) {
         final target = find.bySemanticsLabel(label);
@@ -404,7 +460,10 @@ void main() {
       await tester.pump();
 
       await tester.tap(find.byKey(const Key('mini-player-track')));
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final route = ModalRoute.of(tester.element(find.byType(FullPlayerPage)))!;
+      expect(route.animation!.value, inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayerPage), findsOneWidget);
 
@@ -437,6 +496,99 @@ void main() {
 
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayerPage), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'dragging the cover rewinds, cancels and commits the Hero flight',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final notifier = TestPlayerNotifier(initialState());
+      await tester.pumpWidget(
+        providerApp(
+          notifier: notifier,
+          disableAnimations: false,
+          home: const Scaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pumpAndSettle();
+      final cover = find.byKey(const ValueKey('full_player_cover'));
+      final route = ModalRoute.of(tester.element(cover))!;
+      final gesture = await tester.startGesture(tester.getCenter(cover));
+      await gesture.moveBy(const Offset(0, 60));
+      await tester.pump();
+      expect(route.animation!.value, inExclusiveRange(.8, 1));
+      expect(
+        find.byKey(const ValueKey('player-background-flight')),
+        findsOneWidget,
+      );
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(route.animation!.value, 1);
+      expect(route.navigator!.userGestureInProgress, isFalse);
+      expect(find.bySemanticsLabel('收起播放器'), findsOneWidget);
+      await tester.drag(cover, const Offset(0, 210));
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerPage), findsNothing);
+      expect(find.byKey(const Key('mini-player-track')), findsOneWidget);
+      expect(notifier.nextCount, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'cover swipe previews the neighbor and button skips animate identity',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final first = Song(id: 'a', title: 'First track');
+      final next = Song(id: 'b', title: 'Second track');
+      final notifier = _QueueTransport(
+        PlayerState(currentSong: first, queue: [first, next]),
+      );
+      await tester.pumpWidget(
+        providerApp(
+          notifier: notifier,
+          home: const FullPlayerPage(),
+          disableAnimations: false,
+        ),
+      );
+      final cover = find.byKey(const ValueKey('full_player_cover'));
+      final slot = find.byKey(const ValueKey('current_cover_slot'));
+      final gesture = await tester.startGesture(tester.getCenter(cover));
+      await gesture.moveBy(const Offset(-100, 0));
+      await tester.pump();
+      expect(
+        tester.widget<FractionalTranslation>(slot).translation.dx,
+        lessThan(0),
+      );
+      expect(notifier.state.currentSong, first);
+      await gesture.up();
+      await tester.pump();
+      expect(notifier.state.currentSong, next);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FractionalTranslation>(slot).translation.dx, 0);
+      await tester.tap(find.bySemanticsLabel('上一首'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(notifier.state.currentSong, first);
+      expect(
+        tester.widget<FractionalTranslation>(slot).translation.dx,
+        lessThan(0),
+      );
+      expect(find.text('First track'), findsWidgets);
+      expect(find.text('Second track'), findsWidgets);
+      await tester.pumpAndSettle();
+      expect(find.text('Second track'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -621,6 +773,56 @@ void main() {
       find.descendant(of: sheet, matching: find.byIcon(AppIcons.heartOutline)),
     );
     expect(heart.color, visuals.controlAccent);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sleep timer can be set and managed from the full player', (
+    tester,
+  ) async {
+    final notifier = _TimerTransport(initialState());
+    final visuals = EchoMediaVisuals.fallback(seed: const Color(0xFFBFD7EA));
+    await tester.pumpWidget(
+      providerApp(
+        notifier: notifier,
+        home: const FullPlayerPage(),
+        visuals: visuals,
+      ),
+    );
+    await tester.tap(find.bySemanticsLabel('${song.title} 操作'));
+    await tester.pumpAndSettle();
+    final entry = find.text('睡眠定时器');
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    final sheetContext = tester.element(find.text('自定义时长（分钟）'));
+    expect(sheetContext.echoColors.surface, visuals.panelSurface);
+    for (final minutes in [15, 30, 45, 60]) {
+      expect(find.text('$minutes 分钟'), findsOneWidget);
+    }
+    await tester.enterText(find.byType(TextField), '181');
+    await tester.pump();
+    expect(find.text('请输入 1 到 180 之间的分钟数'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '1');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('开始自定义定时'));
+    await tester.pumpAndSettle();
+    expect(notifier.requested, const Duration(minutes: 1));
+    final countdown = find.bySemanticsLabel(RegExp(r'睡眠定时器，剩余 .*调整定时'));
+    expect(tester.getSize(countdown).height, greaterThanOrEqualTo(48));
+    await tester.tap(countdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('延长 15 分钟'));
+    await tester.pumpAndSettle();
+    expect(notifier.extended, isTrue);
+    await tester.tap(countdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('本曲结束时'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('睡眠定时器，本曲后暂停，调整定时'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('取消定时'));
+    await tester.pumpAndSettle();
+    expect(find.text('正在播放'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

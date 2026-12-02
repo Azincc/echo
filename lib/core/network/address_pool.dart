@@ -10,6 +10,9 @@ class AddressPool {
   List<ServerAddress> _addresses = [];
   ServerAddress? _activeAddress;
   Future<ServerAddress?>? _probeAllFuture;
+  int _addressGeneration = 0;
+  final _probes = <String, int>{};
+  final void Function(Set<String>)? onProbesChanged;
 
   /// 自动回退开关：手动选择线路后，线路挂掉是否自动切换到可用线路
   bool autoFallback = true;
@@ -20,7 +23,12 @@ class AddressPool {
   // Callback when active address changes
   final Function(ServerAddress? address)? onActiveAddressChanged;
 
-  AddressPool(this._dio, {this.onAddressUpdated, this.onActiveAddressChanged});
+  AddressPool(
+    this._dio, {
+    this.onAddressUpdated,
+    this.onActiveAddressChanged,
+    this.onProbesChanged,
+  });
 
   List<ServerAddress> get addresses => List.unmodifiable(_addresses);
   ServerAddress? get activeAddress => _activeAddress;
@@ -30,21 +38,34 @@ class AddressPool {
 
   void setAddresses(List<ServerAddress> newAddresses) {
     Logger.infoWithTag(_tag, 'setAddresses count=${newAddresses.length}');
+    final routesChanged =
+        newAddresses.length != _addresses.length ||
+        newAddresses.any(
+          (a) => !_addresses.any((b) => b.id == a.id && b.url == a.url),
+        );
+    if (routesChanged) {
+      _addressGeneration++;
+      _probeAllFuture = null;
+    }
     _addresses = List.of(newAddresses)
       ..sort((a, b) => a.priority.compareTo(b.priority));
 
     // If active address is not in new list, reset or pick best
     if (_activeAddress != null &&
-        !_addresses.any((a) => a.id == _activeAddress!.id)) {
+        !_addresses.any(
+          (a) => a.id == _activeAddress!.id && a.url == _activeAddress!.url,
+        )) {
       Logger.warnWithTag(
         _tag,
         'active address removed from pool: ${_activeAddress!.label}',
       );
-      _activeAddress = null;
+      _setActiveAddress(null);
     }
 
     // 不立即选定 active，而是触发探测让 probeAll 选最优可达地址
     if (_activeAddress == null && _addresses.isNotEmpty) {
+      final locked = _addresses.where((a) => a.isLocked).firstOrNull;
+      if (locked != null) _setActiveAddress(locked);
       Logger.debugWithTag(_tag, 'no active address, probing all candidates');
       probeAll();
     }
@@ -69,6 +90,7 @@ class AddressPool {
   }
 
   Future<ServerAddress?> _probeAllInternal() async {
+    final generation = _addressGeneration;
     if (_addresses.isEmpty) {
       Logger.warnWithTag(_tag, 'probeAll skipped: empty address list');
       return null;
@@ -85,9 +107,11 @@ class AddressPool {
     await Future.wait(
       _addresses.map((addr) async {
         final probed = await probeAddress(addr);
+        if (generation != _addressGeneration) return;
         _applyProbeResult(probed, allowEarlyActiveSelection: true);
       }),
     );
+    if (generation != _addressGeneration) return _activeAddress;
 
     // 手动模式下只更新延迟数据，不切换活跃地址
     if (isManualMode) {
@@ -117,6 +141,23 @@ class AddressPool {
   }
 
   Future<ServerAddress> probeAddress(ServerAddress address) async {
+    final id = address.id;
+    _probes[id] = (_probes[id] ?? 0) + 1;
+    if (_probes[id] == 1) onProbesChanged?.call(Set.unmodifiable(_probes.keys));
+    try {
+      return await _measureAddress(address);
+    } finally {
+      final remaining = _probes[id]! - 1;
+      if (remaining == 0) {
+        _probes.remove(id);
+        onProbesChanged?.call(Set.unmodifiable(_probes.keys));
+      } else {
+        _probes[id] = remaining;
+      }
+    }
+  }
+
+  Future<ServerAddress> _measureAddress(ServerAddress address) async {
     final start = DateTime.now();
     final uri = Uri.parse('${address.url}/rest/ping');
     final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
@@ -216,7 +257,9 @@ class AddressPool {
     ServerAddress probed, {
     bool allowEarlyActiveSelection = false,
   }) {
-    final index = _addresses.indexWhere((a) => a.id == probed.id);
+    final index = _addresses.indexWhere(
+      (a) => a.id == probed.id && a.url == probed.url,
+    );
     if (index == -1) return;
 
     final current = _addresses[index];
@@ -267,11 +310,7 @@ class AddressPool {
     final oldActive = _activeAddress;
     _activeAddress = newActive;
 
-    final changed =
-        newActive?.id != oldActive?.id ||
-        newActive?.status != oldActive?.status ||
-        newActive?.lastLatencyMs != oldActive?.lastLatencyMs ||
-        newActive?.url != oldActive?.url;
+    final changed = newActive != oldActive;
     if (!changed) return;
 
     onActiveAddressChanged?.call(_activeAddress);
@@ -338,6 +377,9 @@ class AddressPool {
     for (int i = 0; i < _addresses.length; i++) {
       if (_addresses[i].isLocked) {
         _addresses[i] = _addresses[i].copyWith(isLocked: false);
+        if (_activeAddress?.id == _addresses[i].id) {
+          _setActiveAddress(_addresses[i]);
+        }
         onAddressUpdated?.call(_addresses[i]);
       }
     }
@@ -349,6 +391,7 @@ class AddressPool {
     Logger.infoWithTag(_tag, 'switching to manual mode: ${addr.label}');
     // Probe it first to update latency
     final probed = await probeAddress(addr);
+    if (!_addresses.any((a) => a.id == addr.id && a.url == addr.url)) return;
 
     // Update in list and lock it
     for (int i = 0; i < _addresses.length; i++) {
@@ -385,6 +428,9 @@ class AddressPool {
     }
 
     final probed = await probeAddress(addr);
+    if (!_addresses.any((a) => a.id == addr.id && a.url == addr.url)) {
+      return false;
+    }
     ServerAddress? newActive;
 
     for (int i = 0; i < _addresses.length; i++) {

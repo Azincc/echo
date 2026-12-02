@@ -3,61 +3,46 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/album.dart';
+import '../../../providers/home_layout_provider.dart';
 import '../../../providers/music_provider.dart';
+import '../../../providers/playlist_provider.dart';
 import '../../../providers/navigation_provider.dart';
 import '../../../providers/player_provider.dart';
-import '../../../widgets/main_scaffold.dart';
+import '../../../widgets/server_connection_pill.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../library/pages/album_detail_page.dart';
+import '../../library/pages/library_page.dart';
+import '../../library/widgets/library_assets_section.dart';
+import '../../settings/pages/app_settings_page.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import '../widgets/discover_media_widgets.dart';
+import 'home_layout_editor_page.dart';
 import 'search_page.dart';
+import 'song_history_page.dart';
 
-/// 音乐流首页 - Tab 1
-class DiscoverPage extends ConsumerStatefulWidget {
+class DiscoverPage extends ConsumerWidget {
   const DiscoverPage({super.key});
 
   @override
-  ConsumerState<DiscoverPage> createState() => _DiscoverPageState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final layout = ref.watch(homeLayoutProvider);
+    final ready = !ref.watch(homeLayoutReadyProvider).isLoading;
+    final sections = ready ? layout.visibleSections : const <HomeSection>[];
 
-class _DiscoverPageState extends ConsumerState<DiscoverPage> {
-  Future<void> _refresh() async {
-    await Future.wait<Object?>(<Future<Object?>>[
-      ref.refresh(randomSongsProvider.future),
-      ref.refresh(newestAlbumsProvider.future),
-      ref.refresh(recentAlbumsProvider.future),
-      ref.refresh(frequentAlbumsProvider.future),
-    ]);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final randomSongsLoadFailed = ref.watch(randomSongsLoadFailedProvider);
-    final newestAlbumsLoadFailed = ref.watch(newestAlbumsLoadFailedProvider);
-    final recentAlbumsLoadFailed = ref.watch(recentAlbumsLoadFailedProvider);
-    final frequentAlbumsLoadFailed = ref.watch(
-      frequentAlbumsLoadFailedProvider,
-    );
+    Future<void> refresh() async {
+      await Future.wait([
+        if (sections.contains(HomeSection.listeningAndDownloads))
+          refreshLibraryListeningStats(ref),
+        for (final section in sections)
+          if (_source(section) case final source?) ref.refresh(source),
+      ]);
+    }
 
     return VisibleRemoteRetryScope(
       branchIndex: discoverBranchIndex,
       debugLabel: 'discover_page',
-      shouldRetry: (ref) =>
-          randomSongsLoadFailed ||
-          newestAlbumsLoadFailed ||
-          recentAlbumsLoadFailed ||
-          frequentAlbumsLoadFailed ||
-          ref.read(randomSongsProvider).hasError ||
-          ref.read(newestAlbumsProvider).hasError ||
-          ref.read(recentAlbumsProvider).hasError ||
-          ref.read(frequentAlbumsProvider).hasError,
-      onRetry: (ref) {
-        ref.invalidate(randomSongsProvider);
-        ref.invalidate(newestAlbumsProvider);
-        ref.invalidate(recentAlbumsProvider);
-        ref.invalidate(frequentAlbumsProvider);
-      },
+      shouldRetry: (ref) => sections.any((section) => _failed(section, ref)),
+      onRetry: (_) => refresh(),
       child: Scaffold(
         backgroundColor: context.echoColors.canvas,
         body: SafeArea(
@@ -66,67 +51,84 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             children: <Widget>[
               EchoPageHeader(
                 title: '音乐流',
-                leading: shouldShowPageDrawerTrigger(context)
-                    ? EchoIconButton(
-                        icon: AppIcons.menu,
-                        label: '打开应用菜单',
-                        onPressed: openEchoAppDrawer,
-                      )
-                    : null,
-                trailing: EchoIconButton(
-                  icon: AppIcons.search,
-                  label: '搜索音乐库',
-                  onPressed: () {
-                    Navigator.of(context).push<void>(
-                      EchoPageRoute<void>(
-                        context: context,
-                        builder: (context) => const SearchPage(),
+                primaryAction: const ServerConnectionPill(),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    EchoIconButton(
+                      icon: AppIcons.search,
+                      label: '搜索音乐库',
+                      onPressed: () => Navigator.of(context).push<void>(
+                        EchoPageRoute<void>(
+                          context: context,
+                          builder: (_) => const SearchPage(),
+                        ),
                       ),
-                    );
-                  },
+                    ),
+                    if (layout.libraryMerged) const AppSettingsButton(),
+                  ],
                 ),
               ),
               Expanded(
                 child: EchoRefreshView(
-                  onRefresh: _refresh,
+                  onRefresh: refresh,
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1400),
-                      child: ListView(
-                        cacheExtent: 1500,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                          context.echoPageHorizontalPadding,
-                          context.echoSpacing.xs,
-                          context.echoPageHorizontalPadding,
-                          context.echoSpacing.xxl +
-                              context.echoShellBottomObstruction,
+                      child: EchoContentReveal(
+                        loading: !ready,
+                        skeleton: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: context.echoPageHorizontalPadding,
+                          ),
+                          child: const Align(
+                            alignment: Alignment.topCenter,
+                            child: DiscoverRecentAlbumLoading(),
+                          ),
                         ),
-                        children: <Widget>[
-                          const EchoSectionHeader(
-                            title: '最近播放',
-                            description: '重新打开最近听过的专辑。',
+                        child: ListView(
+                          cacheExtent: 1500,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(
+                            context.echoPageHorizontalPadding,
+                            context.echoSpacing.xs,
+                            context.echoPageHorizontalPadding,
+                            context.echoSpacing.xxl +
+                                context.echoShellBottomObstruction,
                           ),
-                          SizedBox(height: context.echoSpacing.sm),
-                          const RecentAlbumsSection(),
-                          SizedBox(height: context.echoSpacing.xl),
-                          const RandomSongsSection(),
-                          SizedBox(height: context.echoSpacing.xl),
-                          const EchoSectionHeader(
-                            title: '最近入库',
-                            description: '刚加入音乐库的专辑。',
-                          ),
-                          SizedBox(height: context.echoSpacing.sm),
-                          const NewestAlbumsSection(),
-                          SizedBox(height: context.echoSpacing.xl),
-                          const EchoSectionHeader(
-                            title: '常听专辑',
-                            description: '你最近反复回到的声音。',
-                          ),
-                          SizedBox(height: context.echoSpacing.sm),
-                          const FrequentAlbumsSection(),
-                        ],
+                          children: <Widget>[
+                            if (sections.isEmpty)
+                              const EchoEmptyState(
+                                title: '首页还没有栏目',
+                                description: '在下方选择想看的内容。',
+                                icon: AppIcons.tune,
+                              ),
+                            for (final section in sections)
+                              Padding(
+                                key: ValueKey(section),
+                                padding: EdgeInsets.only(
+                                  bottom: context.echoSpacing.xl,
+                                ),
+                                child: _buildSection(context, section),
+                              ),
+                            Align(
+                              alignment: Alignment.center,
+                              child: EchoButton.secondary(
+                                label: '调整首页',
+                                leadingIcon: AppIcons.tune,
+                                onPressed: () =>
+                                    Navigator.of(context).push<void>(
+                                      EchoPageRoute<void>(
+                                        context: context,
+                                        builder: (_) =>
+                                            const HomeLayoutEditorPage(),
+                                      ),
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -136,6 +138,96 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Refreshable<Future<Object?>>? _source(HomeSection section) =>
+      switch (section) {
+        HomeSection.recentAlbums => recentAlbumsProvider.future,
+        HomeSection.randomSongs => randomSongsProvider.future,
+        HomeSection.newestAlbums => newestAlbumsProvider.future,
+        HomeSection.frequentAlbums => frequentAlbumsProvider.future,
+        HomeSection.favorites => starredProvider.future,
+        HomeSection.playlists => playlistsProvider.future,
+        HomeSection.libraryBrowse || HomeSection.listeningAndDownloads => null,
+      };
+
+  bool _failed(HomeSection section, WidgetRef ref) => switch (section) {
+    HomeSection.recentAlbums =>
+      ref.read(recentAlbumsLoadFailedProvider) ||
+          ref.read(recentAlbumsProvider).hasError,
+    HomeSection.randomSongs =>
+      ref.read(randomSongsLoadFailedProvider) ||
+          ref.read(randomSongsProvider).hasError,
+    HomeSection.newestAlbums =>
+      ref.read(newestAlbumsLoadFailedProvider) ||
+          ref.read(newestAlbumsProvider).hasError,
+    HomeSection.frequentAlbums =>
+      ref.read(frequentAlbumsLoadFailedProvider) ||
+          ref.read(frequentAlbumsProvider).hasError,
+    HomeSection.favorites =>
+      ref.read(starredLoadFailedProvider) || ref.read(starredProvider).hasError,
+    HomeSection.playlists =>
+      ref.read(playlistsLoadFailedProvider) ||
+          ref.read(playlistsProvider).hasError,
+    HomeSection.libraryBrowse || HomeSection.listeningAndDownloads => false,
+  };
+
+  Widget _buildSection(BuildContext context, HomeSection section) {
+    final Widget header;
+    final Widget content;
+    switch (section) {
+      case HomeSection.recentAlbums:
+        header = EchoSectionHeader(
+          title: '最近播放',
+          description: '重新打开最近听过的专辑。',
+          actionLabel: '单曲历史',
+          onAction: () => Navigator.of(context).push<void>(
+            EchoPageRoute<void>(
+              context: context,
+              builder: (_) => const SongHistoryPage(),
+            ),
+          ),
+        );
+        content = const RecentAlbumsSection();
+      case HomeSection.newestAlbums:
+        header = const EchoSectionHeader(
+          title: '最近入库',
+          description: '刚加入音乐库的专辑。',
+        );
+        content = const NewestAlbumsSection();
+      case HomeSection.frequentAlbums:
+        header = const EchoSectionHeader(
+          title: '常听专辑',
+          description: '你最近反复回到的声音。',
+        );
+        content = const FrequentAlbumsSection();
+      case HomeSection.randomSongs:
+        return const RandomSongsSection();
+      case HomeSection.favorites:
+        return const LibraryFavoritesSection();
+      case HomeSection.playlists:
+        return const LibraryPlaylistsSection();
+      case HomeSection.libraryBrowse:
+        return const LibraryBrowseSection();
+      case HomeSection.listeningAndDownloads:
+        header = EchoSectionHeader(title: section.label);
+        content = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const LibraryListeningStatsBar(),
+            SizedBox(height: context.echoSpacing.md),
+            const LibraryDownloadsSection(showHeading: false),
+          ],
+        );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        SizedBox(height: context.echoSpacing.sm),
+        content,
+      ],
     );
   }
 }
@@ -155,7 +247,7 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
     final randomSongsAsync = ref.watch(randomSongsProvider);
     final loadFailed = ref.watch(randomSongsLoadFailedProvider);
     final loadedSongs = randomSongsAsync.valueOrNull;
-    final content = randomSongsAsync.when(
+    final content = randomSongsAsync.whenEchoContent(
       skipLoadingOnRefresh: false,
       skipLoadingOnReload: false,
       data: (songs) {
@@ -351,7 +443,7 @@ class _AlbumAsyncSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return albumsAsync.when(
+    return albumsAsync.whenEchoContent(
       skipLoadingOnRefresh: false,
       skipLoadingOnReload: false,
       data: (albums) {
@@ -366,15 +458,18 @@ class _AlbumAsyncSection extends StatelessWidget {
         return switch (layout) {
           _AlbumSectionLayout.recentSpotlight => DiscoverRecentAlbumRail(
             albums: albums,
-            onAlbumPressed: (album) => _openAlbum(context, album.id),
+            heroTagFor: _coverTag,
+            onAlbumPressed: (album) => _openAlbum(context, album),
           ),
           _AlbumSectionLayout.standardRail => DiscoverAlbumRail(
             albums: albums,
-            onAlbumPressed: (album) => _openAlbum(context, album.id),
+            heroTagFor: _coverTag,
+            onAlbumPressed: (album) => _openAlbum(context, album),
           ),
           _AlbumSectionLayout.frequentShelf => DiscoverFrequentAlbumShelf(
             albums: albums,
-            onAlbumPressed: (album) => _openAlbum(context, album.id),
+            heroTagFor: _coverTag,
+            onAlbumPressed: (album) => _openAlbum(context, album),
           ),
         };
       },
@@ -394,11 +489,17 @@ class _AlbumAsyncSection extends StatelessWidget {
     );
   }
 
-  void _openAlbum(BuildContext context, String albumId) {
+  String _coverTag(Album album) => 'discover-${layout.name}-album-${album.id}';
+
+  void _openAlbum(BuildContext context, Album album) {
     Navigator.of(context).push<void>(
       EchoPageRoute<void>(
         context: context,
-        builder: (context) => AlbumDetailPage(albumId: albumId),
+        builder: (context) => AlbumDetailPage(
+          albumId: album.id,
+          initialAlbum: album,
+          heroTag: _coverTag(album),
+        ),
       ),
     );
   }

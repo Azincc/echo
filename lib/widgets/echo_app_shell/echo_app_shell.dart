@@ -7,28 +7,24 @@ import 'echo_shell_navigation.dart';
 class EchoAppShell extends StatelessWidget {
   const EchoAppShell({
     super.key,
-    required this.scaffoldKey,
     required this.body,
-    required this.drawer,
     required this.destinations,
     required this.selectedBranchIndex,
     required this.onDestinationSelected,
     required this.miniPlayer,
     required this.showMiniPlayer,
+    this.showNavigation = true,
     this.networkStatus = EchoNetworkStatus.online,
-    this.onOpenDrawer,
   });
 
-  final GlobalKey<ScaffoldState> scaffoldKey;
   final Widget body;
-  final Widget drawer;
   final List<EchoShellDestination> destinations;
   final int selectedBranchIndex;
   final ValueChanged<int> onDestinationSelected;
   final Widget miniPlayer;
   final bool showMiniPlayer;
+  final bool showNavigation;
   final EchoNetworkStatus networkStatus;
-  final VoidCallback? onOpenDrawer;
 
   @override
   Widget build(BuildContext context) {
@@ -38,15 +34,13 @@ class EchoAppShell extends StatelessWidget {
     final networkStatusBar = EchoNetworkStatusBar(
       status: networkStatus,
       includeBottomSafeArea:
-          windowClass != EchoWindowClass.compact && !showMiniPlayer,
+          (windowClass != EchoWindowClass.compact || !showNavigation) &&
+          !showMiniPlayer,
     );
 
     return Scaffold(
-      key: scaffoldKey,
       backgroundColor: colors.canvas,
       extendBody: windowClass == EchoWindowClass.compact,
-      drawer: drawer,
-      drawerScrimColor: colors.scrim,
       body: switch (windowClass) {
         EchoWindowClass.compact => _CompactShellBody(
           color: colors.canvas,
@@ -54,11 +48,10 @@ class EchoAppShell extends StatelessWidget {
         ),
         EchoWindowClass.medium || EchoWindowClass.expanded => _WideShellBody(
           windowClass: windowClass,
+          showNavigation: showNavigation,
           destinations: destinations,
           selectedBranchIndex: selectedBranchIndex,
           onDestinationSelected: onDestinationSelected,
-          onOpenDrawer:
-              onOpenDrawer ?? () => scaffoldKey.currentState?.openDrawer(),
           body: body,
           miniPlayer: miniPlayer,
           showMiniPlayer: showMiniPlayer,
@@ -73,14 +66,15 @@ class EchoAppShell extends StatelessWidget {
                 networkStatusBar,
                 EchoMiniPlayerSlot(
                   visible: showMiniPlayer,
-                  includeBottomSafeArea: false,
+                  includeBottomSafeArea: !showNavigation,
                   child: miniPlayer,
                 ),
-                EchoCompactNavigation(
-                  destinations: destinations,
-                  selectedBranchIndex: selectedBranchIndex,
-                  onDestinationSelected: onDestinationSelected,
-                ),
+                if (showNavigation)
+                  EchoCompactNavigation(
+                    destinations: destinations,
+                    selectedBranchIndex: selectedBranchIndex,
+                    onDestinationSelected: onDestinationSelected,
+                  ),
               ],
             )
           : null,
@@ -131,34 +125,32 @@ class EchoMiniPlayerSlot extends StatelessWidget {
     return SizedBox(
       key: const ValueKey<String>('echo-mini-player-slot'),
       width: double.infinity,
-      child: ClipRect(
-        child: AnimatedSize(
-          alignment: Alignment.topCenter,
-          duration: motion.resolve(context, motion.state),
-          curve: motion.easeOut,
-          child: visible
-              ? Listener(
-                  key: const ValueKey<String>(
-                    'echo-mini-player-pointer-shield',
-                  ),
-                  behavior: HitTestBehavior.opaque,
-                  child: SafeArea(
-                    top: false,
-                    bottom: includeBottomSafeArea,
-                    child: Padding(
-                      key: const ValueKey<String>('echo-mini-player-chrome'),
-                      padding: EdgeInsets.fromLTRB(
-                        spacing.sm,
-                        spacing.xs,
-                        spacing.sm,
-                        spacing.xxs,
-                      ),
-                      child: child,
+      // AnimatedSize clips while revealing the slot. Once open, the card
+      // can paint above its layout bounds during an upward drag.
+      child: AnimatedSize(
+        alignment: Alignment.topCenter,
+        duration: motion.resolve(context, motion.state),
+        curve: motion.easeOut,
+        child: visible
+            ? Listener(
+                key: const ValueKey<String>('echo-mini-player-pointer-shield'),
+                behavior: HitTestBehavior.opaque,
+                child: SafeArea(
+                  top: false,
+                  bottom: includeBottomSafeArea,
+                  child: Padding(
+                    key: const ValueKey<String>('echo-mini-player-chrome'),
+                    padding: EdgeInsets.fromLTRB(
+                      spacing.sm,
+                      spacing.xs,
+                      spacing.sm,
+                      spacing.xxs,
                     ),
+                    child: child,
                   ),
-                )
-              : const SizedBox.shrink(),
-        ),
+                ),
+              )
+            : const SizedBox.shrink(),
       ),
     );
   }
@@ -167,10 +159,10 @@ class EchoMiniPlayerSlot extends StatelessWidget {
 class _WideShellBody extends StatelessWidget {
   const _WideShellBody({
     required this.windowClass,
+    required this.showNavigation,
     required this.destinations,
     required this.selectedBranchIndex,
     required this.onDestinationSelected,
-    required this.onOpenDrawer,
     required this.body,
     required this.miniPlayer,
     required this.showMiniPlayer,
@@ -178,10 +170,10 @@ class _WideShellBody extends StatelessWidget {
   });
 
   final EchoWindowClass windowClass;
+  final bool showNavigation;
   final List<EchoShellDestination> destinations;
   final int selectedBranchIndex;
   final ValueChanged<int> onDestinationSelected;
-  final VoidCallback onOpenDrawer;
   final Widget body;
   final Widget miniPlayer;
   final bool showMiniPlayer;
@@ -191,19 +183,17 @@ class _WideShellBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: <Widget>[
-        if (windowClass == EchoWindowClass.medium)
+        if (showNavigation && windowClass == EchoWindowClass.medium)
           EchoMediumNavigationRail(
             destinations: destinations,
             selectedBranchIndex: selectedBranchIndex,
             onDestinationSelected: onDestinationSelected,
-            onOpenDrawer: onOpenDrawer,
           )
-        else
+        else if (showNavigation)
           EchoExpandedNavigationSidebar(
             destinations: destinations,
             selectedBranchIndex: selectedBranchIndex,
             onDestinationSelected: onDestinationSelected,
-            onOpenDrawer: onOpenDrawer,
           ),
         Expanded(
           child: Column(
@@ -212,7 +202,13 @@ class _WideShellBody extends StatelessWidget {
                 child: ColoredBox(
                   key: const ValueKey<String>('echo-shell-content'),
                   color: context.echoColors.canvas,
-                  child: EchoShellObstructionScope(bottom: 0, child: body),
+                  // Keep a branch Navigator's modal barrier from hiding the
+                  // navigation rail that paints before it in the same row.
+                  child: Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    child: EchoShellObstructionScope(bottom: 0, child: body),
+                  ),
                 ),
               ),
               networkStatusBar,

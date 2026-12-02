@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -8,7 +10,6 @@ import '../../../data/models/song.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/music_provider.dart';
-import '../../../providers/navigation_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
@@ -16,11 +17,19 @@ import '../../player/widgets/song_options_sheet.dart';
 import '../utils/library_sorting.dart';
 import '../widgets/album_options_sheet.dart';
 import '../widgets/media_detail_components.dart';
+import '../widgets/media_detail_scaffold.dart';
 
 class AlbumDetailPage extends ConsumerStatefulWidget {
-  const AlbumDetailPage({super.key, required this.albumId});
+  const AlbumDetailPage({
+    super.key,
+    required this.albumId,
+    this.initialAlbum,
+    this.heroTag,
+  });
 
   final String albumId;
+  final Album? initialAlbum;
+  final Object? heroTag;
 
   @override
   ConsumerState<AlbumDetailPage> createState() => _AlbumDetailPageState();
@@ -33,79 +42,91 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
   Widget build(BuildContext context) {
     final detailAsync = ref.watch(albumDetailProvider(widget.albumId));
     final loadFailed = ref.watch(albumDetailLoadFailedProvider(widget.albumId));
-    final currentAlbum = detailAsync.valueOrNull?.album;
+    final detail = detailAsync.valueOrNull;
+    final currentAlbum = detail?.album;
+    final album =
+        currentAlbum ?? (detailAsync.isLoading ? widget.initialAlbum : null);
 
     return VisibleRemoteRetryScope(
-      branchIndex: libraryBranchIndex,
       debugLabel: 'album_detail_page',
       shouldRetry: (ref) => loadFailed || detailAsync.hasError,
       onRetry: (ref) => ref.invalidate(albumDetailProvider(widget.albumId)),
-      child: EchoScaffold(
-        topBar: EchoTopBar.back(
-          context: context,
-          title: '专辑',
-          actions: <Widget>[
-            EchoIconButton(
-              icon: AppIcons.sort,
-              label: '歌曲排序：${_sortOption.label}',
-              onPressed: currentAlbum == null ? null : _selectSortOption,
-            ),
-            EchoIconButton(
-              icon: AppIcons.more,
-              label: '专辑操作',
-              onPressed: currentAlbum == null
-                  ? null
-                  : () => showAlbumOptionsSheet(
-                      context: context,
-                      ref: ref,
-                      album: currentAlbum,
-                    ),
-            ),
-          ],
-        ),
-        body: detailAsync.when(
-          data: (detail) {
-            if (detail == null) {
-              return loadFailed
-                  ? EchoErrorState(
-                      title: '专辑加载失败',
-                      description: '无法读取专辑详情。请检查网络后重试。',
-                      actionLabel: '重试',
-                      onAction: _retry,
-                    )
-                  : const EchoEmptyState(
-                      title: '专辑不存在',
-                      description: '服务器没有返回这张专辑，内容可能已经被移动或删除。',
-                      icon: AppIcons.albumOutline,
-                    );
-            }
+      child: MediaDetailScaffold(
+        category: '专辑',
+        name: album?.name,
+        loadingView: album == null && detailAsync.isLoading
+            ? const MediaDetailLoadingView()
+            : null,
+        actions: <Widget>[
+          EchoIconButton(
+            icon: AppIcons.sort,
+            label: '歌曲排序：${_sortOption.label}',
+            onPressed: currentAlbum == null ? null : _selectSortOption,
+          ),
+          EchoIconButton(
+            icon: AppIcons.more,
+            label: '专辑操作',
+            onPressed: currentAlbum == null
+                ? null
+                : () => showAlbumOptionsSheet(
+                    context: context,
+                    ref: ref,
+                    album: currentAlbum,
+                  ),
+          ),
+        ],
+        bodyBuilder: (titleKey) {
+          if (album == null) {
+            return loadFailed || detailAsync.hasError
+                ? EchoErrorState(
+                    title: '专辑加载失败',
+                    description: '无法读取专辑详情。请检查网络后重试。',
+                    actionLabel: '重试',
+                    onAction: _retry,
+                  )
+                : const EchoEmptyState(
+                    title: '专辑不存在',
+                    description: '服务器没有返回这张专辑，内容可能已经被移动或删除。',
+                    icon: AppIcons.albumOutline,
+                  );
+          }
 
-            final album = detail.album;
-            final songs = sortSongs(detail.songs, _sortOption);
-            final compact =
-                MediaQuery.sizeOf(context).width <
-                context.echoBreakpoints.medium;
-            return Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1400),
-                child: CustomScrollView(
-                  slivers: <Widget>[
-                    SliverToBoxAdapter(
-                      child: _AlbumIdentityHeader(
-                        album: album,
-                        songs: songs,
-                        onPlay: songs.isEmpty
-                            ? null
-                            : () => ref
-                                  .read(playerProvider.notifier)
-                                  .playQueue(songs),
-                        onToggleStarred: () => _toggleStarred(album),
-                        onDownload: songs.isEmpty
-                            ? null
-                            : () => _downloadAlbum(songs),
-                      ),
+          final songs = sortSongs(detail?.songs ?? const <Song>[], _sortOption);
+          final albumQueue =
+              _sortOption == SongSortOption.defaultOrder ||
+              listEquals(songs, detail?.songs);
+          final compact =
+              MediaQuery.sizeOf(context).width < context.echoBreakpoints.medium;
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1400),
+              child: CustomScrollView(
+                slivers: <Widget>[
+                  SliverToBoxAdapter(
+                    child: _AlbumIdentityHeader(
+                      album: album,
+                      songCount: detail == null
+                          ? album.songCount
+                          : songs.length,
+                      titleKey: titleKey,
+                      heroTag: widget.heroTag,
+                      onPlay: songs.isEmpty
+                          ? null
+                          : () => ref
+                                .read(playerProvider.notifier)
+                                .playQueue(songs, albumQueue: albumQueue),
+                      onToggleStarred: detail == null
+                          ? null
+                          : () => _toggleStarred(album),
+                      onDownload: songs.isEmpty
+                          ? null
+                          : () => _downloadAlbum(songs),
                     ),
+                  ),
+                  if (detail == null)
+                    const MediaDetailLoadingSliver()
+                  else ...[
                     if (loadFailed)
                       SliverToBoxAdapter(
                         child: Padding(
@@ -156,7 +177,11 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                             variant: SongListItemVariant.albumTrack,
                             onTap: () => ref
                                 .read(playerProvider.notifier)
-                                .playQueue(songs, startIndex: index),
+                                .playQueue(
+                                  songs,
+                                  startIndex: index,
+                                  albumQueue: albumQueue,
+                                ),
                             onLongPress: () => showSongOptionsSheet(
                               context: context,
                               song: song,
@@ -164,29 +189,20 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                           );
                         }, childCount: songs.length),
                       ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        key: const ValueKey<String>(
-                          'album-detail-bottom-spacer',
-                        ),
-                        height:
-                            context.echoSpacing.xxl +
-                            context.echoShellBottomObstruction,
-                      ),
-                    ),
                   ],
-                ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      key: const ValueKey<String>('album-detail-bottom-spacer'),
+                      height:
+                          context.echoSpacing.xxl +
+                          context.echoShellBottomObstruction,
+                    ),
+                  ),
+                ],
               ),
-            );
-          },
-          loading: () => const MediaDetailLoadingView(),
-          error: (error, stackTrace) => EchoErrorState(
-            title: '专辑加载失败',
-            description: '无法读取专辑详情。请检查网络后重试。',
-            actionLabel: '重试',
-            onAction: _retry,
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -216,6 +232,7 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
       ref.invalidate(recentAlbumsProvider);
       ref.invalidate(frequentAlbumsProvider);
       if (mounted) {
+        if (nextStarred) HapticFeedback.lightImpact();
         ToastNotifier.show(
           nextStarred ? '已收藏专辑' : '已取消收藏专辑',
           kind: EchoMessageKind.success,
@@ -247,16 +264,20 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
 class _AlbumIdentityHeader extends StatelessWidget {
   const _AlbumIdentityHeader({
     required this.album,
-    required this.songs,
+    required this.songCount,
+    required this.titleKey,
     required this.onPlay,
     required this.onToggleStarred,
+    required this.heroTag,
     required this.onDownload,
   });
 
   final Album album;
-  final List<Song> songs;
+  final Object? heroTag;
+  final int songCount;
+  final Key titleKey;
   final VoidCallback? onPlay;
-  final VoidCallback onToggleStarred;
+  final VoidCallback? onToggleStarred;
   final VoidCallback? onDownload;
 
   @override
@@ -280,7 +301,7 @@ class _AlbumIdentityHeader extends StatelessWidget {
               child: MediaDetailArtwork(
                 coverArtId: album.coverArt,
                 semanticLabel: '${album.name} 封面',
-                heroTag: 'album-cover-${album.id}',
+                heroTag: heroTag,
                 requestSize: 480,
               ),
             );
@@ -294,7 +315,8 @@ class _AlbumIdentityHeader extends StatelessWidget {
                   SizedBox(height: context.echoSpacing.sm),
                   _AlbumInformation(
                     album: album,
-                    songs: songs,
+                    songCount: songCount,
+                    titleKey: titleKey,
                     compact: true,
                     actions: _AlbumActions(
                       album: album,
@@ -318,13 +340,14 @@ class _AlbumIdentityHeader extends StatelessWidget {
               child: MediaDetailArtwork(
                 coverArtId: album.coverArt,
                 semanticLabel: '${album.name} 封面',
-                heroTag: 'album-cover-${album.id}',
+                heroTag: heroTag,
               ),
             ),
           );
           final information = _AlbumInformation(
             album: album,
-            songs: songs,
+            songCount: songCount,
+            titleKey: titleKey,
             actions: _AlbumActions(
               album: album,
               onPlay: onPlay,
@@ -362,13 +385,15 @@ class _AlbumIdentityHeader extends StatelessWidget {
 class _AlbumInformation extends StatelessWidget {
   const _AlbumInformation({
     required this.album,
-    required this.songs,
+    required this.songCount,
+    required this.titleKey,
     this.actions,
     this.compact = false,
   });
 
   final Album album;
-  final List<Song> songs;
+  final int songCount;
+  final Key titleKey;
   final Widget? actions;
   final bool compact;
 
@@ -379,7 +404,7 @@ class _AlbumInformation extends StatelessWidget {
     final metadata = <String>[
       if (album.year != null) '${album.year}',
       if (album.genre?.trim().isNotEmpty == true) album.genre!.trim(),
-      '${songs.length} 首',
+      '$songCount 首',
       album.durationString,
     ];
 
@@ -387,6 +412,7 @@ class _AlbumInformation extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Semantics(
+          key: titleKey,
           header: true,
           child: Text(
             album.name,
@@ -455,7 +481,7 @@ class _AlbumActions extends StatelessWidget {
 
   final Album album;
   final VoidCallback? onPlay;
-  final VoidCallback onToggleStarred;
+  final VoidCallback? onToggleStarred;
   final VoidCallback? onDownload;
 
   @override
@@ -472,6 +498,7 @@ class _AlbumActions extends StatelessWidget {
         ),
         EchoIconButton(
           icon: album.starred ? AppIcons.heart : AppIcons.heartOutline,
+          iconBuilder: EchoAnimatedIconSwitcher.favorite,
           label: album.starred ? '取消收藏专辑' : '收藏专辑',
           selected: album.starred,
           onPressed: onToggleStarred,

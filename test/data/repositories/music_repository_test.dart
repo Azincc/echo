@@ -207,17 +207,48 @@ void main() {
   // -------------------------------------------------------------------------
 
   group('getAllSongs', () {
-    test('parses search3 response as song list', () async {
+    test('follows server-capped pages and deduplicates overlapping rows', () async {
+      final offsets = <int>[];
+      when(
+        () => mockApiClient.get(any(), queryParameters: any(named: 'queryParameters')),
+      ).thenAnswer((invocation) async {
+        final params = invocation.namedArguments[#queryParameters] as Map;
+        final offset = int.parse(params['songOffset'] as String);
+        offsets.add(offset);
+        final ids = switch (offset) {
+          0 => ['a', 'b'],
+          2 => ['b', 'c'],
+          4 => ['d'],
+          5 => <String>[],
+          _ => throw StateError('Unexpected offset $offset'),
+        };
+        return {
+          'searchResult3': {
+            'song': ids.map((id) => songJson(id: id)).toList(),
+          },
+        };
+      });
+
+      final songs = await repository.getAllSongs();
+      expect(songs.map((song) => song.id), ['a', 'b', 'c', 'd']);
+      expect(offsets, [0, 2, 4, 5]);
+    });
+
+    test('rejects a repeated page instead of caching an incomplete library', () async {
       when(
         () => mockApiClient.get(any(), queryParameters: any(named: 'queryParameters')),
       ).thenAnswer((_) async => {
-            'searchResult3': {
-              'song': [songJson(id: 'all1'), songJson(id: 'all2')],
-            },
-          });
-
-      final songs = await repository.getAllSongs();
-      expect(songs.length, 2);
+        'searchResult3': {
+          'song': [songJson()],
+        },
+      });
+      await expectLater(repository.getAllSongs(), throwsStateError);
+      verify(
+        () => mockApiClient.get(
+          any(),
+          queryParameters: any(named: 'queryParameters'),
+        ),
+      ).called(2);
     });
 
     test('returns empty when searchResult3 is null', () async {

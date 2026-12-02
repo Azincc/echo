@@ -13,6 +13,7 @@ class DownloadTasks extends Table {
   TextColumn get suffix => text().nullable()();
   IntColumn get bitRate => integer().nullable()();
   TextColumn get contentType => text().nullable()();
+  TextColumn get replayGainJson => text().nullable()();
   TextColumn get filePath => text().nullable()();
   IntColumn get fileSize => integer().nullable()();
   TextColumn get status => text().withDefault(const Constant('pending'))();

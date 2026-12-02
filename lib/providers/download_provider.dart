@@ -8,7 +8,6 @@ import '../data/sources/database/database_provider.dart';
 import 'api_provider.dart';
 import 'audio_cache_provider.dart';
 import 'lyrics_cover_provider.dart';
-import 'music_provider.dart';
 
 /// 下载仓库 Provider
 final downloadRepositoryProvider = Provider<DownloadRepository>((ref) {
@@ -49,26 +48,19 @@ final downloadTasksProvider = StreamProvider<List<DownloadTask>>((ref) {
   return repository.watchAllTasks();
 });
 
+final activeDownloadCountProvider = StreamProvider.autoDispose<int>((ref) {
+  return ref.watch(downloadRepositoryProvider).watchActiveTaskCount();
+});
+
 /// 下载进度 Provider
 final downloadProgressProvider = StreamProvider<Map<String, double>>((ref) {
   final service = ref.watch(downloadServiceProvider);
   return service.progressStream;
 });
 
-/// 已下载歌曲列表 Provider（从 API 获取完整 Song 元数据）
+/// 设备下载目录中的可播放歌曲，元数据来自本地下载记录。
 final downloadedSongsProvider = FutureProvider<List<Song>>((ref) async {
   final service = ref.watch(downloadServiceProvider);
-  final musicRepo = ref.watch(musicRepositoryProvider);
   final tasks = await service.getDownloadedTasks();
-
-  if (musicRepo == null || tasks.isEmpty) return [];
-
-  final songs = <Song>[];
-  for (final task in tasks) {
-    final song = await musicRepo.getSong(task.songId);
-    if (song != null) {
-      songs.add(song);
-    }
-  }
-  return songs;
+  return tasks.map(DownloadService.taskToSong).toList();
 });

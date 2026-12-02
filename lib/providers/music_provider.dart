@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/models/album.dart';
 import '../data/models/artist.dart';
@@ -223,16 +225,32 @@ final allSongsProvider = FutureProvider.autoDispose<List<Song>>((ref) async {
   final libraryId = ref.watch(activeLibraryProvider)?.id;
   if (repository == null || libraryId == null || libraryId.isEmpty) return [];
 
-  return _fetchWithCacheFallback(
-    ref: ref,
-    label: 'allSongs',
-    fetch: () => repository.getAllSongs(),
-    cacheWrite: (songs) => cache.cacheAllSongs(libraryId, songs),
-    cacheRead: () => cache.getAllSongs(libraryId),
-    failedProvider: allSongsLoadFailedProvider,
-    errorMessage: '网络异常，歌曲加载失败',
-    emptyValue: [],
-  );
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
+  try {
+    await ref.read(ensureActiveAddressProvider.future);
+    if (disposed) return [];
+    final songs = await repository.getAllSongs(isCancelled: () => disposed);
+    if (disposed) return [];
+
+    // 短时间返回列表时复用同一份快照；切库、收藏及编辑仍会触发失效。
+    final link = ref.keepAlive();
+    Timer? expiry;
+    ref.onCancel(() => expiry = Timer(const Duration(minutes: 2), link.close));
+    ref.onResume(() => expiry?.cancel());
+    ref.onDispose(() => expiry?.cancel());
+    ref.read(allSongsLoadFailedProvider.notifier).state = false;
+    unawaited(cache.cacheAllSongs(libraryId, songs));
+    return songs;
+  } catch (e) {
+    if (disposed) return [];
+    Logger.warnWithTag(_musicLogTag, 'allSongs remote load failed', e);
+    NetworkErrorNotifier.show('网络异常，歌曲加载失败');
+    final cached = await cache.getAllSongs(libraryId);
+    if (disposed) return [];
+    ref.read(allSongsLoadFailedProvider.notifier).state = cached == null;
+    return cached ?? [];
+  }
 });
 
 /// 所有歌手 Provider
@@ -344,9 +362,9 @@ final searchProvider = FutureProvider.autoDispose.family<SearchResult, String>((
     await ref.read(ensureActiveAddressProvider.future);
     final result = await repository.search(
       query: query,
-      artistCount: 10,
-      albumCount: 20,
-      songCount: 30,
+      artistCount: SearchCategory.artist.pageSize,
+      albumCount: SearchCategory.album.pageSize,
+      songCount: SearchCategory.song.pageSize,
     );
     if (disposed) return emptyResult;
     ref.read(searchLoadFailedProvider(query).notifier).state = false;

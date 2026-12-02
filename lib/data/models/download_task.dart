@@ -1,3 +1,5 @@
+import 'replay_gain.dart';
+
 /// 下载任务模型
 class DownloadTask {
   final String id;
@@ -11,6 +13,7 @@ class DownloadTask {
   final String? suffix;
   final int? bitRate;
   final String? contentType;
+  final ReplayGain? replayGain;
   final String? filePath;
   final int? fileSize;
   final DownloadTaskStatus status;
@@ -31,14 +34,15 @@ class DownloadTask {
     this.suffix,
     this.bitRate,
     this.contentType,
+    this.replayGain,
     this.filePath,
     this.fileSize,
     this.status = DownloadTaskStatus.pending,
     this.progress = 0.0,
-    this.errorMessage,
+    String? errorMessage,
     required this.createdAt,
     this.completedAt,
-  });
+  }) : errorMessage = status == DownloadTaskStatus.failed ? errorMessage : null;
 
   DownloadTask copyWith({
     String? filePath,
@@ -62,6 +66,7 @@ class DownloadTask {
       suffix: suffix,
       bitRate: bitRate ?? this.bitRate,
       contentType: contentType ?? this.contentType,
+      replayGain: replayGain,
       filePath: filePath ?? this.filePath,
       fileSize: fileSize ?? this.fileSize,
       status: status ?? this.status,
@@ -84,6 +89,33 @@ class DownloadTask {
 enum DownloadTaskStatus { pending, downloading, completed, failed, paused }
 
 extension DownloadTaskStatusExt on DownloadTaskStatus {
+  bool get isStopped =>
+      this == DownloadTaskStatus.paused || this == DownloadTaskStatus.failed;
+
+  /// 已完成的任务只有在调用方确认本地文件失效后才能离开完成态。
+  Iterable<DownloadTaskStatus> allowedSources({
+    DownloadTaskStatus? expectedStatus,
+  }) {
+    final sources = expectedStatus == null
+        ? DownloadTaskStatus.values
+        : [expectedStatus];
+    return sources.where(
+      (source) => switch (this) {
+        DownloadTaskStatus.pending =>
+          source.isStopped || expectedStatus == DownloadTaskStatus.completed,
+        DownloadTaskStatus.downloading => source == DownloadTaskStatus.pending,
+        DownloadTaskStatus.completed =>
+          source == DownloadTaskStatus.downloading,
+        DownloadTaskStatus.failed =>
+          source == DownloadTaskStatus.downloading ||
+              expectedStatus == DownloadTaskStatus.completed,
+        DownloadTaskStatus.paused =>
+          source == DownloadTaskStatus.pending ||
+              source == DownloadTaskStatus.downloading,
+      },
+    );
+  }
+
   String get displayName => switch (this) {
     DownloadTaskStatus.pending => '等待中',
     DownloadTaskStatus.downloading => '下载中',

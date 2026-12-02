@@ -1,24 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../core/utils/toast_notifier.dart';
 import '../../../data/models/album.dart';
+import '../../../data/models/artist.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/music_provider.dart';
-import '../../../providers/navigation_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import '../widgets/album_options_sheet.dart';
 import '../widgets/media_detail_components.dart';
+import '../widgets/media_detail_scaffold.dart';
 import 'album_detail_page.dart';
 
 class ArtistDetailPage extends ConsumerStatefulWidget {
-  const ArtistDetailPage({super.key, required this.artistId});
+  const ArtistDetailPage({
+    super.key,
+    required this.artistId,
+    this.initialArtist,
+    this.heroTag,
+  });
 
   final String artistId;
+  final Artist? initialArtist;
+  final Object? heroTag;
 
   @override
   ConsumerState<ArtistDetailPage> createState() => _ArtistDetailPageState();
@@ -27,7 +36,6 @@ class ArtistDetailPage extends ConsumerStatefulWidget {
 class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
   static const int _topSongsPreviewCount = 5;
 
-  int _selectedSection = 0;
   bool _showAllTopSongs = false;
 
   @override
@@ -36,13 +44,18 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
     final loadFailed = ref.watch(
       artistDetailLoadFailedProvider(widget.artistId),
     );
-    final currentArtistName = detailAsync.valueOrNull?.artist.name;
+    final detail = detailAsync.valueOrNull;
+    final artist =
+        detail?.artist ?? (detailAsync.isLoading ? widget.initialArtist : null);
+    final currentArtistName = detail?.artist.name;
+    final topSongsAsync = currentArtistName == null
+        ? null
+        : ref.watch(topSongsByArtistProvider(currentArtistName));
     final topSongsLoadFailed = currentArtistName == null
         ? false
         : ref.watch(topSongsByArtistLoadFailedProvider(currentArtistName));
 
     return VisibleRemoteRetryScope(
-      branchIndex: libraryBranchIndex,
       debugLabel: 'artist_detail_page',
       shouldRetry: (ref) =>
           loadFailed || detailAsync.hasError || topSongsLoadFailed,
@@ -52,10 +65,18 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
           ref.invalidate(topSongsByArtistProvider(currentArtistName!));
         }
       },
-      child: EchoScaffold(
-        topBar: EchoTopBar.back(
-          context: context,
-          title: '歌手',
+      child: DefaultTabController(
+        length: 2,
+        animationDuration: context.echoMotion.resolve(
+          context,
+          context.echoMotion.state,
+        ),
+        child: MediaDetailScaffold(
+          category: '歌手',
+          name: artist?.name,
+          loadingView: artist == null && detailAsync.isLoading
+              ? const MediaDetailLoadingView(circularArtwork: true)
+              : null,
           actions: <Widget>[
             EchoIconButton(
               icon: AppIcons.info,
@@ -63,11 +84,9 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
               onPressed: _showSongSourceInfo,
             ),
           ],
-        ),
-        body: detailAsync.when(
-          data: (detail) {
-            if (detail == null) {
-              return loadFailed
+          bodyBuilder: (titleKey) {
+            if (artist == null) {
+              return loadFailed || detailAsync.hasError
                   ? EchoErrorState(
                       title: '歌手加载失败',
                       description: '无法读取歌手详情。请检查网络后重试。',
@@ -81,33 +100,29 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
                     );
             }
 
-            final artist = detail.artist;
-            final albums = detail.albums;
-            final songs = detail.songs;
-            final topSongsAsync = ref.watch(
-              topSongsByArtistProvider(artist.name),
-            );
+            final songs = detail?.songs ?? const <Song>[];
 
             return Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1400),
-                child: CustomScrollView(
-                  key: PageStorageKey<String>(
-                    _selectedSection == 0
-                        ? 'artist-detail-songs'
-                        : 'artist-detail-albums',
-                  ),
-                  slivers: <Widget>[
+                child: NestedScrollView(
+                  headerSliverBuilder: (context, _) => <Widget>[
                     SliverToBoxAdapter(
                       child: _ArtistIdentityHeader(
                         artistName: artist.name,
                         coverArtId: artist.coverArt,
                         starred: artist.starred,
-                        songCount: songs.length,
-                        albumCount: albums.length,
-                        onToggleStarred: () =>
-                            _toggleArtistStarred(artist.id, artist.starred),
+                        songCount: detail?.songs.length,
+                        albumCount: detail?.albums.length ?? artist.albumCount,
+                        titleKey: titleKey,
+                        heroTag: widget.heroTag,
+                        onToggleStarred: detail == null
+                            ? null
+                            : () => _toggleArtistStarred(
+                                artist.id,
+                                artist.starred,
+                              ),
                         onPlay: songs.isEmpty
                             ? null
                             : () => ref
@@ -130,42 +145,44 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
                           ),
                         ),
                       ),
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: _ArtistSectionHeaderDelegate(
-                        selectedIndex: _selectedSection,
-                        onSelected: (index) {
-                          if (index == _selectedSection) return;
-                          setState(() => _selectedSection = index);
-                        },
-                      ),
-                    ),
-                    if (_selectedSection == 0)
-                      ..._buildSongSlivers(artist.name, songs, topSongsAsync)
-                    else
-                      ..._buildAlbumSlivers(albums),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        key: const ValueKey<String>(
-                          'artist-detail-bottom-spacer',
+                    if (detail != null)
+                      SliverOverlapAbsorber(
+                        handle: NestedScrollView.sliverOverlapAbsorberHandleFor(
+                          context,
                         ),
-                        height:
-                            context.echoSpacing.xxl +
-                            context.echoShellBottomObstruction,
+                        sliver: SliverPersistentHeader(
+                          pinned: true,
+                          delegate: _ArtistSectionHeaderDelegate(
+                            context.echoInteraction.minimumTouchTarget +
+                                context.echoSpacing.xs * 2,
+                          ),
+                        ),
                       ),
-                    ),
                   ],
+                  body: detail == null
+                      ? const CustomScrollView(
+                          slivers: [MediaDetailLoadingSliver()],
+                        )
+                      : TabBarView(
+                          children: [
+                            _ArtistSectionPage(
+                              storageKey: 'artist-detail-songs',
+                              slivers: _buildSongSlivers(
+                                artist.name,
+                                songs,
+                                topSongsAsync!,
+                              ),
+                            ),
+                            _ArtistSectionPage(
+                              storageKey: 'artist-detail-albums',
+                              slivers: _buildAlbumSlivers(detail.albums),
+                            ),
+                          ],
+                        ),
                 ),
               ),
             );
           },
-          loading: () => const MediaDetailLoadingView(circularArtwork: true),
-          error: (error, stackTrace) => EchoErrorState(
-            title: '歌手加载失败',
-            description: '无法读取歌手详情。请检查网络后重试。',
-            actionLabel: '重试',
-            onAction: _retryArtist,
-          ),
         ),
       ),
     );
@@ -178,7 +195,7 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
   ) {
     final slivers = <Widget>[
       SliverToBoxAdapter(
-        child: topSongsAsync.when(
+        child: topSongsAsync.whenEchoContent(
           data: (topSongs) {
             if (topSongs.isEmpty) return const SizedBox.shrink();
             final visibleSongs = _showAllTopSongs
@@ -381,7 +398,11 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
     Navigator.of(context).push<void>(
       EchoPageRoute<void>(
         context: context,
-        builder: (context) => AlbumDetailPage(albumId: album.id),
+        builder: (context) => AlbumDetailPage(
+          albumId: album.id,
+          initialAlbum: album,
+          heroTag: 'album-cover-${album.id}',
+        ),
       ),
     );
   }
@@ -404,6 +425,7 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
       ref.invalidate(allArtistsProvider);
       ref.invalidate(starredProvider);
       if (mounted) {
+        if (nextStarred) HapticFeedback.lightImpact();
         ToastNotifier.show(
           nextStarred ? '已收藏歌手' : '已取消收藏歌手',
           kind: EchoMessageKind.success,
@@ -449,6 +471,8 @@ class _ArtistIdentityHeader extends StatelessWidget {
   const _ArtistIdentityHeader({
     required this.artistName,
     required this.coverArtId,
+    required this.titleKey,
+    required this.heroTag,
     required this.starred,
     required this.songCount,
     required this.albumCount,
@@ -459,9 +483,11 @@ class _ArtistIdentityHeader extends StatelessWidget {
   final String artistName;
   final String? coverArtId;
   final bool starred;
-  final int songCount;
-  final int albumCount;
-  final VoidCallback onToggleStarred;
+  final Key titleKey;
+  final Object? heroTag;
+  final int? songCount;
+  final int? albumCount;
+  final VoidCallback? onToggleStarred;
   final VoidCallback? onPlay;
 
   @override
@@ -478,7 +504,7 @@ class _ArtistIdentityHeader extends StatelessWidget {
               child: MediaDetailArtwork(
                 coverArtId: coverArtId,
                 semanticLabel: '$artistName 照片',
-                heroTag: 'artist-cover-$artistName',
+                heroTag: heroTag,
                 circular: true,
                 requestSize: 480,
               ),
@@ -489,6 +515,7 @@ class _ArtistIdentityHeader extends StatelessWidget {
                   : CrossAxisAlignment.center,
               children: <Widget>[
                 Semantics(
+                  key: titleKey,
                   header: true,
                   child: Text(
                     artistName,
@@ -496,14 +523,19 @@ class _ArtistIdentityHeader extends StatelessWidget {
                     style: context.echoTypography.display,
                   ),
                 ),
-                SizedBox(height: context.echoSpacing.sm),
-                Text(
-                  '$songCount 首歌曲 · $albumCount 张专辑',
-                  textAlign: wide ? TextAlign.start : TextAlign.center,
-                  style: context.echoTypography.body.copyWith(
-                    color: context.echoColors.muted,
+                if (songCount != null || albumCount != null) ...[
+                  SizedBox(height: context.echoSpacing.sm),
+                  Text(
+                    [
+                      if (songCount != null) '$songCount 首歌曲',
+                      if (albumCount != null) '$albumCount 张专辑',
+                    ].join(' · '),
+                    textAlign: wide ? TextAlign.start : TextAlign.center,
+                    style: context.echoTypography.body.copyWith(
+                      color: context.echoColors.muted,
+                    ),
                   ),
-                ),
+                ],
                 SizedBox(height: context.echoSpacing.lg),
                 Wrap(
                   alignment: wide ? WrapAlignment.start : WrapAlignment.center,
@@ -517,6 +549,7 @@ class _ArtistIdentityHeader extends StatelessWidget {
                     ),
                     EchoIconButton(
                       icon: starred ? AppIcons.heart : AppIcons.heartOutline,
+                      iconBuilder: EchoAnimatedIconSwitcher.favorite,
                       label: starred ? '取消收藏歌手' : '收藏歌手',
                       selected: starred,
                       onPressed: onToggleStarred,
@@ -550,19 +583,15 @@ class _ArtistIdentityHeader extends StatelessWidget {
 }
 
 class _ArtistSectionHeaderDelegate extends SliverPersistentHeaderDelegate {
-  _ArtistSectionHeaderDelegate({
-    required this.selectedIndex,
-    required this.onSelected,
-  });
+  const _ArtistSectionHeaderDelegate(this.extent);
 
-  final int selectedIndex;
-  final ValueChanged<int> onSelected;
+  final double extent;
 
   @override
-  double get minExtent => 64;
+  double get minExtent => extent;
 
   @override
-  double get maxExtent => 64;
+  double get maxExtent => extent;
 
   @override
   Widget build(
@@ -570,17 +599,48 @@ class _ArtistSectionHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
-    return MediaDetailSectionSwitcher(
-      labels: const <String>['歌曲', '专辑'],
-      selectedIndex: selectedIndex,
-      onSelected: onSelected,
+    return ColoredBox(
+      color: context.echoColors.canvas,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.md,
+          vertical: context.echoSpacing.xs,
+        ),
+        child: const EchoSegmentedControl(labels: ['歌曲', '专辑']),
+      ),
     );
   }
 
   @override
   bool shouldRebuild(_ArtistSectionHeaderDelegate oldDelegate) {
-    return selectedIndex != oldDelegate.selectedIndex ||
-        onSelected != oldDelegate.onSelected;
+    return extent != oldDelegate.extent;
+  }
+}
+
+class _ArtistSectionPage extends StatelessWidget {
+  const _ArtistSectionPage({required this.storageKey, required this.slivers});
+
+  final String storageKey;
+  final List<Widget> slivers;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomScrollView(
+      key: PageStorageKey<String>(storageKey),
+      slivers: [
+        SliverOverlapInjector(
+          handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+        ),
+        ...slivers,
+        SliverToBoxAdapter(
+          child: SizedBox(
+            key: const ValueKey<String>('artist-detail-bottom-spacer'),
+            height:
+                context.echoSpacing.xxl + context.echoShellBottomObstruction,
+          ),
+        ),
+      ],
+    );
   }
 }
 

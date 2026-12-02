@@ -11,9 +11,9 @@ final embedServiceClientProvider = Provider<EmbedServiceClient>((ref) {
 
 final offlineDownloadServiceProvider = Provider<OfflineDownloadService>((ref) {
   final embedClient = ref.watch(embedServiceClientProvider);
-
+  final config = ref.watch(activeEmbedServiceConfigProvider);
   final service = OfflineDownloadService(embedClient: embedClient);
-
+  if (config.isEnabledAndConfigured) service.setConfig(config);
   ref.onDispose(service.dispose);
   return service;
 });

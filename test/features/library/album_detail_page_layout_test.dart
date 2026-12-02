@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/network/address_pool.dart';
 import 'package:echoes/core/network/connectivity_monitor.dart';
 import 'package:echoes/core/theme/app_theme.dart';
@@ -6,13 +9,18 @@ import 'package:echoes/data/models/album.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/repositories/music_repository.dart';
 import 'package:echoes/features/library/pages/album_detail_page.dart';
+import 'package:echoes/features/library/pages/album_list_page.dart';
 import 'package:echoes/features/library/widgets/media_detail_components.dart';
 import 'package:echoes/providers/api_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
+import 'package:echoes/providers/player_provider.dart';
+import 'package:echoes/widgets/cover_art_image.dart';
 import 'package:echoes/widgets/song_list_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../player/test_player_notifier.dart';
 
 void main() {
   testWidgets(
@@ -51,6 +59,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: <Override>[
+            playerProvider.overrideWith(
+              (ref) => TestPlayerNotifier(PlayerState()),
+            ),
             connectivityMonitorProvider.overrideWithValue(connectivityMonitor),
             albumDetailProvider(album.id).overrideWith(
               (ref) async => AlbumDetail(album: album, songs: songs),
@@ -85,6 +96,139 @@ void main() {
         tester.getRect(thirdTrack).bottom,
         lessThanOrEqualTo(visibleBottom),
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'album grid Hero flies to the loading header and survives the detail response',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final monitor = ConnectivityMonitor(AddressPool(Dio()));
+      addTearDown(monitor.stop);
+      final album = Album(
+        id: 'album-1',
+        name: '列表中的专辑',
+        artist: '测试歌手',
+        songCount: 30,
+        duration: 5400,
+      );
+      final response = Completer<AlbumDetail>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playerProvider.overrideWith(
+              (ref) => TestPlayerNotifier(PlayerState()),
+            ),
+            connectivityMonitorProvider.overrideWithValue(monitor),
+            allAlbumsProvider.overrideWith((ref) async => [album]),
+            albumDetailProvider(
+              album.id,
+            ).overrideWith((ref) => response.future),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const AlbumListPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tag = tester.widget<Hero>(find.byType(Hero)).tag;
+      final thumbnail = tester.widget<CoverArtImage>(
+        find.byType(CoverArtImage),
+      );
+      await tester.tap(find.text(album.name));
+      await tester.pump();
+
+      // Flutter lays out the incoming route offstage for the first Hero frame.
+      final page = find.byType(AlbumDetailPage, skipOffstage: false);
+      final destination = find.descendant(
+        of: page,
+        matching: find.byWidgetPredicate(
+          (w) => w is Hero && w.tag == tag,
+          skipOffstage: false,
+        ),
+      );
+      final heroElement = tester.element(destination);
+      expect(
+        find.descendant(
+          of: page,
+          matching: find.text(album.name, skipOffstage: false),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: page,
+          matching: find.byType(EchoSkeleton, skipOffstage: false),
+        ),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(
+          of: find.descendant(
+            of: page,
+            matching: find.byType(
+              MediaDetailHeaderSurface,
+              skipOffstage: false,
+            ),
+          ),
+          matching: find.byType(EchoSkeleton, skipOffstage: false),
+        ),
+        findsNothing,
+      );
+
+      // During the flight the artwork is painted by the Navigator's overlay.
+      await tester.pump(const Duration(milliseconds: 80));
+      final artwork = find.byWidgetPredicate(
+        (w) => w is CoverArtImage && w.semanticLabel == '${album.name} 封面',
+      );
+      expect(artwork, findsOneWidget);
+      expect(
+        tester.widget<CoverArtImage>(artwork).requestSize,
+        thumbnail.requestSize,
+      );
+      expect(find.ancestor(of: artwork, matching: page), findsNothing);
+      expect(
+        find.ancestor(of: artwork, matching: find.byType(AlbumListPage)),
+        findsNothing,
+      );
+
+      response.complete(
+        AlbumDetail(
+          album: album,
+          songs: [
+            for (var i = 1; i <= album.songCount; i++)
+              Song(id: 'track-$i', title: '第 $i 首歌曲', duration: 180),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.element(destination), same(heroElement));
+      expect(find.ancestor(of: artwork, matching: page), findsOneWidget);
+      expect(find.text('第 1 首歌曲'), findsOneWidget);
+      expect(find.byType(EchoSkeleton), findsNothing);
+
+      final toolbar = find.byType(EchoTopBar);
+      final divider = find.byWidgetPredicate(
+        (w) => w is AnimatedOpacity && w.child is Divider,
+      );
+      final scroll = find.byType(CustomScrollView);
+      String toolbarTitle() => tester.widget<EchoTopBar>(toolbar).title;
+      double dividerOpacity() =>
+          tester.widget<AnimatedOpacity>(divider).opacity;
+      expect(toolbarTitle(), '专辑');
+      expect(dividerOpacity(), 0);
+      await tester.drag(scroll, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(toolbarTitle(), album.name);
+      expect(dividerOpacity(), 1);
+      await tester.drag(scroll, const Offset(0, 650));
+      await tester.pumpAndSettle();
+      expect(toolbarTitle(), '专辑');
+      expect(dividerOpacity(), 0);
       expect(tester.takeException(), isNull);
     },
   );

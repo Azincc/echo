@@ -1,0 +1,204 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/design/echo_design.dart';
+import '../../../providers/download_provider.dart';
+import '../../../providers/library_provider.dart';
+import '../../../providers/listening_time_provider.dart';
+import '../../../providers/offline_download_provider.dart';
+import '../../../providers/song_history_provider.dart';
+import '../../download/pages/download_manager_page.dart';
+import '../../offline/pages/offline_download_status_page.dart';
+import '../../settings/pages/playback_stats_page.dart';
+
+Future<void> refreshLibraryListeningStats(WidgetRef ref) async {
+  final libraryId = ref.read(activeLibraryProvider)?.id;
+  if (libraryId == null) return;
+  await Future.wait([
+    ref.refresh(weeklyListeningTimeProvider(libraryId).future),
+    ref.refresh(songHistoryProvider(libraryId).future),
+  ]);
+}
+
+class LibraryListeningStatsBar extends ConsumerWidget {
+  const LibraryListeningStatsBar({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final libraryId = ref.watch(
+      activeLibraryProvider.select((library) => library?.id),
+    );
+    final weeklyTime = libraryId == null
+        ? null
+        : ref.watch(weeklyListeningTimeProvider(libraryId)).valueOrNull;
+    final recentCount = libraryId == null
+        ? null
+        : ref.watch(
+            songHistoryProvider(
+              libraryId,
+            ).select((history) => history.valueOrNull?.length),
+          );
+    final time = _formatListeningTime(weeklyTime);
+    final recent = recentCount == null ? '—' : '$recentCount 首';
+    final colors = context.echoColors;
+    return EchoSurface(
+      level: EchoSurfaceLevel.raised,
+      child: EchoPressable(
+        semanticLabel:
+            '听歌统计，本周聆听 ${weeklyTime == null ? '暂无数据' : time}，本机最近听过 ${recentCount == null ? '暂无数据' : recent}',
+        onPressed: () => _open(context, const PlaybackStatsPage()),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: context.echoSpacing.md,
+            vertical: context.echoSpacing.sm,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _Metric(label: '本周聆听', value: time),
+              ),
+              SizedBox(width: context.echoSpacing.sm),
+              Expanded(
+                child: _Metric(label: '最近听过', value: recent),
+              ),
+              Icon(AppIcons.chevronRight, color: colors.muted, size: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _formatListeningTime(Duration? time) {
+  if (time == null) return '—';
+  if (time > Duration.zero && time.inMinutes == 0) return '不足 1 分钟';
+  if (time.inHours == 0) return '${time.inMinutes} 分钟';
+  final minutes = time.inMinutes.remainder(60);
+  return minutes == 0 ? '${time.inHours} 小时' : '${time.inHours} 小时 $minutes 分';
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: context.echoTypography.metadata.copyWith(
+          color: context.echoColors.muted,
+        ),
+      ),
+      SizedBox(height: context.echoSpacing.xxs),
+      Text(value, style: context.echoTypography.title),
+    ],
+  );
+}
+
+class LibraryDownloadsSection extends ConsumerWidget {
+  const LibraryDownloadsSection({super.key, this.showHeading = true});
+
+  final bool showHeading;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final downloads = ref.watch(activeDownloadCountProvider).valueOrNull ?? 0;
+    final offline = ref.watch(
+      offlineDownloadSummaryProvider.select((summary) => summary.active),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showHeading) const EchoSectionHeader(title: '下载与离线'),
+        _DownloadRow(
+          title: '下载管理',
+          subtitle: '保存到本机的歌曲',
+          icon: AppIcons.downloadOutline,
+          count: downloads,
+          onPressed: () => _open(context, const DownloadManagerPage()),
+        ),
+        _DownloadRow(
+          title: '离线下载状态',
+          subtitle: '写入服务器曲库的任务',
+          icon: AppIcons.downloadCloud,
+          count: offline,
+          onPressed: () => _open(context, const OfflineDownloadStatusPage()),
+        ),
+      ],
+    );
+  }
+}
+
+class _DownloadRow extends StatelessWidget {
+  const _DownloadRow({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.count,
+    required this.onPressed,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final int count;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => EchoActionRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      semanticLabel: [title, subtitle, if (count > 0) '$count 项进行中'].join('，'),
+      onPressed: onPressed,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (count > 0) ...[
+            Container(
+              constraints: BoxConstraints(
+                maxWidth: constraints.maxWidth * 0.34,
+              ),
+              decoration: BoxDecoration(
+                color: context.echoColors.accent,
+                borderRadius: context.echoRadii.pill,
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: context.echoSpacing.xs,
+                  vertical: context.echoSpacing.xxs,
+                ),
+                child: Text(
+                  '$count 项进行中',
+                  textAlign: TextAlign.center,
+                  style: context.echoTypography.label.copyWith(
+                    color: context.echoColors.onAccent,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: context.echoSpacing.xs),
+          ],
+          Icon(
+            AppIcons.chevronRight,
+            color: context.echoColors.muted,
+            size: 20,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+void _open(BuildContext context, Widget page) {
+  Navigator.of(
+    context,
+  ).push<void>(EchoPageRoute<void>(context: context, builder: (_) => page));
+}

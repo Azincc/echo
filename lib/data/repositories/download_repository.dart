@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import '../models/download_task.dart';
+import '../models/replay_gain.dart';
 import '../sources/database/app_database.dart';
 
 /// 下载任务仓库（Drift CRUD）
@@ -8,11 +11,25 @@ class DownloadRepository {
 
   DownloadRepository(this._db);
 
+  Stream<int> watchActiveTaskCount() {
+    final tasks = _db.downloadTasks;
+    final count = tasks.id.count();
+    final query = _db.selectOnly(tasks)
+      ..addColumns([count])
+      ..where(
+        tasks.status.isIn([
+          DownloadTaskStatus.pending.name,
+          DownloadTaskStatus.downloading.name,
+        ]),
+      );
+    return query.map((row) => row.read(count) ?? 0).watchSingle().distinct();
+  }
+
   /// 创建下载任务
   Future<void> createTask(DownloadTask task) async {
     await _db
         .into(_db.downloadTasks)
-        .insertOnConflictUpdate(
+        .insert(
           DownloadTasksCompanion.insert(
             id: task.id,
             libraryId: task.libraryId,
@@ -25,6 +42,9 @@ class DownloadRepository {
             suffix: Value(task.suffix),
             bitRate: Value(task.bitRate),
             contentType: Value(task.contentType),
+            replayGainJson: Value(
+              task.replayGain == null ? null : jsonEncode(task.replayGain),
+            ),
             filePath: Value(task.filePath),
             fileSize: Value(task.fileSize),
             status: Value(task.status.name),
@@ -32,6 +52,9 @@ class DownloadRepository {
             errorMessage: Value(task.errorMessage),
             createdAt: task.createdAt,
             completedAt: Value(task.completedAt),
+          ),
+          onConflict: DoNothing(
+            target: [_db.downloadTasks.libraryId, _db.downloadTasks.songId],
           ),
         );
   }
@@ -64,34 +87,46 @@ class DownloadRepository {
     return row != null ? _rowToTask(row) : null;
   }
 
-  /// 更新任务状态和进度
-  Future<void> updateTask({
+  /// 在同一条 SQL 中校验并更新状态，过期的更新返回 false。
+  Future<bool> updateTask({
     required String taskId,
     DownloadTaskStatus? status,
+    DownloadTaskStatus? expectedStatus,
     double? progress,
     String? coverArt,
+    String? suffix,
     String? filePath,
     int? fileSize,
     String? errorMessage,
     int? completedAt,
   }) async {
-    await (_db.update(
-      _db.downloadTasks,
-    )..where((t) => t.id.equals(taskId))).write(
+    final update = _db.update(_db.downloadTasks)
+      ..where((t) => t.id.equals(taskId));
+    if (status != null) {
+      final sources = status.allowedSources(expectedStatus: expectedStatus);
+      update.where((t) => t.status.isIn(sources.map((s) => s.name)));
+    } else if (expectedStatus != null) {
+      update.where((t) => t.status.equals(expectedStatus.name));
+    }
+
+    final requeued = status == DownloadTaskStatus.pending;
+    final count = await update.write(
       DownloadTasksCompanion(
-        status: status != null ? Value(status.name) : const Value.absent(),
-        progress: progress != null ? Value(progress) : const Value.absent(),
-        coverArt: coverArt != null ? Value(coverArt) : const Value.absent(),
-        filePath: filePath != null ? Value(filePath) : const Value.absent(),
-        fileSize: fileSize != null ? Value(fileSize) : const Value.absent(),
-        errorMessage: errorMessage != null
-            ? Value(errorMessage)
-            : const Value.absent(),
-        completedAt: completedAt != null
-            ? Value(completedAt)
-            : const Value.absent(),
+        status: Value.absentIfNull(status?.name),
+        progress: requeued ? const Value(0.0) : Value.absentIfNull(progress),
+        coverArt: Value.absentIfNull(coverArt),
+        suffix: Value.absentIfNull(suffix),
+        filePath: requeued ? const Value(null) : Value.absentIfNull(filePath),
+        fileSize: requeued ? const Value(null) : Value.absentIfNull(fileSize),
+        errorMessage: status == null
+            ? const Value.absent()
+            : Value(status == DownloadTaskStatus.failed ? errorMessage : null),
+        completedAt: requeued
+            ? const Value(null)
+            : Value.absentIfNull(completedAt),
       ),
     );
+    return count != 0;
   }
 
   /// 删除任务
@@ -139,6 +174,9 @@ class DownloadRepository {
       suffix: row.suffix,
       bitRate: row.bitRate,
       contentType: row.contentType,
+      replayGain: row.replayGainJson == null
+          ? null
+          : ReplayGain.fromJson(jsonDecode(row.replayGainJson!)),
       filePath: row.filePath,
       fileSize: row.fileSize,
       status: DownloadTaskStatusExt.fromString(row.status),

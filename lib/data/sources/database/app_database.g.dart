@@ -2565,6 +2565,17 @@ class $DownloadTasksTable extends DownloadTasks
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _replayGainJsonMeta = const VerificationMeta(
+    'replayGainJson',
+  );
+  @override
+  late final GeneratedColumn<String> replayGainJson = GeneratedColumn<String>(
+    'replay_gain_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _filePathMeta = const VerificationMeta(
     'filePath',
   );
@@ -2655,6 +2666,7 @@ class $DownloadTasksTable extends DownloadTasks
     suffix,
     bitRate,
     contentType,
+    replayGainJson,
     filePath,
     fileSize,
     status,
@@ -2746,6 +2758,15 @@ class $DownloadTasksTable extends DownloadTasks
         contentType.isAcceptableOrUnknown(
           data['content_type']!,
           _contentTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('replay_gain_json')) {
+      context.handle(
+        _replayGainJsonMeta,
+        replayGainJson.isAcceptableOrUnknown(
+          data['replay_gain_json']!,
+          _replayGainJsonMeta,
         ),
       );
     }
@@ -2856,6 +2877,10 @@ class $DownloadTasksTable extends DownloadTasks
         DriftSqlType.string,
         data['${effectivePrefix}content_type'],
       ),
+      replayGainJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}replay_gain_json'],
+      ),
       filePath: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}file_path'],
@@ -2906,6 +2931,7 @@ class DownloadTaskData extends DataClass
   final String? suffix;
   final int? bitRate;
   final String? contentType;
+  final String? replayGainJson;
   final String? filePath;
   final int? fileSize;
   final String status;
@@ -2925,6 +2951,7 @@ class DownloadTaskData extends DataClass
     this.suffix,
     this.bitRate,
     this.contentType,
+    this.replayGainJson,
     this.filePath,
     this.fileSize,
     required this.status,
@@ -2960,6 +2987,9 @@ class DownloadTaskData extends DataClass
     }
     if (!nullToAbsent || contentType != null) {
       map['content_type'] = Variable<String>(contentType);
+    }
+    if (!nullToAbsent || replayGainJson != null) {
+      map['replay_gain_json'] = Variable<String>(replayGainJson);
     }
     if (!nullToAbsent || filePath != null) {
       map['file_path'] = Variable<String>(filePath);
@@ -3006,6 +3036,9 @@ class DownloadTaskData extends DataClass
       contentType: contentType == null && nullToAbsent
           ? const Value.absent()
           : Value(contentType),
+      replayGainJson: replayGainJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(replayGainJson),
       filePath: filePath == null && nullToAbsent
           ? const Value.absent()
           : Value(filePath),
@@ -3041,6 +3074,7 @@ class DownloadTaskData extends DataClass
       suffix: serializer.fromJson<String?>(json['suffix']),
       bitRate: serializer.fromJson<int?>(json['bitRate']),
       contentType: serializer.fromJson<String?>(json['contentType']),
+      replayGainJson: serializer.fromJson<String?>(json['replayGainJson']),
       filePath: serializer.fromJson<String?>(json['filePath']),
       fileSize: serializer.fromJson<int?>(json['fileSize']),
       status: serializer.fromJson<String>(json['status']),
@@ -3065,6 +3099,7 @@ class DownloadTaskData extends DataClass
       'suffix': serializer.toJson<String?>(suffix),
       'bitRate': serializer.toJson<int?>(bitRate),
       'contentType': serializer.toJson<String?>(contentType),
+      'replayGainJson': serializer.toJson<String?>(replayGainJson),
       'filePath': serializer.toJson<String?>(filePath),
       'fileSize': serializer.toJson<int?>(fileSize),
       'status': serializer.toJson<String>(status),
@@ -3087,6 +3122,7 @@ class DownloadTaskData extends DataClass
     Value<String?> suffix = const Value.absent(),
     Value<int?> bitRate = const Value.absent(),
     Value<String?> contentType = const Value.absent(),
+    Value<String?> replayGainJson = const Value.absent(),
     Value<String?> filePath = const Value.absent(),
     Value<int?> fileSize = const Value.absent(),
     String? status,
@@ -3106,6 +3142,9 @@ class DownloadTaskData extends DataClass
     suffix: suffix.present ? suffix.value : this.suffix,
     bitRate: bitRate.present ? bitRate.value : this.bitRate,
     contentType: contentType.present ? contentType.value : this.contentType,
+    replayGainJson: replayGainJson.present
+        ? replayGainJson.value
+        : this.replayGainJson,
     filePath: filePath.present ? filePath.value : this.filePath,
     fileSize: fileSize.present ? fileSize.value : this.fileSize,
     status: status ?? this.status,
@@ -3129,6 +3168,9 @@ class DownloadTaskData extends DataClass
       contentType: data.contentType.present
           ? data.contentType.value
           : this.contentType,
+      replayGainJson: data.replayGainJson.present
+          ? data.replayGainJson.value
+          : this.replayGainJson,
       filePath: data.filePath.present ? data.filePath.value : this.filePath,
       fileSize: data.fileSize.present ? data.fileSize.value : this.fileSize,
       status: data.status.present ? data.status.value : this.status,
@@ -3157,6 +3199,7 @@ class DownloadTaskData extends DataClass
           ..write('suffix: $suffix, ')
           ..write('bitRate: $bitRate, ')
           ..write('contentType: $contentType, ')
+          ..write('replayGainJson: $replayGainJson, ')
           ..write('filePath: $filePath, ')
           ..write('fileSize: $fileSize, ')
           ..write('status: $status, ')
@@ -3181,6 +3224,7 @@ class DownloadTaskData extends DataClass
     suffix,
     bitRate,
     contentType,
+    replayGainJson,
     filePath,
     fileSize,
     status,
@@ -3204,6 +3248,7 @@ class DownloadTaskData extends DataClass
           other.suffix == this.suffix &&
           other.bitRate == this.bitRate &&
           other.contentType == this.contentType &&
+          other.replayGainJson == this.replayGainJson &&
           other.filePath == this.filePath &&
           other.fileSize == this.fileSize &&
           other.status == this.status &&
@@ -3225,6 +3270,7 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
   final Value<String?> suffix;
   final Value<int?> bitRate;
   final Value<String?> contentType;
+  final Value<String?> replayGainJson;
   final Value<String?> filePath;
   final Value<int?> fileSize;
   final Value<String> status;
@@ -3245,6 +3291,7 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
     this.suffix = const Value.absent(),
     this.bitRate = const Value.absent(),
     this.contentType = const Value.absent(),
+    this.replayGainJson = const Value.absent(),
     this.filePath = const Value.absent(),
     this.fileSize = const Value.absent(),
     this.status = const Value.absent(),
@@ -3266,6 +3313,7 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
     this.suffix = const Value.absent(),
     this.bitRate = const Value.absent(),
     this.contentType = const Value.absent(),
+    this.replayGainJson = const Value.absent(),
     this.filePath = const Value.absent(),
     this.fileSize = const Value.absent(),
     this.status = const Value.absent(),
@@ -3291,6 +3339,7 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
     Expression<String>? suffix,
     Expression<int>? bitRate,
     Expression<String>? contentType,
+    Expression<String>? replayGainJson,
     Expression<String>? filePath,
     Expression<int>? fileSize,
     Expression<String>? status,
@@ -3312,6 +3361,7 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
       if (suffix != null) 'suffix': suffix,
       if (bitRate != null) 'bit_rate': bitRate,
       if (contentType != null) 'content_type': contentType,
+      if (replayGainJson != null) 'replay_gain_json': replayGainJson,
       if (filePath != null) 'file_path': filePath,
       if (fileSize != null) 'file_size': fileSize,
       if (status != null) 'status': status,
@@ -3335,6 +3385,7 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
     Value<String?>? suffix,
     Value<int?>? bitRate,
     Value<String?>? contentType,
+    Value<String?>? replayGainJson,
     Value<String?>? filePath,
     Value<int?>? fileSize,
     Value<String>? status,
@@ -3356,6 +3407,7 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
       suffix: suffix ?? this.suffix,
       bitRate: bitRate ?? this.bitRate,
       contentType: contentType ?? this.contentType,
+      replayGainJson: replayGainJson ?? this.replayGainJson,
       filePath: filePath ?? this.filePath,
       fileSize: fileSize ?? this.fileSize,
       status: status ?? this.status,
@@ -3403,6 +3455,9 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
     if (contentType.present) {
       map['content_type'] = Variable<String>(contentType.value);
     }
+    if (replayGainJson.present) {
+      map['replay_gain_json'] = Variable<String>(replayGainJson.value);
+    }
     if (filePath.present) {
       map['file_path'] = Variable<String>(filePath.value);
     }
@@ -3444,6 +3499,7 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskData> {
           ..write('suffix: $suffix, ')
           ..write('bitRate: $bitRate, ')
           ..write('contentType: $contentType, ')
+          ..write('replayGainJson: $replayGainJson, ')
           ..write('filePath: $filePath, ')
           ..write('fileSize: $fileSize, ')
           ..write('status: $status, ')
@@ -5660,6 +5716,7 @@ typedef $$DownloadTasksTableCreateCompanionBuilder =
       Value<String?> suffix,
       Value<int?> bitRate,
       Value<String?> contentType,
+      Value<String?> replayGainJson,
       Value<String?> filePath,
       Value<int?> fileSize,
       Value<String> status,
@@ -5682,6 +5739,7 @@ typedef $$DownloadTasksTableUpdateCompanionBuilder =
       Value<String?> suffix,
       Value<int?> bitRate,
       Value<String?> contentType,
+      Value<String?> replayGainJson,
       Value<String?> filePath,
       Value<int?> fileSize,
       Value<String> status,
@@ -5753,6 +5811,11 @@ class $$DownloadTasksTableFilterComposer
 
   ColumnFilters<String> get contentType => $composableBuilder(
     column: $table.contentType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get replayGainJson => $composableBuilder(
+    column: $table.replayGainJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5856,6 +5919,11 @@ class $$DownloadTasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get replayGainJson => $composableBuilder(
+    column: $table.replayGainJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get filePath => $composableBuilder(
     column: $table.filePath,
     builder: (column) => ColumnOrderings(column),
@@ -5936,6 +6004,11 @@ class $$DownloadTasksTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get replayGainJson => $composableBuilder(
+    column: $table.replayGainJson,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get filePath =>
       $composableBuilder(column: $table.filePath, builder: (column) => column);
 
@@ -6008,6 +6081,7 @@ class $$DownloadTasksTableTableManager
                 Value<String?> suffix = const Value.absent(),
                 Value<int?> bitRate = const Value.absent(),
                 Value<String?> contentType = const Value.absent(),
+                Value<String?> replayGainJson = const Value.absent(),
                 Value<String?> filePath = const Value.absent(),
                 Value<int?> fileSize = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -6028,6 +6102,7 @@ class $$DownloadTasksTableTableManager
                 suffix: suffix,
                 bitRate: bitRate,
                 contentType: contentType,
+                replayGainJson: replayGainJson,
                 filePath: filePath,
                 fileSize: fileSize,
                 status: status,
@@ -6050,6 +6125,7 @@ class $$DownloadTasksTableTableManager
                 Value<String?> suffix = const Value.absent(),
                 Value<int?> bitRate = const Value.absent(),
                 Value<String?> contentType = const Value.absent(),
+                Value<String?> replayGainJson = const Value.absent(),
                 Value<String?> filePath = const Value.absent(),
                 Value<int?> fileSize = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -6070,6 +6146,7 @@ class $$DownloadTasksTableTableManager
                 suffix: suffix,
                 bitRate: bitRate,
                 contentType: contentType,
+                replayGainJson: replayGainJson,
                 filePath: filePath,
                 fileSize: fileSize,
                 status: status,

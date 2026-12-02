@@ -52,6 +52,14 @@ extension SongSortOptionX on SongSortOption {
   }
 
   bool get usesAlphabeticalIndexBar => this == SongSortOption.alphabeticalAsc;
+
+  int numericSortKey(Song song) => switch (this) {
+    SongSortOption.durationAsc => song.duration ?? -1,
+    SongSortOption.durationDesc => -(song.duration ?? -1),
+    SongSortOption.updatedAsc => song.created?.millisecondsSinceEpoch ?? -1,
+    SongSortOption.updatedDesc => -(song.created?.millisecondsSinceEpoch ?? -1),
+    _ => 0,
+  };
 }
 
 List<Song> sortSongs(List<Song> songs, SongSortOption option) {
@@ -69,41 +77,14 @@ List<Song> sortSongs(List<Song> songs, SongSortOption option) {
 /// Keeping the comparator public lets callers sort richer row models while
 /// retaining metadata such as a song's original position in a playlist.
 int compareSongsForSort(Song left, Song right, SongSortOption option) {
-  switch (option) {
-    case SongSortOption.defaultOrder:
-      return 0;
-    case SongSortOption.alphabeticalAsc:
-      return _compareSongAlphabetically(left, right);
-    case SongSortOption.alphabeticalDesc:
-      return _compareDescendingBy(
-        _compareSongAlphabetically(left, right),
-        fallback: () => 0,
-      );
-    case SongSortOption.durationAsc:
-      return _compareAscending(
-        left.duration ?? -1,
-        right.duration ?? -1,
-        fallback: () => _compareSongAlphabetically(left, right),
-      );
-    case SongSortOption.durationDesc:
-      return _compareDescending(
-        left.duration ?? -1,
-        right.duration ?? -1,
-        fallback: () => _compareSongAlphabetically(left, right),
-      );
-    case SongSortOption.updatedAsc:
-      return _compareAscending(
-        left.created?.millisecondsSinceEpoch ?? -1,
-        right.created?.millisecondsSinceEpoch ?? -1,
-        fallback: () => _compareSongAlphabetically(left, right),
-      );
-    case SongSortOption.updatedDesc:
-      return _compareDescending(
-        left.created?.millisecondsSinceEpoch ?? -1,
-        right.created?.millisecondsSinceEpoch ?? -1,
-        fallback: () => _compareSongAlphabetically(left, right),
-      );
-  }
+  if (option == SongSortOption.defaultOrder) return 0;
+  final numeric = option
+      .numericSortKey(left)
+      .compareTo(option.numericSortKey(right));
+  if (numeric != 0) return numeric;
+  return option == SongSortOption.alphabeticalDesc
+      ? _compareSongAlphabetically(right, left)
+      : _compareSongAlphabetically(left, right);
 }
 
 enum PlaylistSortOption {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:echoes/core/utils/logger.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/album.dart';
@@ -13,6 +14,7 @@ import 'music_repository.dart';
 class MetadataCacheRepository {
   static const _tag = 'META_CACHE';
   static const String _prefix = 'metadata_cache_v1';
+  final _allSongsWrites = <String, Future<void>>{};
 
   String _key(String libraryId, String scope) =>
       '${_prefix}_${libraryId}_$scope';
@@ -92,19 +94,36 @@ class MetadataCacheRepository {
     return list.map((e) => Album.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<void> cacheAllSongs(String libraryId, List<Song> songs) async {
-    await _saveMap(libraryId, 'all_songs', {
-      'songs': songs.map((e) => e.toJson()).toList(),
-      'cachedAt': DateTime.now().millisecondsSinceEpoch,
+  Future<void> cacheAllSongs(String libraryId, List<Song> songs) {
+    final previous = _allSongsWrites[libraryId] ?? Future<void>.value();
+    final write = previous.then((_) async {
+      try {
+        final raw = await compute(_encodeAllSongs, songs);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_key(libraryId, 'all_songs'), raw);
+      } catch (e) {
+        Logger.warnWithTag(_tag, 'failed to cache songs for $libraryId', e);
+      }
+    });
+    _allSongsWrites[libraryId] = write;
+    return write.whenComplete(() {
+      if (identical(_allSongsWrites[libraryId], write)) {
+        _allSongsWrites.remove(libraryId);
+      }
     });
   }
 
   Future<List<Song>?> getAllSongs(String libraryId) async {
-    final map = await _readMap(libraryId, 'all_songs');
-    if (map == null) return null;
-    final list = map['songs'] as List?;
-    if (list == null) return null;
-    return list.map((e) => Song.fromJson(e as Map<String, dynamic>)).toList();
+    try {
+      await _allSongsWrites[libraryId];
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_key(libraryId, 'all_songs'));
+      if (raw == null || raw.isEmpty) return null;
+      return await compute(_decodeAllSongs, raw);
+    } catch (e) {
+      Logger.warnWithTag(_tag, 'failed to read songs for $libraryId', e);
+      return null;
+    }
   }
 
   Future<void> cacheAllAlbums(String libraryId, List<Album> albums) async {
@@ -377,6 +396,17 @@ class MetadataCacheRepository {
           .toList(),
     );
   }
+}
+
+String _encodeAllSongs(List<Song> songs) => jsonEncode({
+  'songs': songs,
+  'cachedAt': DateTime.now().millisecondsSinceEpoch,
+});
+
+List<Song>? _decodeAllSongs(String raw) {
+  final map = jsonDecode(raw) as Map<String, dynamic>;
+  final rows = map['songs'] as List?;
+  return rows?.cast<Map<String, dynamic>>().map(Song.fromJson).toList();
 }
 
 /// Artist detail cache DTO

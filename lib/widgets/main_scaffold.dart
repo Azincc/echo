@@ -11,55 +11,16 @@ import '../core/utils/logger.dart';
 import '../data/models/server_address.dart';
 import '../features/player/widgets/mini_player.dart';
 import '../providers/api_provider.dart';
+import '../providers/download_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/home_layout_provider.dart';
 import '../providers/offline_download_provider.dart';
 import '../providers/player_provider.dart';
-import 'app_drawer.dart';
 import 'echo_app_shell/echo_app_shell.dart';
 import 'echo_app_shell/echo_network_status_bar.dart';
 import 'echo_app_shell/echo_shell_navigation.dart';
 
-// GlobalKey used to access Scaffold state (e.g. opening drawer).
-final scaffoldKey = GlobalKey<ScaffoldState>();
-FocusNode? _appDrawerTriggerFocus;
-
-/// Opens the application drawer while retaining the keyboard focus origin.
-///
-/// Compact pages and the wide shell share this entry point so a drawer-owned
-/// overlay can return focus to the exact menu control that launched it.
-void openEchoAppDrawer() {
-  final currentFocus = FocusManager.instance.primaryFocus;
-  if (currentFocus != null &&
-      currentFocus.context != null &&
-      currentFocus.canRequestFocus) {
-    _appDrawerTriggerFocus = currentFocus;
-  }
-  scaffoldKey.currentState?.openDrawer();
-}
-
-/// Page headers own the drawer trigger only in the compact shell.
-///
-/// Medium and expanded layouts expose the same action from their persistent
-/// navigation surface, so retaining the page-level button would create a
-/// duplicate control and a confusing accessibility traversal order.
-bool shouldShowPageDrawerTrigger(BuildContext context) {
-  final width = MediaQuery.sizeOf(context).width;
-  return context.echoBreakpoints.classify(width) == EchoWindowClass.compact;
-}
-
-void _restoreEchoAppDrawerFocus() {
-  final triggerFocus = _appDrawerTriggerFocus;
-  _appDrawerTriggerFocus = null;
-  if (triggerFocus == null ||
-      triggerFocus.context == null ||
-      !triggerFocus.canRequestFocus) {
-    return;
-  }
-  triggerFocus.requestFocus();
-}
-
 enum EchoBackAction {
-  closeDrawer,
   popRootNavigator,
   popBranchNavigator,
   switchToDiscover,
@@ -68,12 +29,10 @@ enum EchoBackAction {
 
 @visibleForTesting
 EchoBackAction resolveEchoBackAction({
-  required bool drawerOpen,
   required bool rootCanPop,
   required bool branchCanPop,
   required int currentBranchIndex,
 }) {
-  if (drawerOpen) return EchoBackAction.closeDrawer;
   if (rootCanPop) return EchoBackAction.popRootNavigator;
   if (branchCanPop) return EchoBackAction.popBranchNavigator;
   if (currentBranchIndex != discoverBranchIndex) {
@@ -89,30 +48,13 @@ const EchoShellDestination _discoverDestination = EchoShellDestination(
   selectedIcon: AppIcons.homeFilled,
 );
 
-const EchoShellDestination _exploreDestination = EchoShellDestination(
-  branchIndex: exploreBranchIndex,
-  label: '探索',
-  icon: AppIcons.discover,
-  selectedIcon: AppIcons.discoverFilled,
-);
-
-const EchoShellDestination _libraryDestination = EchoShellDestination(
-  branchIndex: libraryBranchIndex,
-  label: '我的',
-  icon: AppIcons.library,
-  selectedIcon: AppIcons.libraryFilled,
-);
-
-@visibleForTesting
-List<EchoShellDestination> echoMainDestinations({
-  required bool showExploreTab,
-}) {
-  return <EchoShellDestination>[
-    _discoverDestination,
-    if (showExploreTab) _exploreDestination,
-    _libraryDestination,
-  ];
-}
+final _downloadsInProgressProvider = Provider.autoDispose<bool>((ref) {
+  final deviceTasks = ref.watch(activeDownloadCountProvider).valueOrNull ?? 0;
+  final serverTasks = ref.watch(
+    offlineDownloadSummaryProvider.select((summary) => summary.active),
+  );
+  return deviceTasks > 0 || serverTasks > 0;
+});
 
 class MainScaffold extends ConsumerStatefulWidget {
   final StatefulNavigationShell navigationShell;
@@ -122,24 +64,16 @@ class MainScaffold extends ConsumerStatefulWidget {
     super.key,
     required this.navigationShell,
     required this.branchNavigatorKeys,
-    this.drawerOverride,
     this.miniPlayerOverride,
     this.showMiniPlayerOverride,
-    this.showExploreTabOverride,
     this.networkStatusOverride,
   });
-
-  @visibleForTesting
-  final Widget? drawerOverride;
 
   @visibleForTesting
   final Widget? miniPlayerOverride;
 
   @visibleForTesting
   final bool? showMiniPlayerOverride;
-
-  @visibleForTesting
-  final bool? showExploreTabOverride;
 
   @visibleForTesting
   final EchoNetworkStatus? networkStatusOverride;
@@ -255,19 +189,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _branchFallbackScheduled = false;
       if (!mounted) return;
-      final currentIndex = widget.navigationShell.currentIndex;
-      final currentDestinations = echoMainDestinations(
-        showExploreTab: ref.read(
-          activeEmbedServiceConfigProvider.select((config) {
-            return config.isEnabledAndConfigured;
-          }),
-        ),
-      );
-      final stillHidden = !currentDestinations.any(
-        (destination) => destination.branchIndex == currentIndex,
-      );
-      if (stillHidden) {
-        _goToBranch(discoverBranchIndex);
+      if (widget.navigationShell.currentIndex == libraryBranchIndex &&
+          ref.read(homeLayoutProvider).libraryMerged) {
+        _goToBranch(discoverBranchIndex, initialLocation: true);
       }
     });
   }
@@ -280,7 +204,6 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       'back pressed, branchIndex=$index, branchCount=$branchCount',
     );
 
-    final scaffold = scaffoldKey.currentState;
     final rootNavigator = Navigator.of(context);
     NavigatorState? branchNavigator;
     if (index >= 0 && index < branchCount) {
@@ -301,22 +224,18 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     }
 
     final action = resolveEchoBackAction(
-      drawerOpen: scaffold?.isDrawerOpen ?? false,
       rootCanPop: rootNavigator.canPop(),
       branchCanPop: branchNavigator?.canPop() ?? false,
       currentBranchIndex: index,
     );
 
     switch (action) {
-      case EchoBackAction.closeDrawer:
-        Logger.infoWithTag(_logTag, 'drawer is open, closing drawer');
-        scaffold?.closeDrawer();
       case EchoBackAction.popRootNavigator:
         Logger.infoWithTag(_logTag, 'root navigator can pop, popping');
-        rootNavigator.pop();
+        await rootNavigator.maybePop();
       case EchoBackAction.popBranchNavigator:
         Logger.infoWithTag(_logTag, 'branch $index can pop, popping');
-        branchNavigator?.pop();
+        await branchNavigator?.maybePop();
       case EchoBackAction.switchToDiscover:
         Logger.infoWithTag(
           _logTag,
@@ -353,13 +272,13 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         : ref.watch(
             playerProvider.select((state) => state.currentSong != null),
           );
-    final bool showExploreTab = widget.showExploreTabOverride != null
-        ? widget.showExploreTabOverride!
-        : ref.watch(
-            activeEmbedServiceConfigProvider.select((config) {
-              return config.isEnabledAndConfigured;
-            }),
-          );
+    final libraryMerged = ref.watch(
+      homeLayoutProvider.select((layout) => layout.libraryMerged),
+    );
+    final showNavigation =
+        ref.watch(homeLayoutReadyProvider).hasValue && !libraryMerged;
+    final hasDownloads =
+        showNavigation && ref.watch(_downloadsInProgressProvider);
     final activeAddressIsHealthy = ref.watch(
       activeAddressProvider.select((address) {
         return address?.status == ServerAddressStatus.ok;
@@ -369,40 +288,48 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         widget.networkStatusOverride ??
         _resolveNetworkStatus(activeAddressIsHealthy: activeAddressIsHealthy);
     final currentBranchIndex = widget.navigationShell.currentIndex;
-    final destinations = echoMainDestinations(showExploreTab: showExploreTab);
-    final currentBranchIsVisible = destinations.any(
-      (destination) => destination.branchIndex == currentBranchIndex,
-    );
-
-    if (!currentBranchIsVisible) {
+    if (libraryMerged && currentBranchIndex == libraryBranchIndex) {
       _scheduleHiddenBranchFallback();
     }
 
-    return BackButtonListener(
-      onBackButtonPressed: () async {
-        await _handleBackPressed();
-        return true;
-      },
-      child: EchoAppShell(
-        scaffoldKey: scaffoldKey,
-        drawer:
-            widget.drawerOverride ??
-            AppDrawer(onReturnFocus: _restoreEchoAppDrawerFocus),
-        body: widget.navigationShell,
-        destinations: destinations,
-        selectedBranchIndex: currentBranchIsVisible
-            ? currentBranchIndex
-            : discoverBranchIndex,
-        onDestinationSelected: (branchIndex) {
-          _goToBranch(
-            branchIndex,
-            initialLocation: branchIndex == currentBranchIndex,
-          );
+    return PopScope<void>(
+      // Even on a branch root, the shell handles back (switch tab or background).
+      // Advertise this ahead of time to Android's OnBackInvokedDispatcher.
+      canPop: false,
+      child: BackButtonListener(
+        onBackButtonPressed: () async {
+          await _handleBackPressed();
+          return true;
         },
-        miniPlayer: widget.miniPlayerOverride ?? const MiniPlayer(),
-        showMiniPlayer: hasMiniPlayer,
-        networkStatus: networkStatus,
-        onOpenDrawer: openEchoAppDrawer,
+        child: EchoAppShell(
+          // The shell's own route reports its back policy to the platform.
+          // A retained branch with a single page must not override that policy.
+          body: NotificationListener<NavigationNotification>(
+            onNotification: (_) => true,
+            child: widget.navigationShell,
+          ),
+          destinations: [
+            _discoverDestination,
+            EchoShellDestination(
+              branchIndex: libraryBranchIndex,
+              label: '我的',
+              icon: AppIcons.library,
+              selectedIcon: AppIcons.libraryFilled,
+              activityLabel: hasDownloads ? '有下载任务进行中' : null,
+            ),
+          ],
+          showNavigation: showNavigation,
+          selectedBranchIndex: currentBranchIndex,
+          onDestinationSelected: (branchIndex) {
+            _goToBranch(
+              branchIndex,
+              initialLocation: branchIndex == currentBranchIndex,
+            );
+          },
+          miniPlayer: widget.miniPlayerOverride ?? const MiniPlayer(),
+          showMiniPlayer: hasMiniPlayer,
+          networkStatus: networkStatus,
+        ),
       ),
     );
   }

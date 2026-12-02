@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/models/album.dart';
+import '../data/models/artist.dart';
 import '../data/models/song.dart';
 import '../data/repositories/audio_cache_repository.dart';
 import '../data/sources/local_storage.dart';
@@ -25,11 +26,15 @@ class ArtistPlayStat {
     required this.artistName,
     required this.playCount,
     required this.songCount,
+    this.artistId,
+    this.coverArtId,
   });
 
   final String artistName;
   final int playCount;
   final int songCount;
+  final String? artistId;
+  final String? coverArtId;
 }
 
 class AlbumPlayStat {
@@ -108,9 +113,11 @@ class PlaybackStatsSummary {
 }
 
 class _ArtistAccumulator {
-  _ArtistAccumulator(this.artistName);
+  _ArtistAccumulator(this.artistName, {this.artistId, this.coverArtId});
 
   final String artistName;
+  String? artistId;
+  String? coverArtId;
   int playCount = 0;
   final Set<String> songIds = <String>{};
 }
@@ -158,7 +165,7 @@ final playbackStatsProvider = FutureProvider.autoDispose<PlaybackStatsSummary>((
   );
 
   final topSongs = _buildTopSongs(songs);
-  final topArtists = _buildTopArtists(songs);
+  final topArtists = _buildTopArtists(songs, artists);
   final topAlbums = _buildTopAlbums(songs);
 
   final cacheStats = await _buildCacheStats(ref);
@@ -206,16 +213,28 @@ List<SongPlayStat> _buildTopSongs(List<Song> songs) {
   return ranked.take(_topSongLimit).toList();
 }
 
-List<ArtistPlayStat> _buildTopArtists(List<Song> songs) {
+List<ArtistPlayStat> _buildTopArtists(List<Song> songs, List<Artist> artists) {
+  final artistByName = <String, Artist>{
+    for (final artist in artists)
+      if (artist.name.trim().isNotEmpty) artist.name.trim().toLowerCase(): artist,
+  };
   final byArtist = <String, _ArtistAccumulator>{};
   for (final song in songs) {
     final playCount = song.playCount ?? 0;
     if (playCount <= 0) continue;
     final artistName = _normalizeLabel(song.artist, fallback: 'Unknown Artist');
+    final matched = artistByName[artistName.toLowerCase()];
+    final songArtistId = _normalizeOptional(song.artistId);
     final entry = byArtist.putIfAbsent(
       artistName,
-      () => _ArtistAccumulator(artistName),
+      () => _ArtistAccumulator(
+        artistName,
+        artistId: songArtistId ?? matched?.id,
+        coverArtId: matched?.coverArt,
+      ),
     );
+    entry.artistId ??= songArtistId ?? matched?.id;
+    entry.coverArtId ??= matched?.coverArt;
     entry.playCount += playCount;
     entry.songIds.add(song.id);
   }
@@ -227,6 +246,8 @@ List<ArtistPlayStat> _buildTopArtists(List<Song> songs) {
               artistName: entry.artistName,
               playCount: entry.playCount,
               songCount: entry.songIds.length,
+              artistId: entry.artistId,
+              coverArtId: entry.coverArtId,
             ),
           )
           .toList()

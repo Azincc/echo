@@ -110,7 +110,9 @@ class _AlbumOptionsSheet extends ConsumerWidget {
               onPressed: () => _closeAndRun(context, () async {
                 final songs = await _loadAlbumSongs();
                 if (songs == null || songs.isEmpty) return;
-                hostRef.read(playerProvider.notifier).addAllToQueue(songs);
+                hostRef
+                    .read(playerProvider.notifier)
+                    .addAllToQueue(songs, albumQueue: true);
                 _showMessage('已添加 ${songs.length} 首到播放列表');
               }),
             ),
@@ -217,7 +219,7 @@ class _AddAlbumToPlaylistSheet extends ConsumerWidget {
       subtitle: album.name,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxListHeight),
-        child: playlistsAsync.when(
+        child: playlistsAsync.whenEchoContent(
           data: (playlists) {
             if (playlists.isEmpty) {
               return EchoEmptyState(

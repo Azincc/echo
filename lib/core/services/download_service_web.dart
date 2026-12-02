@@ -66,7 +66,8 @@ class DownloadService {
   Future<void> pauseAll() async {
     final tasks = await _repository.getAllTasks();
     for (final task in tasks) {
-      if (task.status == DownloadTaskStatus.downloading) {
+      if (task.status == DownloadTaskStatus.pending ||
+          task.status == DownloadTaskStatus.downloading) {
         await pause(task.id);
       }
     }
@@ -75,7 +76,7 @@ class DownloadService {
   Future<void> resumeAll() async {
     final tasks = await _repository.getAllTasks();
     for (final task in tasks) {
-      if (task.status == DownloadTaskStatus.paused) {
+      if (task.status.isStopped) {
         await resume(task.id);
       }
     }
@@ -121,6 +122,7 @@ class DownloadService {
       suffix: task.suffix,
       bitRate: task.bitRate,
       contentType: task.contentType,
+      replayGain: task.replayGain,
       size: task.fileSize,
       path: task.filePath,
     );

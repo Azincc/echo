@@ -28,6 +28,10 @@ class DownloadService {
   final int maxConcurrent;
 
   final _activeDownloads = <String, CancelToken>{};
+  final _removing = <String>{};
+  final _activeFilePaths = <String>{};
+  Future<bool>? _permissionRequest;
+  bool _disposed = false;
   final _coverEnsuring = <String>{};
   final _progressController = StreamController<Map<String, double>>.broadcast();
   final _progress = <String, double>{};
@@ -54,38 +58,24 @@ class DownloadService {
   /// 添加下载任务（单曲）
   /// 如果歌曲已缓存，直接将缓存文件复制为下载文件，无需重新下载
   Future<void> enqueue(Song song, {required String libraryId}) async {
-    // Android 下载到公共目录前先检查权限
-    if (!kIsWeb && Platform.isAndroid) {
-      final granted = await StoragePermissionService.ensureStoragePermission();
-      if (!granted) {
-        throw Exception('需要存储权限才能下载音乐');
-      }
-    }
-
-    // 检查是否已存在
     final existing = await _repository.getTaskBySongId(song.id, libraryId);
     if (existing != null) {
       if (existing.status == DownloadTaskStatus.completed) {
-        Logger.info('Song ${song.title} already downloaded');
+        if (await _getPlayablePath(existing) == null) {
+          await _repository.updateTask(
+            taskId: existing.id,
+            expectedStatus: DownloadTaskStatus.completed,
+            status: DownloadTaskStatus.pending,
+          );
+          _processQueue();
+        } else {
+          Logger.info('Song ${song.title} already downloaded');
+        }
         return;
       }
-      if (existing.status == DownloadTaskStatus.downloading ||
-          existing.status == DownloadTaskStatus.pending) {
-        Logger.info('Song ${song.title} already in queue');
-        return;
+      if (existing.status.isStopped) {
+        await resume(existing.id);
       }
-      // failed/paused → 重新下载
-      await _repository.deleteTask(existing.id);
-    }
-
-    // 检查是否已有缓存文件 → 直接复制为下载文件
-    final cachedPath = await _cacheService.getCachedPath(
-      songId: song.id,
-      libraryId: libraryId,
-      quality: AudioQualityLevel.original,
-    );
-    if (cachedPath != null && File(cachedPath).existsSync()) {
-      await _promoteCacheToDownload(song, libraryId, cachedPath);
       return;
     }
 
@@ -101,64 +91,12 @@ class DownloadService {
       suffix: song.suffix,
       bitRate: song.bitRate,
       contentType: song.contentType,
+      replayGain: song.replayGain,
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
 
     await _repository.createTask(task);
     _processQueue();
-  }
-
-  /// 将已缓存文件提升为下载文件（复制到下载目录 + 创建任务记录）
-  Future<void> _promoteCacheToDownload(
-    Song song,
-    String libraryId,
-    String cachedPath,
-  ) async {
-    final suffix = song.suffix ?? p.extension(cachedPath).replaceAll('.', '');
-    final savePath = await _getSavePath(
-      libraryId,
-      song.id,
-      suffix.isNotEmpty ? suffix : 'cache',
-    );
-
-    // 确保目录存在
-    final dir = Directory(p.dirname(savePath));
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-
-    // 复制缓存文件到下载目录
-    final cacheFile = File(cachedPath);
-    await cacheFile.copy(savePath);
-    final fileSize = await File(savePath).length();
-
-    // 创建已完成的下载任务记录
-    final task = DownloadTask(
-      id: const Uuid().v4(),
-      libraryId: libraryId,
-      songId: song.id,
-      title: song.title,
-      artist: song.artist,
-      album: song.album,
-      coverArt: song.coverArt,
-      duration: song.duration,
-      suffix: suffix,
-      bitRate: song.bitRate,
-      contentType: song.contentType,
-      filePath: savePath,
-      fileSize: fileSize,
-      status: DownloadTaskStatus.completed,
-      progress: 1.0,
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-      completedAt: DateTime.now().millisecondsSinceEpoch,
-    );
-    await _repository.createTask(task);
-
-    Logger.infoWithTag(
-      _logTag,
-      'promoted cache→download title="${song.title}" songId=${song.id} '
-      'from=$cachedPath to=$savePath size=$fileSize',
-    );
   }
 
   /// 批量添加（专辑/歌单）
@@ -173,11 +111,7 @@ class DownloadService {
 
   /// 暂停任务
   Future<void> pause(String taskId) async {
-    final cancelToken = _activeDownloads[taskId];
-    if (cancelToken != null) {
-      cancelToken.cancel('Paused by user');
-      _activeDownloads.remove(taskId);
-    }
+    _activeDownloads[taskId]?.cancel('Paused by user');
     await _repository.updateTask(
       taskId: taskId,
       status: DownloadTaskStatus.paused,
@@ -196,33 +130,28 @@ class DownloadService {
 
   /// 取消并删除任务（含本地文件）
   Future<void> cancel(String taskId) async {
-    // 取消活跃下载
-    final cancelToken = _activeDownloads[taskId];
-    if (cancelToken != null) {
-      cancelToken.cancel('Cancelled by user');
-      _activeDownloads.remove(taskId);
-    }
-
-    // 删除本地文件
-    final tasks = await _repository.getAllTasks();
-    final task = tasks.where((t) => t.id == taskId).firstOrNull;
-    if (task?.filePath != null) {
-      final filePath = task!.filePath!;
-      if (await _isManagedDownloadFilePath(filePath)) {
-        final file = File(filePath);
-        if (await file.exists()) {
-          await file.delete();
+    if (!_removing.add(taskId)) return;
+    _activeDownloads[taskId]?.cancel('Cancelled by user');
+    try {
+      final tasks = await _repository.getAllTasks();
+      final task = tasks.where((t) => t.id == taskId).firstOrNull;
+      if (task?.filePath != null) {
+        final filePath = task!.filePath!;
+        if (await _isManagedDownloadFilePath(filePath)) {
+          final file = File(filePath);
+          if (await file.exists()) await file.delete();
+        } else {
+          Logger.warnWithTag(
+            _logTag,
+            'skip deleting unmanaged download path=$filePath',
+          );
         }
-      } else {
-        Logger.warnWithTag(
-          _logTag,
-          'skip deleting unmanaged download path=$filePath',
-        );
       }
+      await _repository.deleteTask(taskId);
+    } finally {
+      _removing.remove(taskId);
+      _processQueue();
     }
-
-    await _repository.deleteTask(taskId);
-    _processQueue();
   }
 
   /// 清除所有已完成任务记录
@@ -232,16 +161,23 @@ class DownloadService {
 
   /// 全部暂停
   Future<void> pauseAll() async {
-    for (final taskId in _activeDownloads.keys.toList()) {
-      await pause(taskId);
-    }
+    final tasks = await _repository.getAllTasks();
+    await Future.wait(
+      tasks
+          .where(
+            (t) =>
+                t.status == DownloadTaskStatus.pending ||
+                t.status == DownloadTaskStatus.downloading,
+          )
+          .map((t) => pause(t.id)),
+    );
   }
 
   /// 全部恢复
   Future<void> resumeAll() async {
     final tasks = await _repository.getAllTasks();
     for (final task in tasks) {
-      if (task.status == DownloadTaskStatus.paused) {
+      if (task.status.isStopped) {
         await resume(task.id);
       }
     }
@@ -249,49 +185,46 @@ class DownloadService {
 
   /// 获取歌曲是否已下载
   Future<bool> isDownloaded(String songId, String libraryId) async {
-    final task = await _repository.getTaskBySongId(songId, libraryId);
-    if (task == null || task.status != DownloadTaskStatus.completed) {
-      return false;
-    }
-    // 验证文件存在
-    if (task.filePath != null) {
-      if (!await _isManagedDownloadFilePath(task.filePath!)) {
-        Logger.warnWithTag(
-          _logTag,
-          'ignore unmanaged downloaded path=${task.filePath}',
-        );
-        return false;
-      }
-      return File(task.filePath!).existsSync();
-    }
-    return false;
+    return await getDownloadedPath(songId, libraryId) != null;
   }
 
   /// 获取已下载歌曲的本地路径
   Future<String?> getDownloadedPath(String songId, String libraryId) async {
     final task = await _repository.getTaskBySongId(songId, libraryId);
-    if (task == null || task.status != DownloadTaskStatus.completed) {
+    if (task == null) return null;
+    return _getPlayablePath(task);
+  }
+
+  Future<String?> _getPlayablePath(
+    DownloadTask task, {
+    List<String>? managedRoots,
+  }) async {
+    final path = task.filePath;
+    if (task.status != DownloadTaskStatus.completed || path == null) {
       return null;
     }
-    if (task.filePath != null &&
-        await _isManagedDownloadFilePath(task.filePath!) &&
-        File(task.filePath!).existsSync()) {
-      return task.filePath;
+    if (!await _isManagedDownloadFilePath(path, managedRoots: managedRoots)) {
+      Logger.warnWithTag(_logTag, 'ignore unmanaged downloaded path=$path');
+      return null;
     }
-    return null;
+    return await File(path).exists() ? path : null;
   }
 
   /// 处理下载队列
   void _processQueue() async {
     try {
-      if (_activeDownloads.length >= maxConcurrent) return;
+      if (_disposed || _activeDownloads.length >= maxConcurrent) return;
 
       final pending = await _repository.getPendingTasks();
+      if (_disposed) return;
       for (final task in pending) {
         if (_activeDownloads.length >= maxConcurrent) break;
-        if (_activeDownloads.containsKey(task.id)) continue;
+        if (_activeDownloads.containsKey(task.id) ||
+            _removing.contains(task.id)) {
+          continue;
+        }
 
-        _startDownload(task);
+        unawaited(_startDownload(task));
       }
     } catch (e) {
       Logger.warnWithTag(_logTag, 'failed to process download queue', e);
@@ -303,65 +236,78 @@ class DownloadService {
     final cancelToken = CancelToken();
     _activeDownloads[task.id] = cancelToken;
 
-    await _repository.updateTask(
-      taskId: task.id,
-      status: DownloadTaskStatus.downloading,
-    );
-
+    File? partial;
+    String? targetPath;
     try {
-      // 构建下载 URL（始终下载原始文件）
-      final downloadUrl = _apiClient.getDownloadUrl(task.songId);
-      if (downloadUrl.isEmpty) {
-        throw Exception('Cannot build download URL');
-      }
+      final claimed = await _repository.updateTask(
+        taskId: task.id,
+        expectedStatus: DownloadTaskStatus.pending,
+        status: DownloadTaskStatus.downloading,
+      );
+      if (!claimed || cancelToken.isCancelled) return;
 
-      // 构建保存路径
+      if (Platform.isAndroid) {
+        _permissionRequest ??=
+            StoragePermissionService.ensureStoragePermission().whenComplete(() {
+              _permissionRequest = null;
+            });
+        if (!await _permissionRequest!) {
+          throw StateError('需要存储权限才能下载音乐');
+        }
+      }
+      final cachedPath = await _cacheService.getCachedPath(
+        songId: task.songId,
+        libraryId: task.libraryId,
+        quality: AudioQualityLevel.original,
+      );
+      final suffix =
+          task.suffix ??
+          (cachedPath == null
+              ? 'mp3'
+              : p.extension(cachedPath).replaceAll('.', ''));
       final savePath = await _getSavePath(
         task.libraryId,
         task.songId,
-        task.suffix ?? 'mp3',
+        suffix.isEmpty ? 'cache' : suffix,
       );
+      if (cancelToken.isCancelled) return;
+      targetPath = savePath;
+      _activeFilePaths.add(savePath);
 
-      // 确保目录存在
       final dir = Directory(p.dirname(savePath));
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
+      await dir.create(recursive: true);
+      if (cancelToken.isCancelled) return;
+
+      // 先写入本次尝试专属的临时文件，避免重试读取或覆盖上一次的半成品。
+      if (cachedPath == null || !p.equals(cachedPath, savePath)) {
+        partial = File('$savePath.${const Uuid().v4()}.part');
+        _activeFilePaths.add(partial.path);
+        if (cachedPath != null) {
+          await File(cachedPath).copy(partial.path);
+        } else {
+          await _downloadOriginal(task, partial.path, cancelToken);
+        }
       }
-
-      // 使用单独的 Dio 实例下载（不走 FallbackInterceptor）
-      await _dio.download(
-        downloadUrl,
-        savePath,
-        cancelToken: cancelToken,
-        onReceiveProgress: (received, total) {
-          if (total > 0) {
-            final progress = received / total;
-            _progress[task.id] = progress;
-            _progressController.add(Map.from(_progress));
-
-            // 每 10% 更新数据库
-            if ((progress * 10).floor() > ((task.progress) * 10).floor()) {
-              _repository.updateTask(taskId: task.id, progress: progress);
-            }
-          }
-        },
-      );
-
-      // 下载完成
-      final file = File(savePath);
-      final fileSize = await file.length();
-      final resolvedCoverRef = await _resolvePreferredCoverRef(task);
-
-      await _repository.updateTask(
+      if (cancelToken.isCancelled) return;
+      final fileSize = await (partial ?? File(savePath)).length();
+      if (fileSize == 0) throw StateError('下载的音频文件为空');
+      final resolvedCoverRef = cachedPath == null
+          ? await _resolvePreferredCoverRef(task)
+          : task.coverArt;
+      if (cancelToken.isCancelled) return;
+      partial?.renameSync(savePath);
+      final completed = await _repository.updateTask(
         taskId: task.id,
+        expectedStatus: DownloadTaskStatus.downloading,
         status: DownloadTaskStatus.completed,
         progress: 1.0,
+        suffix: suffix,
         coverArt: resolvedCoverRef,
         filePath: savePath,
         fileSize: fileSize,
         completedAt: DateTime.now().millisecondsSinceEpoch,
       );
-
+      if (!completed || cachedPath != null) return;
       // 下载完成 → 注册到缓存系统，避免重复缓存
       try {
         await _cacheService.registerCache(
@@ -387,28 +333,90 @@ class DownloadService {
         _logTag,
         'downloaded title="${task.title}" songId=${task.songId} file=$savePath cover=${resolvedCoverRef ?? "-"}',
       );
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) {
-        Logger.info('Download cancelled: ${task.title}');
-      } else {
-        Logger.error('Download failed: ${task.title}', e);
-        await _repository.updateTask(
-          taskId: task.id,
-          status: DownloadTaskStatus.failed,
-          errorMessage: e.message ?? 'Download failed',
-        );
-      }
     } catch (e) {
+      if (cancelToken.isCancelled) return;
       Logger.error('Download failed: ${task.title}', e);
       await _repository.updateTask(
         taskId: task.id,
+        expectedStatus: DownloadTaskStatus.downloading,
         status: DownloadTaskStatus.failed,
-        errorMessage: e.toString(),
+        errorMessage: switch (e) {
+          DioException() => e.message ?? '下载失败',
+          StateError() => e.message,
+          _ => e.toString(),
+        },
       );
     } finally {
+      if (partial != null) {
+        try {
+          if (await partial.exists()) await partial.delete();
+        } on FileSystemException catch (e) {
+          Logger.warnWithTag(_logTag, 'failed to remove partial download', e);
+        }
+        _activeFilePaths.remove(partial.path);
+      }
+      _activeFilePaths.remove(targetPath);
       _activeDownloads.remove(task.id);
       _progress.remove(task.id);
+      if (!_disposed) _progressController.add(Map.of(_progress));
       _processQueue(); // 处理下一个
+    }
+  }
+
+  Future<void> _downloadOriginal(
+    DownloadTask task,
+    String partialPath,
+    CancelToken cancelToken,
+  ) async {
+    if (_apiClient.library?.id != task.libraryId) {
+      throw StateError('请切换到该音乐库后重试');
+    }
+    final url = _apiClient.getDownloadUrl(task.songId);
+    if (url.isEmpty) throw StateError('无法生成下载地址');
+    var persistedBucket = 0;
+    final response = await _dio.download(
+      url,
+      partialPath,
+      cancelToken: cancelToken,
+      onReceiveProgress: (received, total) {
+        if (cancelToken.isCancelled ||
+            !identical(_activeDownloads[task.id], cancelToken) ||
+            total <= 0) {
+          return;
+        }
+        final progress = received / total;
+        _progress[task.id] = progress;
+        _progressController.add(Map.of(_progress));
+        final bucket = (progress * 10).floor();
+        if (bucket > persistedBucket) {
+          persistedBucket = bucket;
+          unawaited(
+            _repository.updateTask(
+              taskId: task.id,
+              expectedStatus: DownloadTaskStatus.downloading,
+              progress: progress,
+            ),
+          );
+        }
+      },
+    );
+    final mediaType = response.headers
+        .value(Headers.contentTypeHeader)
+        ?.split(';')
+        .first
+        .trim()
+        .toLowerCase();
+    if (mediaType != null &&
+        (const {
+              'text/html',
+              'text/xml',
+              'text/json',
+              'application/xml',
+              'application/json',
+            }.contains(mediaType) ||
+            mediaType.endsWith('+xml') ||
+            mediaType.endsWith('+json'))) {
+      throw StateError('服务器返回了错误页面，未收到音频文件');
     }
   }
 
@@ -449,8 +457,11 @@ class DownloadService {
     return dir.path;
   }
 
-  Future<bool> _isManagedDownloadFilePath(String filePath) async {
-    final rootDirs = await _getManagedDownloadRootPaths();
+  Future<bool> _isManagedDownloadFilePath(
+    String filePath, {
+    List<String>? managedRoots,
+  }) async {
+    final rootDirs = managedRoots ?? await _getManagedDownloadRootPaths();
     return rootDirs.any(
       (rootDir) => isPathWithinRoot(rootDir: rootDir, candidatePath: filePath),
     );
@@ -639,6 +650,7 @@ class DownloadService {
         // 标记为失败
         await _repository.updateTask(
           taskId: task.id,
+          expectedStatus: DownloadTaskStatus.completed,
           status: DownloadTaskStatus.failed,
           errorMessage: '本地文件已被删除',
         );
@@ -660,7 +672,8 @@ class DownloadService {
       await for (final entity in rootDir.list(recursive: true)) {
         if (entity is File) {
           final normalized = p.normalize(entity.path);
-          if (!knownPaths.contains(normalized)) {
+          if (!knownPaths.contains(normalized) &&
+              !_activeFilePaths.contains(normalized)) {
             orphan++;
           }
         }
@@ -690,7 +703,8 @@ class DownloadService {
     await for (final entity in rootDir.list(recursive: true)) {
       if (entity is File) {
         final normalized = p.normalize(entity.path);
-        if (!knownPaths.contains(normalized)) {
+        if (!knownPaths.contains(normalized) &&
+            !_activeFilePaths.contains(normalized)) {
           try {
             await entity.delete();
             cleaned++;
@@ -747,11 +761,15 @@ class DownloadService {
         ? await _repository.getTasksByLibrary(libraryId)
         : await _repository.getAllTasks();
 
-    return tasks.where((t) {
-      if (t.status != DownloadTaskStatus.completed) return false;
-      if (t.filePath == null) return false;
-      return File(t.filePath!).existsSync();
-    }).toList();
+    if (tasks.isEmpty) return [];
+    final managedRoots = await _getManagedDownloadRootPaths();
+    final playable = <DownloadTask>[];
+    for (final task in tasks) {
+      if (await _getPlayablePath(task, managedRoots: managedRoots) != null) {
+        playable.add(task);
+      }
+    }
+    return playable;
   }
 
   /// 将 DownloadTask 转换为 Song 模型（供播放器使用）
@@ -766,16 +784,24 @@ class DownloadService {
       suffix: task.suffix,
       bitRate: task.bitRate,
       contentType: task.contentType,
+      replayGain: task.replayGain,
       size: task.fileSize,
       path: task.filePath,
     );
   }
 
   void dispose() {
-    for (final token in _activeDownloads.values) {
-      token.cancel('Service disposed');
+    _disposed = true;
+    for (final entry in _activeDownloads.entries) {
+      entry.value.cancel('Service disposed');
+      unawaited(
+        _repository.updateTask(
+          taskId: entry.key,
+          expectedStatus: DownloadTaskStatus.downloading,
+          status: DownloadTaskStatus.paused,
+        ),
+      );
     }
-    _activeDownloads.clear();
     _progressController.close();
   }
 }

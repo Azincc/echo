@@ -1,17 +1,16 @@
 import 'dart:math' as math;
 
-import 'package:azlistview/azlistview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/album.dart';
 import '../../../providers/music_provider.dart';
-import '../../../providers/navigation_provider.dart';
-import '../../../utils/az_item.dart';
-import '../../../utils/pinyin_helper.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
+import '../utils/library_initial_groups.dart';
 import '../widgets/album_options_sheet.dart';
+import '../widgets/library_alphabet_index.dart';
 import '../widgets/library_collection_components.dart';
 import 'album_detail_page.dart';
 
@@ -23,209 +22,255 @@ class AlbumListPage extends ConsumerStatefulWidget {
   ConsumerState<AlbumListPage> createState() => _AlbumListPageState();
 }
 
-class _AlbumListPageState extends ConsumerState<AlbumListPage> {
-  List<AzItem<List<Album>>> _albumRows = const <AzItem<List<Album>>>[];
-  int _albumsSignature = 0;
-  int _cachedItemsPerRow = 0;
+typedef _AlbumRow = ({String tag, List<Album> albums, bool startsGroup});
 
-  int _buildAlbumsSignature(List<Album> albums) {
-    return Object.hashAll(
-      albums.map(
-        (album) => Object.hash(
-          album.id,
-          album.name,
-          album.artist,
-          album.coverArt,
-          album.starred,
-        ),
-      ),
-    );
+class _AlbumListPageState extends ConsumerState<AlbumListPage> {
+  final _scrollController = ItemScrollController();
+  final _positions = ItemPositionsListener.create();
+  final _currentTag = ValueNotifier('');
+  List<Album>? _sourceAlbums;
+  Map<String, List<Album>> _groups = {};
+  List<String> _tags = const [];
+  List<_AlbumRow> _rows = const [];
+  Map<String, int> _firstRowByTag = {};
+  int _cachedColumns = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _positions.itemPositions.addListener(_updateCurrentTag);
   }
 
-  List<AzItem<List<Album>>> _buildAlbumRows(
-    List<Album> albums,
-    int itemsPerRow,
-  ) {
-    final items = albums
-        .map((album) {
-          return AzItem<Album>(
-            data: album,
-            tag: PinyinUtils.getFirstChar(album.name),
-            namePinyin: PinyinUtils.getPinyin(album.name),
-          );
-        })
-        .toList(growable: false);
-    SuspensionUtil.sortListBySuspensionTag(items);
+  @override
+  void dispose() {
+    _positions.itemPositions.removeListener(_updateCurrentTag);
+    _currentTag.dispose();
+    super.dispose();
+  }
 
-    final grouped = <String, List<Album>>{};
-    for (final item in items) {
-      grouped.putIfAbsent(item.tag, () => <Album>[]).add(item.data);
+  void _prepareRows(List<Album> albums, int columns) {
+    final albumsChanged = !identical(_sourceAlbums, albums);
+    if (!albumsChanged && columns == _cachedColumns) return;
+    if (albumsChanged) {
+      _sourceAlbums = albums;
+      _groups = groupLibraryItemsByInitial(albums, (album) => album.name);
+      _tags = _groups.keys.toList(growable: false);
     }
-
-    final rows = <AzItem<List<Album>>>[];
-    for (final entry in grouped.entries) {
-      final group = entry.value;
-      for (var start = 0; start < group.length; start += itemsPerRow) {
-        final end = math.min(start + itemsPerRow, group.length);
-        final albumsInRow = group.sublist(start, end);
-        rows.add(
-          AzItem<List<Album>>(
-            data: albumsInRow,
-            tag: entry.key,
-            namePinyin: PinyinUtils.getPinyin(albumsInRow.first.name),
-          ),
-        );
+    _cachedColumns = columns;
+    final rows = <_AlbumRow>[];
+    final firstRowByTag = <String, int>{};
+    for (final group in _groups.entries) {
+      firstRowByTag[group.key] = rows.length;
+      for (var start = 0; start < group.value.length; start += columns) {
+        final end = math.min(start + columns, group.value.length);
+        rows.add((
+          tag: group.key,
+          albums: group.value.sublist(start, end),
+          startsGroup: start == 0,
+        ));
       }
     }
-    SuspensionUtil.setShowSuspensionStatus(rows);
-    return rows;
+    _rows = rows;
+    _firstRowByTag = firstRowByTag;
+  }
+
+  void _updateCurrentTag() {
+    var first = _rows.length;
+    for (final item in _positions.itemPositions.value) {
+      if (item.itemTrailingEdge > 0 && item.itemLeadingEdge < 1) {
+        first = math.min(first, item.index);
+      }
+    }
+    if (first < _rows.length) _currentTag.value = _rows[first].tag;
+  }
+
+  void _jumpToTag(String tag) {
+    final index = _firstRowByTag[tag];
+    if (index != null && _scrollController.isAttached) {
+      _scrollController.jumpTo(index: index);
+    }
+  }
+
+  Future<void> _chooseTag() async {
+    final tag = await showLibraryLetterPicker(
+      context,
+      _tags,
+      currentTag: _firstRowByTag.containsKey(_currentTag.value)
+          ? _currentTag.value
+          : _tags.first,
+    );
+    if (mounted && tag != null) _jumpToTag(tag);
   }
 
   @override
   Widget build(BuildContext context) {
     final albumsAsync = ref.watch(allAlbumsProvider);
     final loadFailed = ref.watch(allAlbumsLoadFailedProvider);
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final effectiveWidth = math.min(1400.0, screenWidth);
-    final targetExtent = textScale >= 1.6 ? 280.0 : 180.0;
-    final itemsPerRow = math.max(1, (effectiveWidth / targetExtent).floor());
-    final albumCount = albumsAsync.valueOrNull?.length;
-
     return VisibleRemoteRetryScope(
-      branchIndex: libraryBranchIndex,
       debugLabel: 'album_list_page',
       shouldRetry: (ref) => loadFailed || albumsAsync.hasError,
       onRetry: (ref) => ref.invalidate(allAlbumsProvider),
-      child: EchoScaffold(
-        topBar: EchoTopBar.back(
-          context: context,
-          title: '所有专辑',
-          subtitle: albumCount == null ? null : '$albumCount 张专辑',
-        ),
-        body: albumsAsync.when(
-          data: (albums) {
-            if (albums.isEmpty) {
-              if (loadFailed) {
-                return EchoErrorState(
-                  title: '专辑加载失败',
-                  description: '请检查网络或服务器状态后重试。',
-                  actionLabel: '重试',
-                  onAction: () => ref.invalidate(allAlbumsProvider),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1);
+          final gap = context.echoSpacing.sm;
+          final contentWidth = math.min(
+            constraints.maxWidth,
+            libraryCollectionMaxWidth,
+          );
+          final gridWidth =
+              contentWidth - 2 * context.echoPageHorizontalPadding;
+          final minTileWidth = textScale >= 1.6 ? 250.0 : 156.0;
+          final columns = math.max(
+            1,
+            ((gridWidth + gap) / (minTileWidth + gap)).floor(),
+          );
+          var showPicker = false;
+          final body = albumsAsync.whenEchoContent(
+            data: (albums) {
+              _prepareRows(albums, columns);
+              if (albums.isEmpty) {
+                if (loadFailed) return _buildLoadError();
+                return const EchoEmptyState(
+                  title: '暂无专辑',
+                  description: '同步音乐库后，专辑会按名称分组显示在这里。',
+                  icon: AppIcons.albumOutline,
                 );
               }
-              return const EchoEmptyState(
-                title: '暂无专辑',
-                description: '同步音乐库后，专辑会按名称分组显示在这里。',
-                icon: AppIcons.albumOutline,
-              );
-            }
-
-            final signature = _buildAlbumsSignature(albums);
-            if (signature != _albumsSignature ||
-                _cachedItemsPerRow != itemsPerRow ||
-                _albumRows.isEmpty) {
-              _albumRows = _buildAlbumRows(albums, itemsPerRow);
-              _albumsSignature = signature;
-              _cachedItemsPerRow = itemsPerRow;
-            }
-            final rows = _albumRows;
-            return Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1400),
-                child: EchoAzIndexReveal(
-                  builder: (context, opacity, _) => AzListView(
+              final externalIndex = libraryHasIndexGutter(constraints.maxWidth);
+              showPicker = _tags.length > 1 && !externalIndex;
+              final collection = Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: libraryCollectionMaxWidth,
+                  ),
+                  child: ScrollablePositionedList.builder(
                     key: const ValueKey<String>('album-list-scroll'),
-                    data: rows,
-                    itemCount: rows.length,
+                    itemScrollController: _scrollController,
+                    itemPositionsListener: _positions,
+                    itemCount: _rows.length,
                     padding: EdgeInsets.only(
                       bottom:
                           context.echoSpacing.xxl +
                           context.echoShellBottomObstruction,
                     ),
-                    itemBuilder: (context, index) {
-                      final item = rows[index];
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          if (item.isShowSuspension)
-                            EchoLibrarySectionLabel(
-                              label: item.getSuspensionTag(),
-                            ),
-                          Padding(
-                            padding: EdgeInsetsDirectional.fromSTEB(
-                              context.echoPageHorizontalPadding,
-                              context.echoSpacing.xs,
-                              44,
-                              context.echoSpacing.sm,
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                for (
-                                  var slot = 0;
-                                  slot < itemsPerRow;
-                                  slot++
-                                ) ...<Widget>[
-                                  Expanded(
-                                    child: slot < item.data.length
-                                        ? EchoAlbumTile(
-                                            album: item.data[slot],
-                                            allowFullText: textScale >= 1.6,
-                                            onPressed: () => _openAlbum(
-                                              context,
-                                              item.data[slot],
-                                            ),
-                                            onLongPress: () =>
-                                                showAlbumOptionsSheet(
-                                                  context: context,
-                                                  ref: ref,
-                                                  album: item.data[slot],
-                                                ),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                  if (slot < itemsPerRow - 1)
-                                    SizedBox(width: context.echoSpacing.sm),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                    indexBarData: SuspensionUtil.getTagIndexList(rows),
-                    indexBarWidth: 24,
-                    indexBarMargin: EdgeInsetsDirectional.only(
-                      end: context.echoSpacing.xxs,
-                    ),
-                    indexBarOptions: echoIndexBarOptions(
+                    itemBuilder: (context, index) => _buildRow(
                       context,
-                      opacity: opacity,
+                      _rows[index],
+                      columns,
+                      textScale >= 1.6,
                     ),
                   ),
                 ),
+              );
+              if (_tags.length < 2 || !externalIndex) return collection;
+              return LibraryAlphabetIndex(
+                tags: _tags,
+                currentTag: _currentTag,
+                onJump: _jumpToTag,
+                mode: LibraryAlphabetIndexMode.external,
+                child: collection,
+              );
+            },
+            loading: () => Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: libraryCollectionMaxWidth,
+                ),
+                child: EchoAlbumGridSkeleton(columns: columns),
               ),
-            );
-          },
-          loading: () => const EchoAlbumGridSkeleton(),
-          error: (error, stackTrace) => EchoErrorState(
-            title: '专辑加载失败',
-            description: '请检查网络或服务器状态后重试。',
-            actionLabel: '重试',
-            onAction: () => ref.invalidate(allAlbumsProvider),
-          ),
-        ),
+            ),
+            error: (_, _) => _buildLoadError(),
+          );
+          final albumCount = albumsAsync.valueOrNull?.length;
+          return EchoScaffold(
+            topBar: EchoTopBar.back(
+              context: context,
+              title: '所有专辑',
+              subtitle: albumCount == null ? null : '$albumCount 张专辑',
+              actions: [
+                if (showPicker)
+                  EchoButton.ghost(
+                    label: 'A–Z',
+                    semanticLabel: '按首字母跳转',
+                    onPressed: _chooseTag,
+                  ),
+              ],
+            ),
+            body: body,
+          );
+        },
       ),
     );
   }
+
+  Widget _buildRow(
+    BuildContext context,
+    _AlbumRow row,
+    int columns,
+    bool allowFullText,
+  ) {
+    final inset = context.echoPageHorizontalPadding;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (row.startsGroup) EchoLibrarySectionLabel(label: row.tag),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            context.echoSpacing.xs,
+            inset,
+            context.echoSpacing.sm,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var slot = 0; slot < columns; slot++) ...[
+                if (slot > 0) SizedBox(width: context.echoSpacing.sm),
+                Expanded(
+                  child: slot < row.albums.length
+                      ? EchoAlbumTile(
+                          album: row.albums[slot],
+                          heroTag: _coverTag(row.albums[slot]),
+                          allowFullText: allowFullText,
+                          onPressed: () =>
+                              _openAlbum(context, row.albums[slot]),
+                          onLongPress: () => showAlbumOptionsSheet(
+                            context: context,
+                            ref: ref,
+                            album: row.albums[slot],
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLoadError() => EchoErrorState(
+    title: '专辑加载失败',
+    description: '请检查网络或服务器状态后重试。',
+    actionLabel: '重试',
+    onAction: () => ref.invalidate(allAlbumsProvider),
+  );
+
+  String _coverTag(Album album) => 'library-album-${album.id}';
 
   void _openAlbum(BuildContext context, Album album) {
     Navigator.of(context).push<void>(
       EchoPageRoute<void>(
         context: context,
-        builder: (_) => AlbumDetailPage(albumId: album.id),
+        builder: (_) => AlbumDetailPage(
+          albumId: album.id,
+          initialAlbum: album,
+          heroTag: _coverTag(album),
+        ),
       ),
     );
   }

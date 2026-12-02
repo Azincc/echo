@@ -72,7 +72,6 @@ void main() {
     expect(find.text(currentSong.title), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('mini-player-track')));
-    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
 
     expect(find.byType(FullPlayerPage), findsOneWidget);
@@ -92,10 +91,19 @@ void main() {
     await tester.tap(queuedRow);
     await tester.pumpAndSettle();
 
-    expect(find.byType(PlayQueueSheet), findsNothing);
+    expect(find.byType(PlayQueueSheet), findsOneWidget);
     expect(notifier.skippedIndices, <int>[1]);
     expect(notifier.state.currentSong, queuedSong);
-    expect(find.text(queuedSong.title), findsOneWidget);
+    await tester.tap(
+      find.bySemanticsLabel(RegExp('Current track.*First artist')),
+    );
+    await tester.pumpAndSettle();
+    expect(notifier.skippedIndices, <int>[1, 0]);
+    expect(notifier.state.currentSong, currentSong);
+    await tester.tap(find.bySemanticsLabel('关闭播放队列'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayQueueSheet), findsNothing);
+    expect(find.text(currentSong.title), findsOneWidget);
     expect(find.byType(FullPlayerPage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

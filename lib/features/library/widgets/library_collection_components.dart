@@ -1,23 +1,23 @@
-import 'dart:async';
-
-import 'package:azlistview/azlistview.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/artist.dart';
 import '../../../widgets/cover_art_image.dart';
+import '../../../widgets/echo_artwork.dart';
 
 class EchoAlbumTile extends StatelessWidget {
   const EchoAlbumTile({
     super.key,
     required this.album,
     required this.onPressed,
+    this.heroTag,
     this.onLongPress,
     this.allowFullText = false,
   });
 
   final Album album;
+  final Object? heroTag;
   final VoidCallback onPressed;
   final VoidCallback? onLongPress;
   final bool allowFullText;
@@ -36,6 +36,7 @@ class EchoAlbumTile extends StatelessWidget {
       onPressed: onPressed,
       onLongPress: onLongPress,
       minimumSize: const Size(96, 96),
+      scaleOnPress: true,
       borderRadius: context.echoRadii.control,
       child: Padding(
         padding: EdgeInsets.only(bottom: context.echoSpacing.xs),
@@ -48,14 +49,12 @@ class EchoAlbumTile extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  ClipRRect(
+                  EchoArtwork(
+                    coverArtId: album.coverArt,
+                    semanticLabel: '${album.name} 封面',
+                    heroTag: heroTag,
+                    requestSize: 420,
                     borderRadius: context.echoRadii.control,
-                    child: CoverArtImage(
-                      coverArtId: album.coverArt,
-                      requestSize: 420,
-                      fit: BoxFit.cover,
-                      semanticLabel: '${album.name} 封面',
-                    ),
                   ),
                   if (album.starred)
                     PositionedDirectional(
@@ -112,12 +111,14 @@ class EchoAlbumRow extends StatelessWidget {
     super.key,
     required this.album,
     required this.onPressed,
+    this.heroTag,
     this.onLongPress,
     this.contentPadding,
     this.allowFullText = true,
   });
 
   final Album album;
+  final Object? heroTag;
   final VoidCallback onPressed;
   final VoidCallback? onLongPress;
   final EdgeInsetsGeometry? contentPadding;
@@ -149,14 +150,13 @@ class EchoAlbumRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            ClipRRect(
+            EchoArtwork(
+              coverArtId: album.coverArt,
+              semanticLabel: '${album.name} 封面',
+              heroTag: heroTag,
+              size: 72,
+              requestSize: 240,
               borderRadius: context.echoRadii.detail,
-              child: CoverArtImage(
-                coverArtId: album.coverArt,
-                size: 72,
-                requestSize: 240,
-                semanticLabel: '${album.name} 封面',
-              ),
             ),
             SizedBox(width: context.echoSpacing.sm),
             Expanded(
@@ -209,16 +209,19 @@ class EchoArtistRow extends StatelessWidget {
     super.key,
     required this.artist,
     required this.onPressed,
+    this.heroTag,
     this.contentPadding,
   });
 
   final Artist artist;
+  final Object? heroTag;
   final VoidCallback onPressed;
   final EdgeInsetsGeometry? contentPadding;
 
   @override
   Widget build(BuildContext context) {
     final albumCount = artist.albumCount;
+    final artwork = ClipOval(child: _ArtistImage(artist: artist));
     return EchoPressable(
       semanticLabel: <String>[
         '歌手 ${artist.name}',
@@ -240,7 +243,14 @@ class EchoArtistRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            ClipOval(child: _ArtistImage(artist: artist)),
+            if (heroTag != null)
+              Hero(
+                tag: heroTag!,
+                transitionOnUserGestures: true,
+                child: artwork,
+              )
+            else
+              artwork,
             SizedBox(width: context.echoSpacing.sm),
             Expanded(
               child: Column(
@@ -320,11 +330,9 @@ class EchoLibrarySectionLabel extends StatelessWidget {
           border: Border(bottom: BorderSide(color: context.echoColors.divider)),
         ),
         child: Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            context.echoPageHorizontalPadding,
-            context.echoSpacing.xs,
-            44,
-            context.echoSpacing.xs,
+          padding: EdgeInsets.symmetric(
+            horizontal: context.echoPageHorizontalPadding,
+            vertical: context.echoSpacing.xs,
           ),
           child: Text(
             label,
@@ -336,163 +344,6 @@ class EchoLibrarySectionLabel extends StatelessWidget {
       ),
     );
   }
-}
-
-typedef EchoAzRevealBuilder =
-    Widget Function(BuildContext context, double opacity, bool visible);
-
-/// Reveals the alphabetical rail while the user scrolls or touches its edge.
-///
-/// The rail remains laid out while visually hidden so the first drag can jump
-/// immediately instead of merely revealing the control for a second gesture.
-class EchoAzIndexReveal extends StatefulWidget {
-  const EchoAzIndexReveal({
-    super.key,
-    required this.builder,
-    this.enabled = true,
-  });
-
-  final EchoAzRevealBuilder builder;
-  final bool enabled;
-
-  @override
-  State<EchoAzIndexReveal> createState() => _EchoAzIndexRevealState();
-}
-
-class _EchoAzIndexRevealState extends State<EchoAzIndexReveal> {
-  static const Duration _lingerDuration = Duration(milliseconds: 1200);
-  static const double _edgeActivationWidth = 40;
-
-  Timer? _hideTimer;
-  bool _visible = false;
-  bool _pointerActive = false;
-
-  @override
-  void didUpdateWidget(covariant EchoAzIndexReveal oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled && !widget.enabled) {
-      _hideTimer?.cancel();
-      _pointerActive = false;
-      _visible = false;
-    }
-  }
-
-  @override
-  void dispose() {
-    _hideTimer?.cancel();
-    super.dispose();
-  }
-
-  void _reveal() {
-    if (!widget.enabled || !mounted) return;
-    _hideTimer?.cancel();
-    if (!_visible) setState(() => _visible = true);
-    if (_pointerActive) return;
-    _hideTimer = Timer(_lingerDuration, () {
-      if (mounted) setState(() => _visible = false);
-    });
-  }
-
-  void _beginPointer(PointerDownEvent event, double width) {
-    if (!widget.enabled ||
-        event.localPosition.dx < width - _edgeActivationWidth) {
-      return;
-    }
-    _pointerActive = true;
-    _reveal();
-  }
-
-  void _endPointer() {
-    if (!_pointerActive) return;
-    _pointerActive = false;
-    _reveal();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.builder(context, 0, false);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return Listener(
-          onPointerDown: (event) => _beginPointer(event, constraints.maxWidth),
-          onPointerUp: (_) => _endPointer(),
-          onPointerCancel: (_) => _endPointer(),
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (notification) {
-              if (notification is ScrollStartNotification ||
-                  notification is ScrollUpdateNotification ||
-                  notification is UserScrollNotification) {
-                _reveal();
-              }
-              return false;
-            },
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(end: _visible ? 1 : 0),
-              duration: context.echoMotion.resolve(
-                context,
-                context.echoMotion.feedback,
-              ),
-              curve: context.echoMotion.easeOut,
-              builder: (context, opacity, _) {
-                return widget.builder(context, opacity, opacity > 0.01);
-              },
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-IndexBarOptions echoIndexBarOptions(
-  BuildContext context, {
-  required double opacity,
-}) {
-  final colors = context.echoColors;
-  final typography = context.echoTypography;
-  final textScale = MediaQuery.textScalerOf(context).scale(1);
-  final indexSize = 11 / textScale;
-  final hintSize = (typography.headline.fontSize ?? 24) / textScale;
-  return IndexBarOptions(
-    needRebuild: true,
-    ignoreDragCancel: true,
-    decoration: BoxDecoration(
-      color: colors.surface.withValues(alpha: 0.96 * opacity),
-      borderRadius: context.echoRadii.pill,
-      border: Border.all(color: colors.divider.withValues(alpha: opacity)),
-    ),
-    downDecoration: BoxDecoration(
-      color: colors.raised.withValues(alpha: opacity),
-      borderRadius: context.echoRadii.pill,
-    ),
-    textStyle: typography.metadata.copyWith(
-      fontSize: indexSize,
-      height: 1,
-      color: colors.muted.withValues(alpha: opacity),
-    ),
-    downTextStyle: typography.label.copyWith(
-      fontSize: indexSize,
-      height: 1,
-      color: colors.accent.withValues(alpha: opacity),
-    ),
-    downItemDecoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: colors.accent.withValues(alpha: 0.14 * opacity),
-    ),
-    indexHintWidth: 60,
-    indexHintHeight: 50,
-    indexHintDecoration: BoxDecoration(
-      color: colors.ink.withValues(alpha: 0.92),
-      borderRadius: context.echoRadii.control,
-    ),
-    indexHintTextStyle: typography.headline.copyWith(
-      fontSize: hintSize,
-      color: colors.canvas,
-    ),
-    indexHintAlignment: Alignment.centerRight,
-    indexHintChildAlignment: const Alignment(-0.25, 0),
-    indexHintOffset: const Offset(-20, 0),
-  );
 }
 
 class EchoMediaListSkeleton extends StatelessWidget {
@@ -539,44 +390,62 @@ class EchoMediaListSkeleton extends StatelessWidget {
 }
 
 class EchoAlbumGridSkeleton extends StatelessWidget {
-  const EchoAlbumGridSkeleton({super.key, this.count = 8});
+  const EchoAlbumGridSkeleton({
+    super.key,
+    required this.columns,
+    this.count = 8,
+  });
 
+  final int columns;
   final int count;
 
   @override
   Widget build(BuildContext context) {
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final extent = textScale >= 1.6 ? 300.0 : 190.0;
-    return GridView.builder(
+    final inset = context.echoPageHorizontalPadding;
+    final spacing = context.echoSpacing;
+    return ListView.builder(
       physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        context.echoPageHorizontalPadding,
-        context.echoSpacing.sm,
-        context.echoPageHorizontalPadding,
-        context.echoSpacing.lg,
-      ),
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: extent,
-        childAspectRatio: 0.68,
-        crossAxisSpacing: context.echoSpacing.sm,
-        mainAxisSpacing: context.echoSpacing.sm,
-      ),
-      itemCount: count,
-      itemBuilder: (context, index) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(
-            child: EchoSkeleton(
-              height: double.infinity,
-              borderRadius: context.echoRadii.control,
+      padding: EdgeInsets.fromLTRB(inset, spacing.xs, inset, spacing.lg),
+      itemCount: (count / columns).ceil() + 1,
+      itemBuilder: (context, row) => row == 0
+          ? Padding(
+              padding: EdgeInsets.only(bottom: spacing.md),
+              child: const Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: EchoSkeleton.line(width: 16, height: 14),
+              ),
+            )
+          : Padding(
+              padding: EdgeInsets.only(bottom: spacing.lg),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var slot = 0; slot < columns; slot++) ...[
+                    if (slot > 0) SizedBox(width: spacing.sm),
+                    Expanded(
+                      child: (row - 1) * columns + slot >= count
+                          ? const SizedBox.shrink()
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                AspectRatio(
+                                  aspectRatio: 1,
+                                  child: EchoSkeleton(
+                                    height: double.infinity,
+                                    borderRadius: context.echoRadii.control,
+                                  ),
+                                ),
+                                SizedBox(height: spacing.xs),
+                                const EchoSkeleton.line(width: 120, height: 16),
+                                SizedBox(height: spacing.xxs),
+                                const EchoSkeleton.line(width: 72),
+                              ],
+                            ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
-          SizedBox(height: context.echoSpacing.xs),
-          EchoSkeleton.line(width: 120 + (index % 3) * 18, height: 16),
-          SizedBox(height: context.echoSpacing.xs),
-          EchoSkeleton.line(width: 72 + (index % 2) * 24),
-        ],
-      ),
     );
   }
 }

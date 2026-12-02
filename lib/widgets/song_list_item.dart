@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/design/echo_design.dart';
 import '../data/models/song.dart';
+import '../providers/player_provider.dart';
 import 'echo_artwork.dart';
 import 'echo_metadata_line.dart';
+import 'playing_indicator.dart';
 
 enum EchoSongRowVariant { albumTrack, standard, topRank }
 
@@ -16,6 +19,7 @@ class EchoSongRow extends StatelessWidget {
     this.variant = EchoSongRowVariant.standard,
     this.rank,
     this.coverArtId,
+    this.loadArtwork = true,
     this.contentPadding = const EdgeInsets.symmetric(
       horizontal: 16,
       vertical: 8,
@@ -28,6 +32,7 @@ class EchoSongRow extends StatelessWidget {
     this.selected = false,
     this.onToggleSelected,
     this.isCurrent = false,
+    this.isPlaying = false,
     this.isDownloaded = false,
     this.isFavorite,
     this.isPreview,
@@ -41,6 +46,7 @@ class EchoSongRow extends StatelessWidget {
   final EchoSongRowVariant variant;
   final int? rank;
   final String? coverArtId;
+  final bool loadArtwork;
   final EdgeInsetsGeometry contentPadding;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
@@ -50,6 +56,7 @@ class EchoSongRow extends StatelessWidget {
   final bool selected;
   final VoidCallback? onToggleSelected;
   final bool isCurrent;
+  final bool isPlaying;
   final bool isDownloaded;
   final bool? isFavorite;
   final bool? isPreview;
@@ -104,12 +111,7 @@ class EchoSongRow extends StatelessWidget {
             ),
           );
 
-    return AnimatedContainer(
-      duration: context.echoMotion.resolve(
-        context,
-        context.echoMotion.feedback,
-      ),
-      curve: context.echoMotion.easeOut,
+    return Container(
       margin: contentPadding,
       decoration: BoxDecoration(
         color: selectionMode && selected
@@ -194,31 +196,43 @@ class EchoSongRow extends StatelessWidget {
           children: <Widget>[
             Positioned.fill(
               child: EchoArtwork(
-                coverArtId: coverArtId ?? song.artworkReference,
+                coverArtId: loadArtwork
+                    ? coverArtId ?? song.artworkReference
+                    : null,
                 semanticLabel: '${song.title} 封面',
                 requestSize: 192,
                 borderRadius: context.echoRadii.detail,
               ),
             ),
-            if (isCurrent)
-              PositionedDirectional(
-                end: -2,
-                bottom: -2,
-                child: _CurrentPlayingBadge(
-                  background: context.echoColors.accent,
-                  foreground: context.echoColors.onAccent,
+            PositionedDirectional(
+              end: -2,
+              bottom: -2,
+              child: AnimatedSwitcher(
+                duration: context.echoMotion.resolve(
+                  context,
+                  context.echoMotion.feedback,
                 ),
+                child: isCurrent
+                    ? _CurrentPlayingBadge(
+                        isPlaying: isPlaying,
+                        background: context.echoColors.accent,
+                        foreground: context.echoColors.onAccent,
+                      )
+                    : null,
               ),
+            ),
           ],
         ),
       ),
       EchoSongRowVariant.albumTrack => _NumberLeading(
         value: song.track ?? index + 1,
         isCurrent: isCurrent,
+        isPlaying: isPlaying,
       ),
       EchoSongRowVariant.topRank => _NumberLeading(
         value: rank ?? index + 1,
         isCurrent: isCurrent,
+        isPlaying: isPlaying,
         prominent: true,
       ),
     };
@@ -226,7 +240,7 @@ class EchoSongRow extends StatelessWidget {
 
   String _buildSemanticLabel(String artistText) {
     return <String>[
-      if (isCurrent) '正在播放',
+      if (isCurrent) isPlaying ? '正在播放' : '当前歌曲，已暂停',
       song.title,
       artistText,
       song.durationString,
@@ -241,11 +255,13 @@ class _NumberLeading extends StatelessWidget {
   const _NumberLeading({
     required this.value,
     required this.isCurrent,
+    required this.isPlaying,
     this.prominent = false,
   });
 
   final int value;
   final bool isCurrent;
+  final bool isPlaying;
   final bool prominent;
 
   @override
@@ -254,8 +270,8 @@ class _NumberLeading extends StatelessWidget {
       width: EchoSongRow._numberWidth,
       child: Center(
         child: isCurrent
-            ? Icon(
-                AppIcons.equalizer,
+            ? PlayingIndicator(
+                isPlaying: isPlaying,
                 size: 20,
                 color: context.echoColors.accent,
               )
@@ -281,12 +297,14 @@ class _NumberLeading extends StatelessWidget {
 
 class _CurrentPlayingBadge extends StatelessWidget {
   const _CurrentPlayingBadge({
+    required this.isPlaying,
     required this.background,
     required this.foreground,
   });
 
   final Color background;
   final Color foreground;
+  final bool isPlaying;
 
   @override
   Widget build(BuildContext context) {
@@ -298,7 +316,13 @@ class _CurrentPlayingBadge extends StatelessWidget {
       ),
       child: SizedBox.square(
         dimension: 20,
-        child: Icon(AppIcons.equalizer, size: 12, color: foreground),
+        child: Center(
+          child: PlayingIndicator(
+            isPlaying: isPlaying,
+            size: 12,
+            color: foreground,
+          ),
+        ),
       ),
     );
   }
@@ -331,14 +355,24 @@ class _SongStatusMarker extends StatelessWidget {
 /// Backwards-compatible variants used by existing library pages.
 enum SongListItemVariant { albumTrack, standard }
 
+// Drop position ticks before notifying the mounted library rows.
+final _listPlaybackProvider = Provider.autoDispose(
+  (ref) => ref.watch(
+    playerProvider.select(
+      (state) => (id: state.currentSong?.id, playing: state.isPlaying),
+    ),
+  ),
+);
+
 /// Compatibility wrapper for call sites that still use [SongListItem].
-class SongListItem extends StatelessWidget {
+class SongListItem extends ConsumerWidget {
   const SongListItem({
     super.key,
     required this.song,
     required this.index,
     required this.variant,
     this.coverArtId,
+    this.loadArtwork = true,
     this.contentPadding = const EdgeInsets.symmetric(
       horizontal: 16,
       vertical: 8,
@@ -349,7 +383,8 @@ class SongListItem extends StatelessWidget {
     this.selectionMode = false,
     this.selected = false,
     this.onToggleSelected,
-    this.isCurrent = false,
+    this.isCurrent,
+    this.isPlaying = false,
     this.isDownloaded = false,
     this.isFavorite,
     this.isPreview,
@@ -359,6 +394,7 @@ class SongListItem extends StatelessWidget {
   final int index;
   final SongListItemVariant variant;
   final String? coverArtId;
+  final bool loadArtwork;
   final EdgeInsetsGeometry contentPadding;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -366,13 +402,23 @@ class SongListItem extends StatelessWidget {
   final bool selectionMode;
   final bool selected;
   final VoidCallback? onToggleSelected;
-  final bool isCurrent;
+  final bool? isCurrent;
+  final bool isPlaying;
   final bool isDownloaded;
   final bool? isFavorite;
   final bool? isPreview;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playing = switch (isCurrent) {
+      true => isPlaying,
+      false => null,
+      null => ref.watch(
+        _listPlaybackProvider.select(
+          (playback) => playback.id == song.id ? playback.playing : null,
+        ),
+      ),
+    };
     return EchoSongRow(
       song: song,
       index: index,
@@ -381,6 +427,7 @@ class SongListItem extends StatelessWidget {
         SongListItemVariant.standard => EchoSongRowVariant.standard,
       },
       coverArtId: coverArtId,
+      loadArtwork: loadArtwork,
       contentPadding: contentPadding,
       onPressed: onTap,
       onLongPress: onLongPress,
@@ -388,7 +435,8 @@ class SongListItem extends StatelessWidget {
       selectionMode: selectionMode,
       selected: selected,
       onToggleSelected: onToggleSelected,
-      isCurrent: isCurrent,
+      isCurrent: playing != null,
+      isPlaying: playing ?? false,
       isDownloaded: isDownloaded,
       isFavorite: isFavorite,
       isPreview: isPreview,

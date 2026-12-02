@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
+import '../../../data/models/album.dart';
 import '../../../data/repositories/music_repository.dart';
 import '../../../providers/music_provider.dart';
-import '../../../providers/navigation_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
@@ -36,68 +36,76 @@ class StarredPage extends ConsumerWidget {
         : value.songs.length + value.albums.length + value.artists.length;
 
     return VisibleRemoteRetryScope(
-      branchIndex: libraryBranchIndex,
       debugLabel: 'starred_page',
       shouldRetry: (ref) => loadFailed || starredAsync.hasError,
       onRetry: (ref) => ref.invalidate(starredProvider),
       child: DefaultTabController(
         length: StarredTab.values.length,
         initialIndex: initialTab.index,
-        child: Builder(
-          builder: (tabContext) {
-            final controller = DefaultTabController.of(tabContext);
-            return EchoScaffold(
-              topBar: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  EchoTopBar.back(
-                    context: tabContext,
-                    title: '收藏夹',
-                    subtitle: total == null ? null : '$total 项收藏',
-                  ),
-                  _StarredTabStrip(controller: controller),
-                  const EchoDivider(),
-                ],
+        animationDuration: context.echoMotion.resolve(
+          context,
+          context.echoMotion.state,
+        ),
+        child: EchoScaffold(
+          topBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              EchoTopBar.back(
+                context: context,
+                title: '收藏夹',
+                subtitle: total == null ? null : '$total 项收藏',
               ),
-              body: starredAsync.when(
-                data: (starred) {
-                  final empty =
-                      starred.songs.isEmpty &&
-                      starred.albums.isEmpty &&
-                      starred.artists.isEmpty;
-                  if (loadFailed && empty) {
-                    return EchoErrorState(
-                      title: '收藏加载失败',
-                      description: '请检查网络或服务器状态后重试。',
-                      actionLabel: '重试',
-                      onAction: () => ref.invalidate(starredProvider),
-                    );
-                  }
-                  return Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1400),
-                      child: TabBarView(
-                        controller: controller,
-                        children: <Widget>[
-                          _buildSongsTab(tabContext, ref, starred),
-                          _buildAlbumsTab(tabContext, ref, starred),
-                          _buildArtistsTab(tabContext, ref, starred),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-                loading: () => const EchoMediaListSkeleton(count: 7),
-                error: (error, stackTrace) => EchoErrorState(
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  context.echoPageHorizontalPadding,
+                  0,
+                  context.echoPageHorizontalPadding,
+                  context.echoSpacing.sm,
+                ),
+                child: const EchoSegmentedControl(
+                  labels: ['歌曲', '专辑', '歌手'],
+                  semanticLabels: ['歌曲收藏', '专辑收藏', '歌手收藏'],
+                ),
+              ),
+              const EchoDivider(),
+            ],
+          ),
+          body: starredAsync.whenEchoContent(
+            data: (starred) {
+              final empty =
+                  starred.songs.isEmpty &&
+                  starred.albums.isEmpty &&
+                  starred.artists.isEmpty;
+              if (loadFailed && empty) {
+                return EchoErrorState(
                   title: '收藏加载失败',
                   description: '请检查网络或服务器状态后重试。',
                   actionLabel: '重试',
                   onAction: () => ref.invalidate(starredProvider),
+                );
+              }
+              return Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1400),
+                  child: TabBarView(
+                    children: <Widget>[
+                      _buildSongsTab(context, ref, starred),
+                      _buildAlbumsTab(context, ref, starred),
+                      _buildArtistsTab(context, ref, starred),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+            loading: () => const EchoMediaListSkeleton(count: 7),
+            error: (error, stackTrace) => EchoErrorState(
+              title: '收藏加载失败',
+              description: '请检查网络或服务器状态后重试。',
+              actionLabel: '重试',
+              onAction: () => ref.invalidate(starredProvider),
+            ),
+          ),
         ),
       ),
     );
@@ -210,7 +218,8 @@ class StarredPage extends ConsumerWidget {
               final album = albums[index];
               return EchoAlbumRow(
                 album: album,
-                onPressed: () => _openAlbum(context, album.id),
+                heroTag: _coverTag(album),
+                onPressed: () => _openAlbum(context, album),
                 onLongPress: () => showAlbumOptionsSheet(
                   context: context,
                   ref: ref,
@@ -239,7 +248,8 @@ class StarredPage extends ConsumerWidget {
               final album = albums[index];
               return EchoAlbumTile(
                 album: album,
-                onPressed: () => _openAlbum(context, album.id),
+                heroTag: _coverTag(album),
+                onPressed: () => _openAlbum(context, album),
                 onLongPress: () => showAlbumOptionsSheet(
                   context: context,
                   ref: ref,
@@ -279,12 +289,18 @@ class StarredPage extends ConsumerWidget {
         itemCount: artists.length,
         itemBuilder: (context, index) {
           final artist = artists[index];
+          final heroTag = 'starred-artist-${artist.id}';
           return EchoArtistRow(
             artist: artist,
+            heroTag: heroTag,
             onPressed: () => Navigator.of(context).push<void>(
               EchoPageRoute<void>(
                 context: context,
-                builder: (_) => ArtistDetailPage(artistId: artist.id),
+                builder: (_) => ArtistDetailPage(
+                  artistId: artist.id,
+                  initialArtist: artist,
+                  heroTag: heroTag,
+                ),
               ),
             ),
           );
@@ -324,111 +340,16 @@ class StarredPage extends ConsumerWidget {
     );
   }
 
-  void _openAlbum(BuildContext context, String albumId) {
+  String _coverTag(Album album) => 'starred-album-${album.id}';
+
+  void _openAlbum(BuildContext context, Album album) {
     Navigator.of(context).push<void>(
       EchoPageRoute<void>(
         context: context,
-        builder: (_) => AlbumDetailPage(albumId: albumId),
-      ),
-    );
-  }
-}
-
-class _StarredTabStrip extends StatefulWidget {
-  const _StarredTabStrip({required this.controller});
-
-  final TabController controller;
-
-  @override
-  State<_StarredTabStrip> createState() => _StarredTabStripState();
-}
-
-class _StarredTabStripState extends State<_StarredTabStrip> {
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_handleControllerChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _StarredTabStrip oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller == widget.controller) return;
-    oldWidget.controller.removeListener(_handleControllerChanged);
-    widget.controller.addListener(_handleControllerChanged);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_handleControllerChanged);
-    super.dispose();
-  }
-
-  void _handleControllerChanged() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const labels = <String>['歌曲', '专辑', '歌手'];
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        context.echoPageHorizontalPadding,
-        0,
-        context.echoPageHorizontalPadding,
-        context.echoSpacing.sm,
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: context.echoColors.raised,
-          borderRadius: context.echoRadii.control,
-        ),
-        child: Row(
-          children: <Widget>[
-            for (var index = 0; index < labels.length; index++)
-              Expanded(
-                child: EchoPressable(
-                  semanticLabel: '${labels[index]}收藏',
-                  selected: widget.controller.index == index,
-                  onPressed: () => widget.controller.animateTo(
-                    index,
-                    duration: context.echoMotion.resolve(
-                      context,
-                      context.echoMotion.state,
-                    ),
-                    curve: context.echoMotion.easeOut,
-                  ),
-                  minimumSize: Size(
-                    double.infinity,
-                    context.echoInteraction.minimumTouchTarget,
-                  ),
-                  borderRadius: context.echoRadii.control,
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      color: widget.controller.index == index
-                          ? context.echoColors.accent.withValues(alpha: 0.14)
-                          : Colors.transparent,
-                      borderRadius: context.echoRadii.control,
-                    ),
-                    child: Center(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: context.echoSpacing.xs,
-                        ),
-                        child: Text(
-                          labels[index],
-                          style: context.echoTypography.label.copyWith(
-                            color: widget.controller.index == index
-                                ? context.echoColors.accent
-                                : context.echoColors.muted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
+        builder: (_) => AlbumDetailPage(
+          albumId: album.id,
+          initialAlbum: album,
+          heroTag: _coverTag(album),
         ),
       ),
     );

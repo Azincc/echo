@@ -1,3 +1,4 @@
+import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -186,10 +187,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     children: <Widget>[
                       _LoginStepIndicator(currentStep: _currentStep),
                       SizedBox(height: context.echoSpacing.xl),
-                      if (_currentStep == 0)
-                        _buildServerStep()
-                      else
-                        _buildAuthenticationStep(),
+                      EchoPanelSwitcher(
+                        showSecond: _currentStep == 1,
+                        sharedAxis: SharedAxisTransitionType.horizontal,
+                        first: _buildServerStep(),
+                        second: _buildAuthenticationStep(),
+                      ),
                       SizedBox(height: context.echoSpacing.lg),
                       EchoButton.primary(
                         label: _isDetecting

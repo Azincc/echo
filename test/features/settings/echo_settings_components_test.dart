@@ -1,3 +1,4 @@
+import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/features/settings/widgets/echo_settings_components.dart';
 import 'package:flutter/material.dart';
@@ -94,6 +95,23 @@ void main() {
     }
   });
 
+  testWidgets('standard phone width keeps provider controls inline', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      appFor(textScale: 1, onChanged: (_) {}, onConfigure: () {}),
+    );
+    await tester.pump();
+
+    final titleRect = tester.getRect(find.text('歌词提供商'));
+    final toggleRect = tester.getRect(find.bySemanticsLabel('启用歌词提供商'));
+    expect(toggleRect.top, lessThan(titleRect.bottom));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('large text keeps provider actions stacked and interactive', (
     tester,
   ) async {
@@ -114,12 +132,12 @@ void main() {
     final toggleTarget = find.bySemanticsLabel('启用歌词提供商');
     final configure = find.bySemanticsLabel('配置歌词提供商');
     final dragHandle = find.byType(ReorderableDragStartListener);
-    final statusRect = tester.getRect(find.text('已停用'));
+    final descRect = tester.getRect(find.text('用于获取当前歌曲的同步歌词。'));
     final toggleRect = tester.getRect(toggleTarget);
     final configureRect = tester.getRect(configure);
 
-    expect(toggleRect.top, greaterThanOrEqualTo(statusRect.bottom));
-    expect(configureRect.top, greaterThanOrEqualTo(statusRect.bottom));
+    expect(toggleRect.top, greaterThanOrEqualTo(descRect.bottom));
+    expect(configureRect.top, greaterThanOrEqualTo(descRect.bottom));
     expect(tester.getSize(dragHandle), const Size.square(48));
 
     await tester.tap(toggleTarget);
@@ -129,6 +147,34 @@ void main() {
 
     expect(changedValue, isTrue);
     expect(configureCount, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('setting row places short value on trailing side when wide', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: EchoSettingRow(
+            icon: AppIcons.quality,
+            title: '音质设置',
+            value: '原始无损',
+            description: '按网络选择码率',
+            onPressed: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final titleRect = tester.getRect(find.text('音质设置'));
+    final valueRect = tester.getRect(find.text('原始无损'));
+    expect(valueRect.left, greaterThan(titleRect.right));
     expect(tester.takeException(), isNull);
   });
 }

@@ -24,9 +24,10 @@ part 'app_database.g.dart';
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(openConnection());
+  AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -62,6 +63,10 @@ class AppDatabase extends _$AppDatabase {
         } catch (_) {
           // Column may already exist
         }
+      }
+      // Versions before 3 create the current downloads table above.
+      if (from >= 3 && from < 5) {
+        await m.addColumn(downloadTasks, downloadTasks.replayGainJson);
       }
     },
   );

@@ -10,6 +10,7 @@ import '../core/design/media/echo_media_visuals.dart';
 import '../core/utils/cover_ref_security.dart';
 import 'api_provider.dart';
 import 'library_provider.dart';
+import 'player/media_item_artwork.dart';
 import 'player_provider.dart';
 
 export '../core/design/media/echo_media_visuals.dart';
@@ -155,19 +156,16 @@ final mediaVisualsProvider = FutureProvider.autoDispose
 /// cover-keyed cache used by media detail headers.
 final currentSongPaletteProvider =
     FutureProvider.autoDispose<PaletteGenerator?>((ref) async {
-      // Only currentSong changes invalidate this provider. Position and other
-      // high-frequency playback state remain outside the dependency graph.
-      final song = ref.watch(playerProvider.select((s) => s.currentSong));
-      if (song == null) return null;
-
-      final previewCover = song.previewCoverUrl?.trim();
-      final request =
-          song.isPreview && previewCover != null && previewCover.isNotEmpty
-          ? MediaPaletteRequest.previewUrl(previewCover)
-          : MediaPaletteRequest.coverReference(song.coverArt ?? '');
-      if (request.reference.trim().isEmpty) return null;
-
-      return await ref.watch(mediaPaletteProvider(request).future);
+      // Cover metadata can arrive after playback starts for the same song ID.
+      final artwork = ref.watch(
+        playerProvider.select((s) => s.currentSong?.artworkReference),
+      );
+      if (artwork == null) return null;
+      return ref.watch(
+        mediaPaletteProvider(
+          MediaPaletteRequest.coverReference(artwork),
+        ).future,
+      );
     });
 
 /// Semantic media visuals for the active song.
@@ -177,8 +175,10 @@ final currentSongPaletteProvider =
 /// without forcing player chrome to render when playback has no current item.
 final currentSongMediaVisualsProvider =
     FutureProvider.autoDispose<EchoMediaVisuals?>((ref) async {
-      final song = ref.watch(playerProvider.select((s) => s.currentSong));
-      if (song == null) return null;
+      final hasSong = ref.watch(
+        playerProvider.select((s) => s.currentSong != null),
+      );
+      if (!hasSong) return null;
 
       final palette = await ref.watch(currentSongPaletteProvider.future);
       return EchoMediaVisuals.fromPalette(palette);
@@ -215,7 +215,7 @@ _MediaPaletteResource? _resolvePaletteResource(
   final activeLibrary = ref.watch(activeLibraryProvider);
   final activeAddress = ref.watch(activeAddressProvider);
   final client = ref.watch(subsonicApiClientProvider);
-  final imageUrl = client.getCoverArtUrl(coverArtId, size: 300);
+  final imageUrl = client.getCoverArtUrl(coverArtId, size: playerArtworkSize);
   if (imageUrl.isEmpty) return null;
 
   final sourceId = activeLibrary?.id.trim().isNotEmpty == true
@@ -223,31 +223,20 @@ _MediaPaletteResource? _resolvePaletteResource(
       : activeAddress?.url.trim();
   if (sourceId == null || sourceId.isEmpty) return null;
 
-  final key = 'subsonic:$sourceId:$coverArtId';
+  final key = playerArtworkCacheKey(sourceId, coverArtId);
   return _MediaPaletteResource(
     key: key,
-    imageProvider: CachedNetworkImageProvider(
-      imageUrl,
-      cacheKey: 'palette:$key',
-    ),
+    imageProvider: CachedNetworkImageProvider(imageUrl, cacheKey: key),
   );
 }
 
 _MediaPaletteResource? _directUrlResource(String rawUrl) {
-  final normalizedUrl = _normalizeHttpUrl(rawUrl);
+  final normalizedUrl = parseCoverHttpUri(rawUrl)?.toString();
   if (normalizedUrl == null) return null;
   return _MediaPaletteResource(
     key: 'url:$normalizedUrl',
     imageProvider: CachedNetworkImageProvider(normalizedUrl),
   );
-}
-
-String? _normalizeHttpUrl(String value) {
-  final trimmed = value.trim();
-  final uri = Uri.tryParse(trimmed);
-  if (uri == null || uri.host.isEmpty) return null;
-  if (uri.scheme != 'http' && uri.scheme != 'https') return null;
-  return uri.removeFragment().toString();
 }
 
 class _MediaPaletteResource {

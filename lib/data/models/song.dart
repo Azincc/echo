@@ -1,3 +1,8 @@
+import '../../core/utils/cover_ref_security.dart';
+import 'replay_gain.dart';
+
+export 'replay_gain.dart';
+
 /// 歌曲模型
 class Song {
   final String id;
@@ -18,6 +23,7 @@ class Song {
   final int? bitDepth;
   final int? samplingRate;
   final int? channelCount;
+  final ReplayGain? replayGain;
   final String? path;
   final bool? isVideo;
   final int? playCount;
@@ -54,6 +60,7 @@ class Song {
     this.bitDepth,
     this.samplingRate,
     this.channelCount,
+    this.replayGain,
     this.path,
     this.isVideo,
     this.playCount,
@@ -86,8 +93,9 @@ class Song {
   /// coverArt ID。CoverArtImage 能同时处理这两种引用。
   String? get artworkReference {
     final previewCover = previewCoverUrl?.trim();
-    if (isPreview && previewCover != null && previewCover.isNotEmpty) {
-      return previewCover;
+    if (isPreview) {
+      final ref = tryToTrustedCoverUrlRef(previewCover);
+      if (ref != null) return ref;
     }
 
     final serverCover = coverArt?.trim();
@@ -113,6 +121,7 @@ class Song {
     int? bitDepth,
     int? samplingRate,
     int? channelCount,
+    ReplayGain? replayGain,
     String? path,
     bool? isVideo,
     int? playCount,
@@ -149,6 +158,7 @@ class Song {
       bitDepth: bitDepth ?? this.bitDepth,
       samplingRate: samplingRate ?? this.samplingRate,
       channelCount: channelCount ?? this.channelCount,
+      replayGain: replayGain ?? this.replayGain,
       path: path ?? this.path,
       isVideo: isVideo ?? this.isVideo,
       playCount: playCount ?? this.playCount,
@@ -190,6 +200,7 @@ class Song {
       bitDepth: json['bitDepth'] as int?,
       samplingRate: json['samplingRate'] as int?,
       channelCount: json['channelCount'] as int?,
+      replayGain: ReplayGain.fromJson(json['replayGain']),
       path: json['path'] as String?,
       isVideo: json['isVideo'] as bool?,
       playCount: json['playCount'] as int?,
@@ -239,6 +250,7 @@ class Song {
       'bitDepth': bitDepth,
       'samplingRate': samplingRate,
       'channelCount': channelCount,
+      if (replayGain != null) 'replayGain': replayGain!.toJson(),
       'path': path,
       'isVideo': isVideo,
       'playCount': playCount,

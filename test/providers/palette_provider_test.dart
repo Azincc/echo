@@ -1,11 +1,15 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:echoes/data/models/song.dart';
 import 'package:echoes/providers/palette_provider.dart';
+import 'package:echoes/providers/player_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:palette_generator/palette_generator.dart';
+
+import '../features/player/test_player_notifier.dart';
 
 void main() {
   group('BoundedAsyncCache', () {
@@ -87,6 +91,37 @@ void main() {
     expect(coverA.hashCode, coverB.hashCode);
     expect(coverA, isNot(preview));
   });
+
+  test(
+    'late cover metadata updates the current song and ignores an older extraction',
+    () async {
+      final song = Song(id: 'song', title: 'Song', coverArt: 'old');
+      final player = TestPlayerNotifier(PlayerState(currentSong: song));
+      final old = Completer<PaletteGenerator?>();
+      final fresh = PaletteGenerator.fromColors([
+        PaletteColor(Colors.blue, 100),
+      ]);
+      final container = ProviderContainer(
+        overrides: [
+          playerProvider.overrideWith((_) => player),
+          mediaPaletteProvider.overrideWith(
+            (_, request) => request.reference == 'old' ? old.future : fresh,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(resolvedCurrentSongMediaVisualsProvider, (_, _) {});
+
+      player.emit(PlayerState(currentSong: song.copyWith(coverArt: 'new')));
+      final updated = await container.read(
+        currentSongMediaVisualsProvider.future,
+      );
+      expect(updated, EchoMediaVisuals.fromPalette(fresh));
+      old.complete(null);
+      await container.pump();
+      expect(container.read(resolvedCurrentSongMediaVisualsProvider), updated);
+    },
+  );
 
   test(
     'preview URLs are normalized and loaded through the shared provider',

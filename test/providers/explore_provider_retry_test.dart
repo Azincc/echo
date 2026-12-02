@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:echoes/data/models/song.dart';
@@ -6,8 +7,55 @@ import 'package:echoes/providers/explore_provider.dart';
 import 'package:echoes/providers/gd_music_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockGdMusicApiClient extends Mock implements GdMusicApiClient {}
 
 void main() {
+  test('late external responses cannot replace a newer query', () async {
+    final client = _MockGdMusicApiClient();
+    final previous = Completer<List<Song>>();
+    when(
+      () => client.searchSongs(
+        keyword: '旧查询',
+        source: 'netease',
+        count: 30,
+        page: 1,
+      ),
+    ).thenAnswer((_) => previous.future);
+    when(
+      () => client.searchSongs(
+        keyword: '新查询',
+        source: 'kuwo',
+        count: 30,
+        page: 1,
+      ),
+    ).thenAnswer((_) async => [Song(id: 'new', title: '当前结果')]);
+    final container = _container(
+      client: client,
+      retryTimeout: const Duration(seconds: 1),
+      retryDelay: Duration.zero,
+    );
+    addTearDown(container.dispose);
+    final notifier = container.read(exploreRemoteSearchProvider.notifier);
+    final oldRequest = notifier.search(
+      keyword: '旧查询',
+      source: 'netease',
+      type: ExploreSearchType.song,
+    );
+    await notifier.search(
+      keyword: '新查询',
+      source: 'kuwo',
+      type: ExploreSearchType.song,
+    );
+    previous.complete([Song(id: 'old', title: '过期结果')]);
+    await oldRequest;
+    final state = container.read(exploreRemoteSearchProvider);
+    expect(state.songs.single.id, 'new');
+    expect(state.query, '新查询');
+    expect(state.source, 'kuwo');
+  });
+
   test(
     'empty GD Studio results are retried until a non-empty page arrives',
     () async {

@@ -185,7 +185,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
     }
 
-    state = AuthState(isAuthenticated: false);
+    state = AuthState(isAuthenticated: false, isInitializing: false);
     Logger.infoWithTag('AUTH', 'logout completed');
   }
 

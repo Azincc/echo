@@ -221,6 +221,7 @@ void main() {
 
       await notifier.logout();
 
+      expect(notifier.state.isInitializing, false);
       expect(notifier.state.isAuthenticated, false);
       expect(notifier.state.currentLibrary, isNull);
       verify(() => mockLibraryRepo.setActiveLibrary('')).called(1);

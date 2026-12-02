@@ -131,7 +131,7 @@ class _OfflineDownloadStatusPageState
         children: <Widget>[
           const _OfflineSummaryBar(),
           Expanded(
-            child: jobsAsync.when(
+            child: jobsAsync.whenEchoContent(
               data: (jobs) {
                 if (jobs.isEmpty) {
                   return const EchoEmptyState(

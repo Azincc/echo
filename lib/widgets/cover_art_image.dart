@@ -6,6 +6,20 @@ import '../core/design/echo_design.dart';
 import '../core/utils/cover_ref_security.dart';
 import '../providers/api_provider.dart';
 
+// Token authentication signs every URL with a fresh salt. Keep the resolved
+// URL for this artwork while it is displayed so a rebuild preserves its frame
+// stream and any in-progress reveal. A library or endpoint change resigns it.
+final _coverUrlProvider = Provider.autoDispose.family<String, (String, int)>((
+  ref,
+  request,
+) {
+  ref.watch(
+    activeAddressProvider.select((address) => (address?.url, address?.status)),
+  );
+  final api = ref.watch(subsonicApiClientProvider);
+  return api.getCoverArtUrl(request.$1, size: request.$2);
+});
+
 class CoverArtImage extends ConsumerWidget {
   final String? coverArtId;
   final double? size;
@@ -24,8 +38,6 @@ class CoverArtImage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(activeAddressProvider);
-
     final raw = coverArtId?.trim() ?? '';
     if (raw.isEmpty) {
       return _buildPlaceholder(context);
@@ -41,11 +53,9 @@ class CoverArtImage extends ConsumerWidget {
       return _buildPlaceholder(context);
     }
 
-    final apiClient = ref.watch(subsonicApiClientProvider);
     final resolvedCoverSize = _resolveCoverSize(context);
-    final coverUrl = apiClient.getCoverArtUrl(
-      safeCoverArtId,
-      size: resolvedCoverSize,
+    final coverUrl = ref.watch(
+      _coverUrlProvider((safeCoverArtId, resolvedCoverSize)),
     );
     if (coverUrl.isEmpty) {
       return _buildPlaceholder(context);
@@ -77,30 +87,35 @@ class CoverArtImage extends ConsumerWidget {
   }) {
     final loadedLabel = semanticLabel ?? '专辑封面';
     return RepaintBoundary(
-      child: CachedNetworkImage(
-        imageUrl: imageUrl,
-        cacheKey: cacheKey,
+      child: Image(
+        key: ValueKey(imageUrl),
+        image: CachedNetworkImageProvider(imageUrl, cacheKey: cacheKey),
         width: size,
         height: size,
         fit: fit,
-        imageBuilder: (context, imageProvider) => Semantics(
-          image: true,
-          label: loadedLabel,
-          child: ExcludeSemantics(
-            child: Image(
-              image: imageProvider,
-              width: size,
-              height: size,
-              fit: fit,
-            ),
-          ),
-        ),
-        placeholder: (context, url) => _buildPlaceholder(
-          context,
-          isLoading: true,
-          accessibilityLabel: loadedLabel,
-        ),
-        errorWidget: (context, url, error) => _buildPlaceholder(
+        excludeFromSemantics: true,
+        frameBuilder: (context, image, frame, synchronous) {
+          final loading = frame == null && !synchronous;
+          return Semantics(
+            image: true,
+            label: loadedLabel,
+            child: synchronous
+                ? image
+                : EchoContentReveal(
+                    fadeOnly: true,
+                    loading: loading,
+                    skeleton: loading
+                        ? _buildPlaceholder(
+                            context,
+                            isLoading: true,
+                            semantic: false,
+                          )
+                        : const SizedBox.shrink(),
+                    child: image,
+                  ),
+          );
+        },
+        errorBuilder: (context, error, stack) => _buildPlaceholder(
           context,
           accessibilityLabel: semanticLabel == null
               ? '暂无封面'

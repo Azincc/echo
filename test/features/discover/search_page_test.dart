@@ -4,22 +4,39 @@ import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/album.dart';
 import 'package:echoes/data/models/artist.dart';
+import 'package:echoes/data/models/embed_service_config.dart';
+import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/repositories/music_repository.dart';
+import 'package:echoes/data/sources/remote/gd_music_api_client.dart';
 import 'package:echoes/features/discover/pages/search_page.dart';
 import 'package:echoes/features/library/pages/album_detail_page.dart';
 import 'package:echoes/features/library/pages/artist_detail_page.dart';
 import 'package:echoes/features/library/widgets/library_collection_components.dart';
+import 'package:echoes/providers/api_provider.dart';
+import 'package:echoes/providers/gd_music_provider.dart';
+import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
+import 'package:echoes/providers/offline_download_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:echoes/widgets/song_list_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
+import '../../helpers/mocks.dart';
 import '../player/test_player_notifier.dart';
 
 typedef _SearchHandler = Future<SearchResult> Function(Ref ref, String query);
+
+class _MockExternalMusicClient extends Mock implements GdMusicApiClient {}
+
+const _configuredEmbed = EmbedServiceConfig(
+  enabled: true,
+  baseUrl: 'https://embed.example.test',
+  apiKey: 'test-key',
+);
 
 void main() {
   final songs = <Song>[
@@ -137,6 +154,149 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(queries, <String>['晨光', '晨光现场']);
   });
+
+  testWidgets(
+    'a direct exploration link uses library search when Embed is disabled',
+    (tester) async {
+      final external = _MockExternalMusicClient();
+      await _pumpSearchPage(
+        tester,
+        explore: true,
+        player: _RecordingPlayerNotifier(PlayerState()),
+        onSearch: (_, query) async => result(resultSongs: [songs.first]),
+        extraOverrides: [
+          activeEmbedServiceConfigProvider.overrideWithValue(
+            _configuredEmbed.copyWith(enabled: false),
+          ),
+          gdMusicApiClientProvider.overrideWithValue(external),
+        ],
+      );
+
+      expect(find.text('搜索你的音乐库'), findsOneWidget);
+      expect(find.bySemanticsLabel('外部探索'), findsNothing);
+      await _submitQuery(tester, '晨光');
+      expect(find.text(songs.first.title), findsOneWidget);
+      verifyZeroInteractions(external);
+    },
+  );
+
+  testWidgets('closing Embed while exploring restores the library results', (
+    tester,
+  ) async {
+    final config = StateProvider((_) => _configuredEmbed);
+    final external = _MockExternalMusicClient();
+    final pending = Completer<List<Song>>();
+    when(
+      () => external.searchSongs(
+        keyword: '晨光',
+        source: 'netease',
+        count: 30,
+        page: 1,
+      ),
+    ).thenAnswer((_) => pending.future);
+    await _pumpSearchPage(
+      tester,
+      player: _RecordingPlayerNotifier(PlayerState()),
+      onSearch: (_, query) async => result(resultSongs: [songs.first]),
+      extraOverrides: [
+        activeEmbedServiceConfigProvider.overrideWith(
+          (ref) => ref.watch(config),
+        ),
+        gdMusicApiClientProvider.overrideWithValue(external),
+      ],
+    );
+    await _submitQuery(tester, '晨光');
+    await tester.tap(find.bySemanticsLabel('外部探索'));
+    await tester.pump();
+    expect(find.bySemanticsLabel('返回本库'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SearchPage)),
+      listen: false,
+    );
+    container.read(config.notifier).state = _configuredEmbed.copyWith(
+      enabled: false,
+    );
+    await tester.pump();
+    pending.complete([Song(id: 'external-id', title: '迟到的外部结果')]);
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('外部探索'), findsNothing);
+    expect(find.bySemanticsLabel('返回本库'), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '晨光',
+    );
+    expect(find.text(songs.first.title), findsOneWidget);
+    expect(find.text('迟到的外部结果'), findsNothing);
+    container.read(config.notifier).state = _configuredEmbed;
+    await tester.pump();
+    expect(find.bySemanticsLabel('外部探索'), findsOneWidget);
+    expect(find.bySemanticsLabel('返回本库'), findsNothing);
+  });
+
+  testWidgets(
+    'a library hit can play inside external search while the remote request is pending',
+    (tester) async {
+      final external = _MockExternalMusicClient();
+      final pending = Completer<List<Song>>();
+      final library = Completer<SearchResult>();
+      final player = _RecordingPlayerNotifier(PlayerState());
+      when(
+        () => external.searchSongs(
+          keyword: '晨光',
+          source: 'netease',
+          count: 30,
+          page: 1,
+        ),
+      ).thenAnswer((_) => pending.future);
+      final queries = <String>[];
+      await _pumpSearchPage(
+        tester,
+        player: player,
+        size: const Size(360, 600),
+        onSearch: (_, query) async {
+          queries.add(query);
+          return library.future;
+        },
+        extraOverrides: [
+          activeEmbedServiceConfigProvider.overrideWithValue(_configuredEmbed),
+          gdMusicApiClientProvider.overrideWithValue(external),
+        ],
+      );
+      await _submitQuery(tester, '晨光');
+      verifyZeroInteractions(external);
+      await tester.tap(find.bySemanticsLabel('外部探索'));
+      await tester.pump();
+      await tester.pump();
+      verify(
+        () => external.searchSongs(
+          keyword: '晨光',
+          source: 'netease',
+          count: 30,
+          page: 1,
+        ),
+      ).called(1);
+      expect(find.byType(EchoSkeleton), findsWidgets);
+      library.complete(result(resultSongs: songs));
+      await tester.pump();
+      await tester.pump();
+      expect(pending.isCompleted, isFalse);
+      expect(find.text(songs.first.title), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('播放本库歌曲，晨光序曲，远山乐队'));
+      await tester.pump();
+      expect(player.playedQueues.single, songs);
+      expect(player.startIndices.single, 0);
+      expect(find.bySemanticsLabel('返回本库'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('返回本库'));
+      await tester.pump();
+      expect(find.text(songs.first.title), findsOneWidget);
+      expect(queries, ['晨光']);
+      pending.complete([Song(id: 'external-id', title: '外部迟到的结果')]);
+      await tester.pumpAndSettle();
+      expect(find.text('外部迟到的结果'), findsNothing);
+    },
+  );
 
   testWidgets('a new draft hides committed results until it is searched', (
     tester,
@@ -276,6 +436,7 @@ void main() {
           currentSong: songs[1],
           queue: <Song>[songs[1]],
           currentIndex: 0,
+          isPlaying: true,
         ),
       ),
       onSearch: (ref, query) async => fullResult,
@@ -385,6 +546,110 @@ void main() {
     expect(find.byType(ArtistDetailPage), findsOneWidget);
   });
 
+  testWidgets(
+    'pages categories independently, plays song 31 and ignores a stale page',
+    (tester) async {
+      final api = MockSubsonicApiClient();
+      final pendingArtists = Completer<Map<String, dynamic>>();
+      final requests = <Map<String, dynamic>>[];
+      when(
+        () => api.get(
+          '/rest/search3',
+          queryParameters: any(named: 'queryParameters'),
+        ),
+      ).thenAnswer((invocation) async {
+        final params =
+            invocation.namedArguments[#queryParameters] as Map<String, dynamic>;
+        requests.add(params);
+        if (params.containsKey('artistOffset')) return pendingArtists.future;
+        return {
+          'searchResult3': {
+            'song': [
+              {'id': 's31', 'title': '第31首'},
+            ],
+          },
+        };
+      });
+      final player = _RecordingPlayerNotifier(PlayerState());
+      await _pumpSearchPage(
+        tester,
+        player: player,
+        extraOverrides: [
+          musicRepositoryProvider.overrideWithValue(MusicRepository(api)),
+          ensureActiveAddressProvider.overrideWith(
+            (_) async => const ServerAddress(
+              id: 'server',
+              libraryId: 'lib',
+              label: 'Test',
+              url: 'https://example.test',
+              priority: 0,
+            ),
+          ),
+        ],
+        onSearch: (ref, query) async => query == '原查询'
+            ? result(
+                resultSongs: List.generate(
+                  30,
+                  (i) => Song(id: 's$i', title: '原歌曲$i'),
+                ),
+                artists: List.generate(
+                  10,
+                  (i) => Artist(id: 'a$i', name: '歌手$i'),
+                ),
+              )
+            : result(resultSongs: [songs.first]),
+      );
+      await _submitQuery(tester, '原查询');
+      final scrollable = find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      );
+      final moreSongs = find.text('查看更多歌曲');
+      await tester.scrollUntilVisible(moreSongs, 500, scrollable: scrollable);
+      await tester.tap(moreSongs);
+      await tester.pumpAndSettle();
+      final nextSong = find.text('第31首');
+      await tester.scrollUntilVisible(nextSong, 200, scrollable: scrollable);
+      await tester.tap(nextSong);
+      expect(player.playedQueues.single.last.id, 's31');
+      expect(player.startIndices.single, 30);
+      expect(moreSongs, findsNothing);
+
+      final moreArtists = find.text('查看更多歌手');
+      await tester.scrollUntilVisible(moreArtists, 500, scrollable: scrollable);
+      await tester.tap(moreArtists);
+      await tester.pump();
+      expect(requests, [
+        {
+          'query': '原查询',
+          'songCount': '30',
+          'albumCount': '0',
+          'artistCount': '0',
+          'songOffset': '30',
+        },
+        {
+          'query': '原查询',
+          'songCount': '0',
+          'albumCount': '0',
+          'artistCount': '10',
+          'artistOffset': '10',
+        },
+      ]);
+      await _submitQuery(tester, '新查询');
+      pendingArtists.complete({
+        'searchResult3': {
+          'artist': [
+            {'id': 'late', 'name': '过期歌手'},
+          ],
+        },
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('过期歌手'), findsNothing);
+      expect(find.text('找到 1 项结果'), findsOneWidget);
+      expect(find.text(songs.first.title), findsOneWidget);
+    },
+  );
+
   testWidgets('plays the selected song and opens album and artist routes', (
     tester,
   ) async {
@@ -433,13 +698,15 @@ Future<void> _pumpSearchPage(
   Size size = const Size(430, 900),
   double textScale = 1,
   double bottomObstruction = 0,
+  bool explore = false,
+  List<Override> extraOverrides = const [],
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
 
   final page = EchoShellObstructionScope(
     bottom: bottomObstruction,
-    child: const SearchPage(),
+    child: SearchPage(explore: explore),
   );
   final home = bottomObstruction == 0
       ? page
@@ -465,8 +732,10 @@ Future<void> _pumpSearchPage(
   await tester.pumpWidget(
     ProviderScope(
       overrides: <Override>[
+        activeLibraryProvider.overrideWithValue(null),
         searchProvider.overrideWith((ref, query) => onSearch(ref, query)),
         playerProvider.overrideWith((ref) => player),
+        ...extraOverrides,
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -502,7 +771,11 @@ class _RecordingPlayerNotifier extends TestPlayerNotifier {
   final List<int> startIndices = <int>[];
 
   @override
-  Future<void> playQueue(List<Song> songs, {int startIndex = 0}) async {
+  Future<void> playQueue(
+    List<Song> songs, {
+    int startIndex = 0,
+    bool albumQueue = false,
+  }) async {
     playedQueues.add(List<Song>.unmodifiable(songs));
     startIndices.add(startIndex);
   }

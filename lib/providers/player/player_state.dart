@@ -1,6 +1,7 @@
 import 'package:just_audio/just_audio.dart';
 import '../../../data/models/song.dart';
 import '../../../data/models/audio_quality.dart';
+import 'sleep_timer_state.dart';
 
 /// 播放来源
 enum PlaybackSource {
@@ -28,6 +29,9 @@ class ShuffleHistoryEntry {
 class PlayerState {
   final Song? currentSong;
   final List<Song> queue;
+
+  /// The queue was started from an album and still follows its running order.
+  final bool albumQueue;
   final int currentIndex;
   final bool isPlaying;
   final ProcessingState processingState;
@@ -40,10 +44,12 @@ class PlayerState {
   final PlaybackSource? playbackSource;
   final int currentBitRateKbps;
   final Duration bufferedPosition;
+  final SleepTimerState sleepTimer;
 
   PlayerState({
     this.currentSong,
     this.queue = const [],
+    this.albumQueue = false,
     this.currentIndex = 0,
     this.isPlaying = false,
     this.processingState = ProcessingState.idle,
@@ -56,11 +62,13 @@ class PlayerState {
     this.playbackSource,
     this.currentBitRateKbps = 0,
     this.bufferedPosition = Duration.zero,
+    this.sleepTimer = const SleepTimerState(),
   });
 
   PlayerState copyWith({
     Song? currentSong,
     List<Song>? queue,
+    bool? albumQueue,
     int? currentIndex,
     bool? isPlaying,
     ProcessingState? processingState,
@@ -73,10 +81,18 @@ class PlayerState {
     PlaybackSource? playbackSource,
     int? currentBitRateKbps,
     Duration? bufferedPosition,
+    SleepTimerState? sleepTimer,
   }) {
+    var inAlbumOrder = albumQueue ?? this.albumQueue;
+    if (inAlbumOrder && queue != null && !identical(queue, this.queue)) {
+      inAlbumOrder = albumQueue == null
+          ? albumQueueAfterEdit(queue)
+          : _taggedAlbumOrder(queue) != false;
+    }
     return PlayerState(
       currentSong: currentSong ?? this.currentSong,
       queue: queue ?? this.queue,
+      albumQueue: inAlbumOrder,
       currentIndex: currentIndex ?? this.currentIndex,
       isPlaying: isPlaying ?? this.isPlaying,
       processingState: processingState ?? this.processingState,
@@ -89,11 +105,28 @@ class PlayerState {
       playbackSource: playbackSource ?? this.playbackSource,
       currentBitRateKbps: currentBitRateKbps ?? this.currentBitRateKbps,
       bufferedPosition: bufferedPosition ?? this.bufferedPosition,
+      sleepTimer: sleepTimer ?? this.sleepTimer,
     );
   }
 
   bool get _hasValidCurrent =>
       currentSong != null && currentIndex >= 0 && currentIndex < queue.length;
+
+  bool get prefersAlbumGain => albumQueue && !shuffleEnabled;
+
+  bool albumQueueAfterEdit(List<Song> songs) {
+    if (!albumQueue || songs.isEmpty) return false;
+    final taggedOrder = _taggedAlbumOrder(songs);
+    if (taggedOrder != null) return taggedOrder;
+
+    // Files without track numbers can still follow the known album order.
+    final start = queue.indexWhere((song) => song.id == songs.first.id);
+    if (start < 0 || start + songs.length > queue.length) return false;
+    for (var i = 0; i < songs.length; i++) {
+      if (songs[i].id != queue[start + i].id) return false;
+    }
+    return true;
+  }
 
   bool get hasNext {
     if (!_hasValidCurrent) return false;
@@ -104,4 +137,38 @@ class PlayerState {
     if (!_hasValidCurrent) return false;
     return queue.isNotEmpty;
   }
+}
+
+/// Null means that only the order supplied by the album endpoint can confirm it.
+bool? _taggedAlbumOrder(List<Song> songs) {
+  if (songs.isEmpty) return false;
+  String? albumId;
+  String? albumName;
+  Song? previous;
+  var complete = true;
+  for (final song in songs) {
+    final id = song.albumId;
+    final name = song.album;
+    if (id != null && albumId != null && id != albumId) return false;
+    if (id == null && name != null && albumName != null && name != albumName) {
+      return false;
+    }
+    albumId ??= id;
+    albumName ??= name;
+    final track = song.track ?? 0;
+    final lastTrack = previous?.track ?? 0;
+    final disc = song.discNumber ?? 1;
+    final lastDisc = previous?.discNumber ?? 1;
+    if (track <= 0 || (id == null && name == null)) complete = false;
+    if (previous != null) {
+      if (disc < lastDisc || disc > lastDisc + 1) return false;
+      if (track > 0 && lastTrack > 0) {
+        final nextTrack = track == lastTrack + 1;
+        final nextDisc = disc > lastDisc && track == 1;
+        if (!nextTrack && !nextDisc) return false;
+      }
+    }
+    previous = song;
+  }
+  return complete ? true : null;
 }

@@ -5,8 +5,12 @@ import '../../../core/design/echo_design.dart';
 import '../../../data/models/album.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/playback_stats_provider.dart';
+import '../../../providers/player_provider.dart';
 import '../../../widgets/cover_art_image.dart';
+import '../../../widgets/echo_artwork.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
+import '../../library/pages/album_detail_page.dart';
+import '../../library/pages/artist_detail_page.dart';
 import '../widgets/echo_settings_components.dart';
 
 class PlaybackStatsPage extends ConsumerWidget {
@@ -39,7 +43,7 @@ class PlaybackStatsPage extends ConsumerWidget {
             ),
           ],
         ),
-        body: statsAsync.when(
+        body: statsAsync.whenEchoContent(
           loading: () => const _StatsLoadingView(),
           error: (error, stackTrace) => EchoErrorState(
             title: '统计加载失败',
@@ -56,9 +60,9 @@ class PlaybackStatsPage extends ConsumerWidget {
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: EdgeInsets.fromLTRB(
-                    context.echoSpacing.md,
-                    context.echoSpacing.lg,
-                    context.echoSpacing.md,
+                    context.echoPageHorizontalPadding,
+                    context.echoSpacing.sm,
+                    context.echoPageHorizontalPadding,
                     context.echoSpacing.xxl +
                         context.echoShellBottomObstruction,
                   ),
@@ -189,7 +193,7 @@ class PlaybackStatsPage extends ConsumerWidget {
                     SizedBox(height: context.echoSpacing.xl),
                     EchoSettingsSection(
                       title: '最多播放歌曲',
-                      description: '按歌曲累计播放次数排序。',
+                      description: '按歌曲累计播放次数排序，点按可直接播放。',
                       children: <Widget>[_TopSongsList(items: stats.topSongs)],
                     ),
                     SizedBox(height: context.echoSpacing.xl),
@@ -214,6 +218,7 @@ class PlaybackStatsPage extends ConsumerWidget {
                       children: <Widget>[
                         _AlbumCollection(
                           albums: stats.recentAlbums,
+                          heroPrefix: 'stats-recent',
                           emptyMessage: '暂无最近播放专辑',
                         ),
                       ],
@@ -224,6 +229,7 @@ class PlaybackStatsPage extends ConsumerWidget {
                       children: <Widget>[
                         _AlbumCollection(
                           albums: stats.frequentAlbums,
+                          heroPrefix: 'stats-frequent',
                           emptyMessage: '暂无常听专辑',
                         ),
                       ],
@@ -320,16 +326,17 @@ class _MetricSection extends StatelessWidget {
   }
 }
 
-class _TopSongsList extends StatelessWidget {
+class _TopSongsList extends ConsumerWidget {
   const _TopSongsList({required this.items});
 
   final List<SongPlayStat> items;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (items.isEmpty) {
       return const _InlineEmpty(message: '暂无歌曲播放记录');
     }
+    final queue = items.map((item) => item.song).toList(growable: false);
     return Column(
       children: <Widget>[
         for (var index = 0; index < items.length; index++)
@@ -339,6 +346,9 @@ class _TopSongsList extends StatelessWidget {
             title: items[index].song.title,
             subtitle: _buildSongSubtitle(items[index]),
             value: '${_formatInteger(items[index].playCount)} 次',
+            onPressed: () => ref
+                .read(playerProvider.notifier)
+                .playQueue(queue, startIndex: index),
           ),
       ],
     );
@@ -360,10 +370,21 @@ class _TopArtistsList extends StatelessWidget {
         for (var index = 0; index < items.length; index++)
           _RankedRow(
             rank: index + 1,
+            coverArtId: items[index].coverArtId,
+            circularArtwork: true,
             icon: AppIcons.people,
             title: items[index].artistName,
             subtitle: '${_formatInteger(items[index].songCount)} 首歌曲',
             value: '${_formatInteger(items[index].playCount)} 次',
+            onPressed: items[index].artistId?.isNotEmpty == true
+                ? () => Navigator.of(context).push<void>(
+                    EchoPageRoute<void>(
+                      context: context,
+                      builder: (_) =>
+                          ArtistDetailPage(artistId: items[index].artistId!),
+                    ),
+                  )
+                : null,
           ),
       ],
     );
@@ -391,6 +412,15 @@ class _TopAlbumsList extends StatelessWidget {
                 '${items[index].artistName ?? '未知歌手'} · '
                 '${_formatInteger(items[index].songCount)} 首歌曲',
             value: '${_formatInteger(items[index].playCount)} 次',
+            onPressed: items[index].albumId?.isNotEmpty == true
+                ? () => Navigator.of(context).push<void>(
+                    EchoPageRoute<void>(
+                      context: context,
+                      builder: (_) =>
+                          AlbumDetailPage(albumId: items[index].albumId!),
+                    ),
+                  )
+                : null,
           ),
       ],
     );
@@ -404,7 +434,9 @@ class _RankedRow extends StatelessWidget {
     required this.subtitle,
     required this.value,
     this.coverArtId,
+    this.circularArtwork = false,
     this.icon,
+    this.onPressed,
   });
 
   final int rank;
@@ -412,114 +444,164 @@ class _RankedRow extends StatelessWidget {
   final String subtitle;
   final String value;
   final String? coverArtId;
+  final bool circularArtwork;
   final IconData? icon;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      label: '第 $rank 名，$title，$subtitle，$value',
-      child: ExcludeSemantics(
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xs),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-              final leading = Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  SizedBox(
-                    width: 28,
-                    child: Text(
-                      '$rank',
-                      textAlign: TextAlign.center,
-                      style: context.echoTypography.label.copyWith(
-                        fontFeatures: const <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: context.echoSpacing.xs),
-                  SizedBox.square(
-                    dimension: 48,
-                    child: coverArtId != null
-                        ? ClipRRect(
-                            borderRadius: context.echoRadii.detail,
-                            child: CoverArtImage(
-                              coverArtId: coverArtId,
-                              size: 48,
-                              requestSize: 192,
-                              semanticLabel: '$title 封面',
-                            ),
-                          )
-                        : Center(
-                            child: Icon(
-                              icon ?? AppIcons.music,
-                              color: context.echoColors.accent,
-                            ),
-                          ),
-                  ),
-                ],
-              );
-              final details = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(title, style: context.echoTypography.title),
-                  SizedBox(height: context.echoSpacing.xxs),
-                  Text(
-                    subtitle,
-                    style: context.echoTypography.body.copyWith(
-                      color: context.echoColors.muted,
-                    ),
-                  ),
-                  if (largeText) ...<Widget>[
-                    SizedBox(height: context.echoSpacing.xxs),
-                    Text(
-                      value,
-                      style: context.echoTypography.label.copyWith(
-                        color: context.echoColors.accent,
-                        fontFeatures: const <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              );
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: <Widget>[
-                  leading,
-                  SizedBox(width: context.echoSpacing.sm),
-                  Expanded(child: details),
-                  if (!largeText) ...<Widget>[
-                    SizedBox(width: context.echoSpacing.sm),
-                    Text(
-                      value,
-                      style: context.echoTypography.label.copyWith(
-                        color: context.echoColors.accent,
-                        fontFeatures: const <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-        ),
+    final semanticLabel = '第 $rank 名，$title，$subtitle，$value';
+    final content = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: context.echoSpacing.xs,
+        vertical: context.echoSpacing.xs,
       ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+          final leading = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              SizedBox(
+                width: 28,
+                child: Text(
+                  '$rank',
+                  textAlign: TextAlign.center,
+                  style: context.echoTypography.label.copyWith(
+                    color: rank <= 3
+                        ? context.echoColors.accent
+                        : context.echoColors.muted,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(width: context.echoSpacing.xs),
+              SizedBox.square(
+                dimension: 48,
+                child: coverArtId != null
+                    ? (circularArtwork
+                          ? ClipOval(
+                              child: CoverArtImage(
+                                coverArtId: coverArtId,
+                                size: 48,
+                                requestSize: 192,
+                                semanticLabel: '$title 封面',
+                              ),
+                            )
+                          : ClipRRect(
+                              borderRadius: context.echoRadii.detail,
+                              child: CoverArtImage(
+                                coverArtId: coverArtId,
+                                size: 48,
+                                requestSize: 192,
+                                semanticLabel: '$title 封面',
+                              ),
+                            ))
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.echoColors.raised,
+                          shape: circularArtwork
+                              ? BoxShape.circle
+                              : BoxShape.rectangle,
+                          borderRadius: circularArtwork
+                              ? null
+                              : context.echoRadii.detail,
+                        ),
+                        child: Center(
+                          child: Icon(
+                            icon ?? AppIcons.music,
+                            color: context.echoColors.accent,
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          );
+          final details = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                title,
+                maxLines: largeText ? null : 1,
+                overflow: largeText ? null : TextOverflow.ellipsis,
+                style: context.echoTypography.title,
+              ),
+              SizedBox(height: context.echoSpacing.xxs),
+              Text(
+                subtitle,
+                maxLines: largeText ? null : 1,
+                overflow: largeText ? null : TextOverflow.ellipsis,
+                style: context.echoTypography.metadata.copyWith(
+                  color: context.echoColors.muted,
+                ),
+              ),
+              if (largeText) ...<Widget>[
+                SizedBox(height: context.echoSpacing.xxs),
+                Text(
+                  value,
+                  style: context.echoTypography.label.copyWith(
+                    color: context.echoColors.accent,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          );
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              leading,
+              SizedBox(width: context.echoSpacing.sm),
+              Expanded(child: details),
+              if (!largeText) ...<Widget>[
+                SizedBox(width: context.echoSpacing.sm),
+                Text(
+                  value,
+                  style: context.echoTypography.label.copyWith(
+                    color: context.echoColors.accent,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+
+    if (onPressed == null) {
+      return Semantics(
+        container: true,
+        label: semanticLabel,
+        child: ExcludeSemantics(child: content),
+      );
+    }
+
+    return EchoPressable(
+      semanticLabel: semanticLabel,
+      onPressed: onPressed,
+      borderRadius: context.echoRadii.control,
+      child: content,
     );
   }
 }
 
 class _AlbumCollection extends StatelessWidget {
-  const _AlbumCollection({required this.albums, required this.emptyMessage});
+  const _AlbumCollection({
+    required this.albums,
+    required this.heroPrefix,
+    required this.emptyMessage,
+  });
 
   final List<Album> albums;
+  final String heroPrefix;
   final String emptyMessage;
 
   @override
@@ -527,26 +609,39 @@ class _AlbumCollection extends StatelessWidget {
     if (albums.isEmpty) return _InlineEmpty(message: emptyMessage);
     return Wrap(
       spacing: context.echoSpacing.sm,
-      runSpacing: context.echoSpacing.sm,
+      runSpacing: context.echoSpacing.xs,
       children: <Widget>[
         for (final album in albums.take(16))
           SizedBox(
-            width: 220,
-            child: Semantics(
-              container: true,
-              label: '${album.name}，${album.artist ?? '未知歌手'}',
-              child: ExcludeSemantics(
+            width: 228,
+            child: EchoPressable(
+              semanticLabel: '${album.name}，${album.artist ?? '未知歌手'}',
+              borderRadius: context.echoRadii.control,
+              onPressed: () {
+                final tag = '$heroPrefix-album-${album.id}';
+                Navigator.of(context).push<void>(
+                  EchoPageRoute<void>(
+                    context: context,
+                    builder: (_) => AlbumDetailPage(
+                      albumId: album.id,
+                      initialAlbum: album,
+                      heroTag: tag,
+                    ),
+                  ),
+                );
+              },
+              child: Padding(
+                padding: EdgeInsets.all(context.echoSpacing.xxs),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
-                    ClipRRect(
+                    EchoArtwork(
+                      coverArtId: album.coverArt,
+                      size: 48,
+                      requestSize: 192,
                       borderRadius: context.echoRadii.detail,
-                      child: CoverArtImage(
-                        coverArtId: album.coverArt,
-                        size: 48,
-                        requestSize: 192,
-                        semanticLabel: '${album.name} 封面',
-                      ),
+                      heroTag: '$heroPrefix-album-${album.id}',
+                      semanticLabel: '${album.name} 封面',
                     ),
                     SizedBox(width: context.echoSpacing.xs),
                     Expanded(
@@ -554,10 +649,17 @@ class _AlbumCollection extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Text(album.name, style: context.echoTypography.title),
+                          Text(
+                            album.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.echoTypography.title,
+                          ),
                           SizedBox(height: context.echoSpacing.xxs),
                           Text(
                             album.artist ?? '未知歌手',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: context.echoTypography.metadata.copyWith(
                               color: context.echoColors.muted,
                             ),

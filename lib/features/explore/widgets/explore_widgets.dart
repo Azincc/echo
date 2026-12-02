@@ -4,79 +4,6 @@ import '../../../core/design/echo_design.dart';
 import '../../../data/models/song.dart';
 import '../../../widgets/cover_art_image.dart';
 
-class ExploreModeControl extends StatelessWidget {
-  const ExploreModeControl({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return EchoPressable(
-      semanticLabel: '$title，$description，点击切换搜索范围',
-      onPressed: onPressed,
-      minimumSize: const Size(double.infinity, 64),
-      borderRadius: context.echoRadii.control,
-      child: Ink(
-        decoration: BoxDecoration(
-          color: context.echoColors.raised,
-          borderRadius: context.echoRadii.control,
-          border: Border.all(color: context.echoColors.controlBoundary),
-        ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: context.echoSpacing.sm,
-            vertical: context.echoSpacing.xs,
-          ),
-          child: Row(
-            children: <Widget>[
-              SizedBox.square(
-                dimension: context.echoInteraction.minimumTouchTarget,
-                child: Center(
-                  child: Icon(icon, size: 22, color: context.echoColors.accent),
-                ),
-              ),
-              SizedBox(width: context.echoSpacing.xs),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(title, style: context.echoTypography.title),
-                    SizedBox(height: context.echoSpacing.xxs),
-                    Text(
-                      description,
-                      style: context.echoTypography.metadata.copyWith(
-                        color: context.echoColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(width: context.echoSpacing.xs),
-              ExcludeSemantics(
-                child: Icon(
-                  AppIcons.chevronDown,
-                  size: context.echoInteraction.smallIconSize,
-                  color: context.echoColors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class ExploreFilterOption<T> extends StatelessWidget {
   const ExploreFilterOption({
     super.key,
@@ -103,7 +30,7 @@ class ExploreFilterOption<T> extends StatelessWidget {
         context.echoInteraction.minimumTouchTarget,
       ),
       borderRadius: context.echoRadii.control,
-      child: Ink(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? colors.accent.withValues(alpha: 0.12)
@@ -133,74 +60,6 @@ class ExploreFilterOption<T> extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class ExploreLibrarySongRow extends StatelessWidget {
-  const ExploreLibrarySongRow({
-    super.key,
-    required this.song,
-    required this.onPressed,
-  });
-
-  final Song song;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final artist = _songArtistAndAlbum(song);
-    return EchoPressable(
-      semanticLabel: '${song.title}，$artist，音乐库，${song.durationString}',
-      onPressed: onPressed,
-      minimumSize: const Size(double.infinity, 72),
-      borderRadius: context.echoRadii.control,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xs),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            ClipRRect(
-              borderRadius: context.echoRadii.detail,
-              child: CoverArtImage(
-                coverArtId: song.coverArt,
-                size: 52,
-                requestSize: 208,
-                semanticLabel: '${song.title} 封面',
-              ),
-            ),
-            SizedBox(width: context.echoSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(song.title, style: context.echoTypography.title),
-                  SizedBox(height: context.echoSpacing.xxs),
-                  Text(
-                    artist,
-                    style: context.echoTypography.body.copyWith(
-                      color: context.echoColors.muted,
-                    ),
-                  ),
-                  SizedBox(height: context.echoSpacing.xxs),
-                  Wrap(
-                    spacing: context.echoSpacing.xs,
-                    runSpacing: context.echoSpacing.xxs,
-                    children: <Widget>[
-                      _InlineMetadata(icon: AppIcons.library, label: '音乐库'),
-                      _InlineMetadata(
-                        icon: AppIcons.time,
-                        label: song.durationString,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -259,7 +118,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
       onLongPress: onLongPress,
       minimumSize: const Size(double.infinity, 76),
       borderRadius: context.echoRadii.control,
-      child: Ink(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: background,
           borderRadius: context.echoRadii.control,
@@ -320,33 +179,24 @@ class ExploreRemoteSongRow extends StatelessWidget {
                       label: '${song.title}，更多试听操作',
                       onPressed: onMorePressed,
                     ),
-                    AnimatedSwitcher(
-                      duration: context.echoMotion.resolve(
-                        context,
-                        context.echoMotion.feedback,
+                    EchoContentReveal(
+                      loading:
+                          downloadState ==
+                          ExploreRemoteDownloadState.submitting,
+                      skeleton: _RemoteDownloadStatus(
+                        songTitle: song.title,
+                        submitting: true,
                       ),
-                      switchInCurve: context.echoMotion.easeOut,
-                      switchOutCurve: context.echoMotion.easeOut,
-                      child: switch (downloadState) {
-                        ExploreRemoteDownloadState.idle => EchoIconButton(
-                          key: const ValueKey<String>('download-idle'),
-                          icon: AppIcons.downloadOutline,
-                          label: '添加 ${song.title} 到离线下载队列',
-                          onPressed: onDownload,
-                        ),
-                        ExploreRemoteDownloadState.submitting =>
-                          _RemoteDownloadStatus(
-                            key: const ValueKey<String>('download-submitting'),
-                            songTitle: song.title,
-                            submitting: true,
-                          ),
-                        ExploreRemoteDownloadState.queued =>
-                          _RemoteDownloadStatus(
-                            key: const ValueKey<String>('download-queued'),
-                            songTitle: song.title,
-                            submitting: false,
-                          ),
-                      },
+                      child: downloadState == ExploreRemoteDownloadState.queued
+                          ? _RemoteDownloadStatus(
+                              songTitle: song.title,
+                              submitting: false,
+                            )
+                          : EchoIconButton(
+                              icon: AppIcons.downloadOutline,
+                              label: '添加 ${song.title} 到离线下载队列',
+                              onPressed: onDownload,
+                            ),
                     ),
                   ],
                 ),
@@ -360,7 +210,6 @@ class ExploreRemoteSongRow extends StatelessWidget {
 
 class _RemoteDownloadStatus extends StatelessWidget {
   const _RemoteDownloadStatus({
-    super.key,
     required this.songTitle,
     required this.submitting,
   });
@@ -371,13 +220,6 @@ class _RemoteDownloadStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.echoColors;
-    final animationsDisabled =
-        MediaQuery.maybeOf(context)?.disableAnimations ??
-        WidgetsBinding
-            .instance
-            .platformDispatcher
-            .accessibilityFeatures
-            .disableAnimations;
     final label = submitting
         ? '正在添加 $songTitle 到离线下载队列'
         : '$songTitle 已加入离线下载队列';
@@ -395,16 +237,7 @@ class _RemoteDownloadStatus extends StatelessWidget {
             ),
             child: Center(
               child: submitting
-                  ? animationsDisabled
-                        ? Icon(AppIcons.time, size: 20, color: colors.accent)
-                        : SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: colors.accent,
-                              backgroundColor: colors.divider,
-                            ),
-                          )
+                  ? const EchoSkeleton.circle(size: 22)
                   : Icon(AppIcons.check, size: 22, color: colors.accent),
             ),
           ),
@@ -437,10 +270,22 @@ class ExploreSelectionBar extends StatelessWidget {
     final actions = <Widget>[
       EchoButton.ghost(label: '取消选择', onPressed: onCancel),
       SizedBox(width: context.echoSpacing.xs),
-      EchoButton.primary(
-        label: downloading ? '下载中…' : '下载选中',
-        leadingIcon: AppIcons.downloadOutline,
-        onPressed: downloading ? null : onDownload,
+      EchoContentReveal(
+        loading: downloading,
+        skeleton: Semantics(
+          label: '正在提交选中的歌曲',
+          liveRegion: true,
+          child: EchoSkeleton(
+            width: 108,
+            height: context.echoInteraction.buttonHeight,
+            borderRadius: context.echoRadii.control,
+          ),
+        ),
+        child: EchoButton.primary(
+          label: '下载选中',
+          leadingIcon: AppIcons.downloadOutline,
+          onPressed: onDownload,
+        ),
       ),
     ];
 
@@ -488,33 +333,32 @@ class ExploreResultsLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: EdgeInsets.symmetric(
-        horizontal: context.echoPageHorizontalPadding,
-        vertical: context.echoSpacing.xs,
-      ),
-      itemCount: count,
-      itemBuilder: (context, index) => Padding(
-        padding: EdgeInsets.only(bottom: context.echoSpacing.sm),
-        child: Row(
-          children: <Widget>[
-            const EchoSkeleton(width: 52, height: 52),
-            SizedBox(width: context.echoSpacing.sm),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  EchoSkeleton.line(width: 220, height: 16),
-                  SizedBox(height: 8),
-                  EchoSkeleton.line(width: 148, height: 12),
-                ],
-              ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < count; i++)
+          Padding(
+            padding: EdgeInsets.only(bottom: context.echoSpacing.sm),
+            child: Row(
+              children: <Widget>[
+                const EchoSkeleton(width: 52, height: 52),
+                SizedBox(width: context.echoSpacing.sm),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      EchoSkeleton.line(width: 220, height: 16),
+                      SizedBox(height: 8),
+                      EchoSkeleton.line(width: 148, height: 12),
+                    ],
+                  ),
+                ),
+                SizedBox(width: context.echoSpacing.sm),
+                const EchoSkeleton(width: 48, height: 48),
+              ],
             ),
-            SizedBox(width: context.echoSpacing.sm),
-            const EchoSkeleton(width: 48, height: 48),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 }
@@ -533,7 +377,7 @@ class ExplorePaginationState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (error != null) {
+    if (error != null && !loading) {
       return Padding(
         padding: EdgeInsets.symmetric(vertical: context.echoSpacing.md),
         child: Column(
@@ -610,31 +454,12 @@ class _RemoteCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final url = song.previewCoverUrl?.trim() ?? '';
-    final placeholder = ColoredBox(
-      color: context.echoColors.raised,
-      child: Center(
-        child: Icon(AppIcons.music, size: 24, color: context.echoColors.muted),
-      ),
-    );
-
-    return Semantics(
-      image: true,
-      label: url.isEmpty ? '暂无封面' : '${song.title} 封面',
-      child: ExcludeSemantics(
-        child: ClipRRect(
-          borderRadius: context.echoRadii.detail,
-          child: SizedBox.square(
-            dimension: 52,
-            child: url.isEmpty
-                ? placeholder
-                : Image.network(
-                    url,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => placeholder,
-                  ),
-          ),
-        ),
+    return ClipRRect(
+      borderRadius: context.echoRadii.detail,
+      child: CoverArtImage(
+        coverArtId: song.artworkReference,
+        size: 52,
+        semanticLabel: '${song.title} 封面',
       ),
     );
   }

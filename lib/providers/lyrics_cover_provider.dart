@@ -246,6 +246,27 @@ Future<void> toggleCoverProvider(
       .write(CoverProviderConfigsCompanion(enabled: Value(enabled)));
 }
 
+Future<void> updateLyricsProviderConfig(
+  AppDatabase db,
+  String id,
+  Map<String, dynamic>? config,
+) async {
+  final hasValidEntry =
+      config != null &&
+      config.values.any((v) {
+        if (v == null) return false;
+        if (v is String) return v.trim().isNotEmpty;
+        return true;
+      });
+  await (db.update(
+    db.lyricsProviderConfigs,
+  )..where((t) => t.id.equals(id))).write(
+    LyricsProviderConfigsCompanion(
+      config: Value(hasValidEntry ? jsonEncode(config) : null),
+    ),
+  );
+}
+
 Future<void> updateCoverProviderConfig(
   AppDatabase db,
   String id,

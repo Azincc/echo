@@ -22,9 +22,9 @@ class ThemeSettingsPage extends ConsumerWidget {
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
             padding: EdgeInsets.fromLTRB(
-              context.echoSpacing.md,
+              context.echoPageHorizontalPadding,
               context.echoSpacing.sm,
-              context.echoSpacing.md,
+              context.echoPageHorizontalPadding,
               context.echoSpacing.xxl + context.echoShellBottomObstruction,
             ),
             children: <Widget>[

@@ -18,12 +18,12 @@ class CacheManagementPage extends StatelessWidget {
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
+          constraints: const BoxConstraints(maxWidth: 840),
           child: ListView(
             padding: EdgeInsets.fromLTRB(
-              context.echoSpacing.md,
-              context.echoSpacing.lg,
-              context.echoSpacing.md,
+              context.echoPageHorizontalPadding,
+              context.echoSpacing.sm,
+              context.echoPageHorizontalPadding,
               context.echoSpacing.xxl + context.echoShellBottomObstruction,
             ),
             children: <Widget>[
@@ -54,125 +54,145 @@ class _AudioCacheSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sizeAsync = ref.watch(audioCacheSizeProvider);
     final maxCacheSize = ref.watch(maxCacheSizeProvider);
+    final currentBytes = sizeAsync.valueOrNull ?? 0;
 
     return EchoSettingsSection(
       title: '音频缓存',
-      description: '临时保存播放过的音频，减少重复加载；不会影响明确下载的歌曲。',
+      description: '临时保存播放过的音频以减少重复缓冲，不会影响已下载歌曲。',
       children: <Widget>[
         EchoSurface(
           level: EchoSurfaceLevel.raised,
           borderColor: context.echoColors.controlBoundary,
           padding: EdgeInsets.all(context.echoSpacing.md),
-          child: sizeAsync.when(
-            data: (size) {
-              final progress = maxCacheSize <= 0
-                  ? 0.0
-                  : (size / maxCacheSize).clamp(0.0, 1.0);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              sizeAsync.whenEchoContent(
+                data: (size) {
+                  final progress = maxCacheSize <= 0
+                      ? 0.0
+                      : (size / maxCacheSize).clamp(0.0, 1.0);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      SizedBox.square(
-                        dimension: context.echoInteraction.minimumTouchTarget,
-                        child: Center(
-                          child: Icon(
-                            AppIcons.music,
-                            color: context.echoColors.accent,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: <Widget>[
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: context.echoColors.accent.withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: context.echoRadii.control,
+                            ),
+                            child: SizedBox.square(
+                              dimension: 40,
+                              child: Center(
+                                child: Icon(
+                                  AppIcons.music,
+                                  size: 20,
+                                  color: context.echoColors.accent,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          SizedBox(width: context.echoSpacing.sm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  _formatBytes(size),
+                                  style: context.echoTypography.headline
+                                      .copyWith(
+                                        fontFeatures: const <FontFeature>[
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                ),
+                                SizedBox(height: context.echoSpacing.xxs),
+                                Text(
+                                  '上限 ${_formatBytes(maxCacheSize)}',
+                                  style: context.echoTypography.metadata
+                                      .copyWith(
+                                        color: context.echoColors.muted,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          EchoButton.secondary(
+                            label: '清理',
+                            onPressed: currentBytes <= 0
+                                ? null
+                                : () => _confirmClear(
+                                    context: context,
+                                    title: '清除音频缓存',
+                                    message: '确定要清除所有临时音频缓存吗？这不会删除已经下载的歌曲。',
+                                    onConfirm: () async {
+                                      await ref
+                                          .read(audioCacheServiceProvider)
+                                          .clearAllAudioCache();
+                                      ref.invalidate(audioCacheSizeProvider);
+                                    },
+                                  ),
+                          ),
+                        ],
                       ),
-                      SizedBox(width: context.echoSpacing.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              _formatBytes(size),
-                              style: context.echoTypography.headline.copyWith(
-                                fontFeatures: const <FontFeature>[
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                            SizedBox(height: context.echoSpacing.xxs),
-                            Text(
-                              '上限 ${_formatBytes(maxCacheSize)}',
-                              style: context.echoTypography.body.copyWith(
-                                color: context.echoColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
+                      SizedBox(height: context.echoSpacing.md),
+                      EchoProgressBar(
+                        value: progress,
+                        height: 6,
+                        semanticLabel: '音频缓存占用',
                       ),
                     ],
-                  ),
-                  SizedBox(height: context.echoSpacing.md),
-                  EchoProgressBar(
-                    value: progress,
-                    height: 6,
-                    semanticLabel: '音频缓存占用',
-                  ),
-                ],
-              );
-            },
-            loading: () => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const EchoSkeleton.line(width: 180, height: 28),
-                SizedBox(height: context.echoSpacing.sm),
-                const EchoSkeleton.line(width: 120),
-                SizedBox(height: context.echoSpacing.md),
-                const EchoSkeleton(height: 6),
-              ],
-            ),
-            error: (error, stackTrace) => Row(
-              children: <Widget>[
-                Icon(AppIcons.error, color: context.echoColors.error),
-                SizedBox(width: context.echoSpacing.sm),
-                Expanded(
-                  child: Text('无法计算音频缓存大小', style: context.echoTypography.body),
+                  );
+                },
+                loading: () => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const EchoSkeleton.line(width: 160, height: 26),
+                    SizedBox(height: context.echoSpacing.xs),
+                    const EchoSkeleton.line(width: 112),
+                    SizedBox(height: context.echoSpacing.md),
+                    const EchoSkeleton(height: 6),
+                  ],
                 ),
-                EchoButton.ghost(
-                  label: '重试',
-                  onPressed: () => ref.invalidate(audioCacheSizeProvider),
+                error: (error, stackTrace) => Row(
+                  children: <Widget>[
+                    Icon(AppIcons.error, color: context.echoColors.error),
+                    SizedBox(width: context.echoSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        '无法计算音频缓存大小',
+                        style: context.echoTypography.body,
+                      ),
+                    ),
+                    EchoButton.ghost(
+                      label: '重试',
+                      onPressed: () => ref.invalidate(audioCacheSizeProvider),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-        ),
-        SizedBox(height: context.echoSpacing.md),
-        EchoSectionHeader(title: '缓存上限', description: '达到上限后会优先清理较少使用的临时音频。'),
-        SizedBox(height: context.echoSpacing.xs),
-        for (final limit in _limits)
-          EchoChoiceRow(
-            title: limit.$1,
-            description: limit.$2 == maxCacheSize ? '当前上限' : null,
-            selected: limit.$2 == maxCacheSize,
-            icon: AppIcons.storage,
-            onPressed: () {
-              ref.read(maxCacheSizeProvider.notifier).set(limit.$2);
-            },
-          ),
-        EchoSettingRow(
-          icon: AppIcons.delete,
-          title: '清除音频缓存',
-          description: '移除临时音频，不会删除已经下载的歌曲。',
-          destructive: true,
-          trailing: Icon(
-            AppIcons.delete,
-            size: 20,
-            color: context.echoColors.error,
-          ),
-          onPressed: () => _confirmClear(
-            context: context,
-            title: '清除音频缓存',
-            message: '确定要清除所有音频缓存吗？这不会影响已下载的歌曲。',
-            onConfirm: () async {
-              await ref.read(audioCacheServiceProvider).clearAllAudioCache();
-              ref.invalidate(audioCacheSizeProvider);
-            },
+              ),
+              SizedBox(height: context.echoSpacing.md),
+              const EchoDivider(),
+              SizedBox(height: context.echoSpacing.sm),
+              Text(
+                '缓存空间上限',
+                style: context.echoTypography.label.copyWith(
+                  color: context.echoColors.muted,
+                ),
+              ),
+              SizedBox(height: context.echoSpacing.xs),
+              _CacheLimitBar(
+                limits: _limits,
+                selectedBytes: maxCacheSize,
+                onSelected: (bytes) {
+                  ref.read(maxCacheSizeProvider.notifier).set(bytes);
+                },
+              ),
+            ],
           ),
         ),
       ],
@@ -180,114 +200,172 @@ class _AudioCacheSection extends ConsumerWidget {
   }
 }
 
-class _SupportingCacheSection extends StatelessWidget {
-  const _SupportingCacheSection();
+class _CacheLimitBar extends StatelessWidget {
+  const _CacheLimitBar({
+    required this.limits,
+    required this.selectedBytes,
+    required this.onSelected,
+  });
+
+  final List<(String, int)> limits;
+  final int selectedBytes;
+  final ValueChanged<int> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    return const EchoSettingsSection(
-      title: '图片、资源与歌词',
-      description: '这些内容会在需要时重新加载，清理不会影响音乐库数据。',
-      children: <Widget>[_ImageCacheRows(), _LyricsCacheRows()],
+    final colors = context.echoColors;
+    final motion = context.echoMotion;
+    final duration = motion.resolve(context, motion.state);
+    final selectedIndex = limits.indexWhere(
+      (entry) => entry.$2 == selectedBytes,
+    );
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+
+    if (textScale >= 1.45) {
+      return Wrap(
+        spacing: context.echoSpacing.xs,
+        runSpacing: context.echoSpacing.xs,
+        children: <Widget>[
+          for (final limit in limits)
+            EchoButton(
+              label: limit.$1,
+              variant: limit.$2 == selectedBytes
+                  ? EchoButtonVariant.primary
+                  : EchoButtonVariant.secondary,
+              semanticLabel:
+                  '缓存上限 ${limit.$1}${limit.$2 == selectedBytes ? '，已选择' : ''}',
+              onPressed: () => onSelected(limit.$2),
+            ),
+        ],
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.canvas,
+        borderRadius: context.echoRadii.pill,
+        border: Border.all(color: colors.controlBoundary),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final itemWidth = constraints.maxWidth / limits.length;
+            return SizedBox(
+              height: 42,
+              child: Stack(
+                children: <Widget>[
+                  if (selectedIndex >= 0)
+                    AnimatedPositionedDirectional(
+                      duration: duration,
+                      curve: motion.easeOut,
+                      start: selectedIndex * itemWidth,
+                      top: 0,
+                      bottom: 0,
+                      width: itemWidth,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.accent.withValues(alpha: 0.16),
+                          borderRadius: context.echoRadii.pill,
+                          border: Border.all(
+                            color: colors.accent.withValues(alpha: 0.45),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Row(
+                    children: <Widget>[
+                      for (var index = 0; index < limits.length; index++)
+                        Expanded(
+                          child: EchoPressable(
+                            semanticLabel:
+                                '缓存上限 ${limits[index].$1}${index == selectedIndex ? '，已选择' : ''}',
+                            selected: index == selectedIndex,
+                            enableHaptics: true,
+                            minimumSize: const Size(0, 42),
+                            borderRadius: context.echoRadii.pill,
+                            onPressed: () => onSelected(limits[index].$2),
+                            child: Center(
+                              child: Text(
+                                limits[index].$1,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.echoTypography.label.copyWith(
+                                  color: index == selectedIndex
+                                      ? colors.accent
+                                      : colors.muted,
+                                  fontWeight: index == selectedIndex
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }
 
-class _ImageCacheRows extends ConsumerWidget {
-  const _ImageCacheRows();
+class _SupportingCacheSection extends ConsumerWidget {
+  const _SupportingCacheSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sizeAsync = ref.watch(imageCacheSizeProvider);
-    final value = sizeAsync.when(
-      data: _formatBytes,
-      loading: () => '正在计算…',
-      error: (error, stackTrace) => '获取失败',
-    );
+    final imageSizeAsync = ref.watch(imageCacheSizeProvider);
+    final lyricsCountAsync = ref.watch(lyricsCacheCountProvider);
 
-    return Column(
+    final imageBytes = imageSizeAsync.valueOrNull;
+    final lyricsCount = lyricsCountAsync.valueOrNull;
+
+    return EchoSettingsSection(
+      title: '图片与歌词缓存',
+      description: '清理后会在下次浏览或播放时按需重新获取。',
       children: <Widget>[
-        EchoSettingRow(
+        _CacheResourceRow(
           icon: AppIcons.image,
-          title: '图片与资源缓存',
-          value: value,
-          semanticLabel: sizeAsync.hasError ? '图片与资源缓存，获取失败，点击重试' : null,
-          onPressed: sizeAsync.hasError
-              ? () => ref.invalidate(imageCacheSizeProvider)
-              : null,
-          trailing: sizeAsync.isLoading
-              ? const SizedBox(width: 96, child: EchoSkeleton.line())
-              : sizeAsync.hasError
-              ? Icon(AppIcons.refresh, color: context.echoColors.error)
-              : const SizedBox.shrink(),
-        ),
-        EchoSettingRow(
-          icon: AppIcons.delete,
-          title: '清除图片与资源缓存',
-          description: '封面等资源会在下次打开时重新加载。',
-          destructive: true,
-          trailing: Icon(
-            AppIcons.delete,
-            size: 20,
-            color: context.echoColors.error,
+          title: '封面与图片资源',
+          statusText: imageSizeAsync.when(
+            data: _formatBytes,
+            loading: () => '正在统计…',
+            error: (_, _) => '统计失败',
           ),
-          onPressed: () => _confirmClear(
+          hasError: imageSizeAsync.hasError,
+          canClear: imageBytes != null && imageBytes > 0,
+          onRetry: () => ref.invalidate(imageCacheSizeProvider),
+          onClear: () => _confirmClear(
             context: context,
             title: '清除图片缓存',
-            message: '确定要清除所有图片与资源缓存吗？下次打开时会重新加载。',
+            message: '确定要清除所有封面与图片缓存吗？下次浏览时会自动重新加载。',
             onConfirm: () async {
               await ref.read(audioCacheServiceProvider).clearImageCache();
               ref.invalidate(imageCacheSizeProvider);
             },
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _LyricsCacheRows extends ConsumerWidget {
-  const _LyricsCacheRows();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final countAsync = ref.watch(lyricsCacheCountProvider);
-    final value = countAsync.when(
-      data: (count) => '$count 条',
-      loading: () => '正在计算…',
-      error: (error, stackTrace) => '获取失败',
-    );
-
-    return Column(
-      children: <Widget>[
-        EchoSettingRow(
+        SizedBox(height: context.echoSpacing.xs),
+        _CacheResourceRow(
           icon: AppIcons.lyrics,
-          title: '歌词缓存',
-          value: value,
-          semanticLabel: countAsync.hasError ? '歌词缓存，获取失败，点击重试' : null,
-          onPressed: countAsync.hasError
-              ? () => ref.invalidate(lyricsCacheCountProvider)
-              : null,
-          trailing: countAsync.isLoading
-              ? const SizedBox(width: 96, child: EchoSkeleton.line())
-              : countAsync.hasError
-              ? Icon(AppIcons.refresh, color: context.echoColors.error)
-              : const SizedBox.shrink(),
-        ),
-        EchoSettingRow(
-          icon: AppIcons.delete,
-          title: '清除歌词缓存',
-          description: '歌词会在下次播放时重新获取。',
-          destructive: true,
-          trailing: Icon(
-            AppIcons.delete,
-            size: 20,
-            color: context.echoColors.error,
+          title: '同步歌词缓存',
+          statusText: lyricsCountAsync.when(
+            data: (count) => '$count 条歌词',
+            loading: () => '正在统计…',
+            error: (_, _) => '统计失败',
           ),
-          onPressed: () => _confirmClear(
+          hasError: lyricsCountAsync.hasError,
+          canClear: lyricsCount != null && lyricsCount > 0,
+          onRetry: () => ref.invalidate(lyricsCacheCountProvider),
+          onClear: () => _confirmClear(
             context: context,
             title: '清除歌词缓存',
-            message: '确定要清除所有歌词缓存吗？下次播放时会重新获取歌词。',
+            message: '确定要清除所有已缓存的歌词吗？下次播放歌曲时会重新获取。',
             onConfirm: () async {
               await ref.read(audioCacheServiceProvider).clearLyricsCache();
               ref.invalidate(lyricsCacheCountProvider);
@@ -295,6 +373,78 @@ class _LyricsCacheRows extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _CacheResourceRow extends StatelessWidget {
+  const _CacheResourceRow({
+    required this.icon,
+    required this.title,
+    required this.statusText,
+    required this.hasError,
+    required this.canClear,
+    required this.onRetry,
+    required this.onClear,
+  });
+
+  final IconData icon;
+  final String title;
+  final String statusText;
+  final bool hasError;
+  final bool canClear;
+  final VoidCallback onRetry;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.echoColors;
+    final spacing = context.echoSpacing;
+
+    return EchoSurface(
+      level: EchoSurfaceLevel.surface,
+      borderColor: colors.divider,
+      borderRadius: context.echoRadii.control,
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.sm,
+        vertical: spacing.xs,
+      ),
+      child: Row(
+        children: <Widget>[
+          SizedBox.square(
+            dimension: 40,
+            child: Center(child: Icon(icon, size: 22, color: colors.accent)),
+          ),
+          SizedBox(width: spacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(title, style: context.echoTypography.title),
+                SizedBox(height: spacing.xxs),
+                Text(
+                  statusText,
+                  style: context.echoTypography.metadata.copyWith(
+                    color: hasError ? colors.error : colors.muted,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: spacing.sm),
+          if (hasError)
+            EchoButton.ghost(label: '重试', onPressed: onRetry)
+          else
+            EchoButton.secondary(
+              label: '清理',
+              semanticLabel: '清理$title',
+              onPressed: canClear ? onClear : null,
+            ),
+        ],
+      ),
     );
   }
 }
@@ -307,32 +457,19 @@ class _DownloadDirectorySection extends ConsumerWidget {
     final downloadedAsync = ref.watch(downloadedSongsProvider);
     final value = downloadedAsync.when(
       data: (songs) => '${songs.length} 首',
-      loading: () => '正在读取…',
-      error: (error, stackTrace) => '获取失败',
+      loading: () => null,
+      error: (error, stackTrace) => '读取失败',
     );
 
     return EchoSettingsSection(
-      title: '下载目录',
-      description: '下载内容独立于临时缓存管理，可在下载管理中查看状态和目录。',
+      title: '本地离线歌曲',
+      description: '主动下载的歌曲独立保存，不受临时缓存淘汰与清理影响。',
       children: <Widget>[
         EchoSettingRow(
-          icon: AppIcons.download,
-          title: '已下载歌曲',
-          value: value,
-          semanticLabel: downloadedAsync.hasError ? '已下载歌曲，获取失败，点击重试' : null,
-          onPressed: downloadedAsync.hasError
-              ? () => ref.invalidate(downloadedSongsProvider)
-              : null,
-          trailing: downloadedAsync.isLoading
-              ? const SizedBox(width: 96, child: EchoSkeleton.line())
-              : downloadedAsync.hasError
-              ? Icon(AppIcons.refresh, color: context.echoColors.error)
-              : const SizedBox.shrink(),
-        ),
-        EchoSettingRow(
           icon: AppIcons.folderOpen,
-          title: '管理下载与目录',
-          description: '查看下载任务、失败状态以及设备上的保存位置。',
+          title: '管理下载与保存目录',
+          value: value,
+          description: '查看已下载歌曲、传输队列与本地存储位置',
           onPressed: () => Navigator.of(context).push<void>(
             EchoPageRoute<void>(
               context: context,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:echoes/core/design/echo_design.dart';
@@ -6,20 +7,186 @@ import 'package:echoes/core/network/address_pool.dart';
 import 'package:echoes/core/network/connectivity_monitor.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/album.dart';
+import 'package:echoes/data/models/music_library.dart';
 import 'package:echoes/data/models/song.dart';
+import 'package:echoes/data/repositories/library_repository.dart';
+import 'package:echoes/data/repositories/music_repository.dart';
 import 'package:echoes/features/discover/pages/discover_page.dart';
+import 'package:echoes/features/discover/pages/home_layout_editor_page.dart';
 import 'package:echoes/features/discover/widgets/discover_media_widgets.dart';
 import 'package:echoes/features/library/pages/album_detail_page.dart';
+import 'package:echoes/features/settings/pages/app_settings_page.dart';
 import 'package:echoes/providers/api_provider.dart';
+import 'package:echoes/providers/home_layout_provider.dart';
+import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
+import 'package:echoes/providers/playlist_provider.dart';
+import 'package:echoes/providers/song_history_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../player/test_player_notifier.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'hidden home makes no requests and the footer reopens the editor',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'home_layout_v1': jsonEncode({
+          'libraryMerged': true,
+          'hidden': HomeSection.values.map((s) => s.name).toList(),
+        }),
+      });
+      final requested = <HomeSection>[];
+      List<T> load<T>(HomeSection section) {
+        requested.add(section);
+        return [];
+      }
+
+      await _pumpDiscover(
+        tester,
+        extraOverrides: [
+          randomSongsProvider.overrideWith(
+            (_) async => load(HomeSection.randomSongs),
+          ),
+          recentAlbumsProvider.overrideWith(
+            (_) async => load(HomeSection.recentAlbums),
+          ),
+          newestAlbumsProvider.overrideWith(
+            (_) async => load(HomeSection.newestAlbums),
+          ),
+          frequentAlbumsProvider.overrideWith(
+            (_) async => load(HomeSection.frequentAlbums),
+          ),
+          starredProvider.overrideWith(
+            (_) async => StarredResult(
+              songs: load(HomeSection.favorites),
+              albums: [],
+              artists: [],
+            ),
+          ),
+          playlistsProvider.overrideWith(
+            (_) async => load(HomeSection.playlists),
+          ),
+        ],
+      );
+      expect(find.text('首页还没有栏目'), findsOneWidget);
+      expect(find.bySemanticsLabel('设置'), findsOneWidget);
+      expect(find.bySemanticsLabel('搜索音乐库'), findsOneWidget);
+      await tester
+          .widget<EchoRefreshView>(find.byType(EchoRefreshView))
+          .onRefresh();
+      expect(requested, isEmpty);
+
+      await tester.tap(find.text('调整首页'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeLayoutEditorPage), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('随心听'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('返回'));
+      await tester.pumpAndSettle();
+      expect(find.text('随心听'), findsOneWidget);
+      expect(requested, [HomeSection.randomSongs]);
+    },
+  );
+
+  testWidgets('library groups can be placed between home sections', (
+    tester,
+  ) async {
+    final sections = [
+      HomeSection.favorites,
+      HomeSection.listeningAndDownloads,
+      HomeSection.randomSongs,
+      HomeSection.playlists,
+      HomeSection.libraryBrowse,
+      HomeSection.newestAlbums,
+    ];
+    SharedPreferences.setMockInitialValues({
+      'home_layout_v1': jsonEncode({
+        'libraryMerged': true,
+        'order': sections.map((s) => s.name).toList(),
+        'hidden': ['recentAlbums', 'frequentAlbums'],
+      }),
+    });
+    await _pumpDiscover(
+      tester,
+      size: const Size(480, 2400),
+      libraries: _LocalLibraries(),
+      extraOverrides: [
+        randomSongsProvider.overrideWith((_) async => []),
+        newestAlbumsProvider.overrideWith((_) async => []),
+        starredProvider.overrideWith(
+          (_) async => StarredResult(artists: [], albums: [], songs: []),
+        ),
+        playlistsProvider.overrideWith((_) async => []),
+      ],
+    );
+    var previous = double.negativeInfinity;
+    for (final section in sections) {
+      final row = find.byKey(ValueKey(section));
+      final y = tester.getTopLeft(row).dy;
+      expect(y, greaterThan(previous), reason: section.name);
+      previous = y;
+      expect(
+        find.descendant(of: row, matching: find.text(section.label)),
+        findsOneWidget,
+      );
+    }
+    expect(find.text('最近播放'), findsNothing);
+    expect(find.text('常听专辑'), findsNothing);
+  });
+
+  testWidgets('settings opens the same home layout editor', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          libraryRepositoryProvider.overrideWithValue(_LocalLibraries()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const AppSettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.text('首页布局');
+    await tester.scrollUntilVisible(
+      row,
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeLayoutEditorPage), findsOneWidget);
+  });
+
+  testWidgets('opens song history from discover and replays a song', (
+    tester,
+  ) async {
+    final player = _RecordingPlayerNotifier();
+    await _pumpDiscover(tester, player: player, libraries: _LocalLibraries());
+    await tester.tap(find.text('单曲历史'));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有听过的歌曲'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.text('单曲历史').last),
+      listen: false,
+    );
+    final history = container.read(songHistoryProvider('home').notifier);
+    await history.record(Song(id: '1', title: '昨日的歌'));
+    await history.record(Song(id: '2', title: '今天的歌'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('昨日的歌'));
+    expect(player.queues.single.map((song) => song.id), ['2', '1']);
+    expect(player.startIndices.single, 1);
+  });
+
   testWidgets('discover uses four distinct music-flow compositions', (
     tester,
   ) async {
@@ -37,6 +204,8 @@ void main() {
     );
 
     expect(find.text('随机推荐'), findsNothing);
+    expect(find.bySemanticsLabel('设置'), findsNothing);
+    expect(find.bySemanticsLabel('打开应用菜单'), findsNothing);
     expect(find.byType(DiscoverRecentAlbumRail), findsOneWidget);
     expect(find.byKey(const Key('discover-recent-spotlight')), findsOneWidget);
     expect(find.byKey(const Key('discover-random-mix')), findsOneWidget);
@@ -270,31 +439,52 @@ void main() {
     expect(player.startIndices.last, 0);
   });
 
-  testWidgets('album taps keep the existing detail navigation', (tester) async {
-    final recent = _albums('最近专辑', count: 2);
+  testWidgets(
+    'album detail receives the snapshot and Hero of the tapped shelf',
+    (tester) async {
+      final shared = _albums('同一张专辑', count: 1);
 
-    await _pumpDiscover(
-      tester,
-      songs: _songs(count: 2),
-      recent: recent,
-      newest: _albums('新入库', count: 2),
-      frequent: _albums('常听', count: 2),
-    );
+      await _pumpDiscover(
+        tester,
+        size: const Size(390, 1800),
+        songs: _songs(count: 2),
+        recent: shared,
+        newest: shared,
+        frequent: shared,
+      );
 
-    final album = recent.first;
-    await tester.tap(
-      find.bySemanticsLabel(
-        '最近播放专辑 ${album.name}，${album.artist}，${album.songCount} 首歌曲',
-      ),
-    );
-    await tester.pumpAndSettle();
+      final tags = [
+        for (final shelf in [
+          'discover-recent-spotlight',
+          'discover-newest-rail',
+          'discover-frequent-shelf',
+        ])
+          tester
+              .widget<Hero>(
+                find.descendant(
+                  of: find.byKey(Key(shelf)),
+                  matching: find.byType(Hero),
+                ),
+              )
+              .tag,
+      ];
+      expect(tags.toSet(), hasLength(3));
+      final album = shared.single;
+      await tester.tap(
+        find.bySemanticsLabel(
+          '最近播放专辑 ${album.name}，${album.artist}，${album.songCount} 首歌曲',
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.byType(AlbumDetailPage), findsOneWidget);
-    expect(
-      tester.widget<AlbumDetailPage>(find.byType(AlbumDetailPage)).albumId,
-      album.id,
-    );
-  });
+      final detail = tester.widget<AlbumDetailPage>(
+        find.byType(AlbumDetailPage),
+      );
+      expect(detail.albumId, album.id);
+      expect(detail.initialAlbum, same(album));
+      expect(detail.heroTag, tags.first);
+    },
+  );
 
   testWidgets('pull refresh invalidates every discover data source', (
     tester,
@@ -384,6 +574,19 @@ void main() {
   });
 }
 
+class _LocalLibraries extends Fake implements LibraryRepository {
+  @override
+  Stream<List<MusicLibrary>> watchLibraries() => Stream.value([
+    MusicLibrary(
+      id: 'home',
+      name: 'Home',
+      isActive: true,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    ),
+  ]);
+}
+
 class _RecordingPlayerNotifier extends TestPlayerNotifier {
   _RecordingPlayerNotifier() : super(PlayerState());
 
@@ -391,7 +594,11 @@ class _RecordingPlayerNotifier extends TestPlayerNotifier {
   final List<int> startIndices = <int>[];
 
   @override
-  Future<void> playQueue(List<Song> songs, {int startIndex = 0}) async {
+  Future<void> playQueue(
+    List<Song> songs, {
+    int startIndex = 0,
+    bool albumQueue = false,
+  }) async {
     queues.add(List<Song>.of(songs));
     startIndices.add(startIndex);
   }
@@ -406,6 +613,7 @@ Future<void> _pumpDiscover(
   List<Album>? newest,
   List<Album>? frequent,
   _RecordingPlayerNotifier? player,
+  LibraryRepository? libraries,
   List<Override> extraOverrides = const <Override>[],
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -417,6 +625,8 @@ Future<void> _pumpDiscover(
   addTearDown(connectivity.stop);
   final overrides = <Override>[
     connectivityMonitorProvider.overrideWithValue(connectivity),
+    if (libraries != null)
+      libraryRepositoryProvider.overrideWithValue(libraries),
     playerProvider.overrideWith((ref) => player ?? _RecordingPlayerNotifier()),
     if (extraOverrides.isEmpty) ...<Override>[
       randomSongsProvider.overrideWith((ref) async => songs ?? _songs()),

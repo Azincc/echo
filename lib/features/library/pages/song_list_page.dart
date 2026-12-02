@@ -1,23 +1,26 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:azlistview/azlistview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
-import '../../../data/models/song.dart';
 import '../../../providers/music_provider.dart';
-import '../../../providers/navigation_provider.dart';
 import '../../../providers/player_provider.dart';
-import '../../../utils/az_item.dart';
-import '../../../utils/pinyin_helper.dart';
-import '../utils/library_sorting.dart';
-import '../widgets/library_collection_components.dart';
-import '../../player/widgets/song_options_sheet.dart';
-import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
+import '../../player/widgets/song_options_sheet.dart';
+import '../utils/library_sorting.dart';
+import '../utils/song_list_order.dart';
+import '../widgets/library_alphabet_index.dart';
+import '../widgets/library_collection_components.dart';
+import '../widgets/song_list_viewport_row.dart';
+
+final _songOrderProvider = FutureProvider.autoDispose
+    .family<SongListOrder, SongSortOption>((ref, option) async {
+      final songs = await ref.watch(allSongsProvider.future);
+      return prepareSongListOrder(songs, option);
+    });
 
 class SongListPage extends ConsumerStatefulWidget {
   const SongListPage({super.key});
@@ -27,103 +30,7 @@ class SongListPage extends ConsumerStatefulWidget {
 }
 
 class _SongListPageState extends ConsumerState<SongListPage> {
-  List<AzItem<Song>> _azSongs = [];
-  List<Song> _displaySongs = [];
   SongSortOption _sortOption = SongSortOption.alphabeticalAsc;
-  int _songsSignature = 0;
-  late final ItemPositionsListener _itemPositionsListener;
-  int _coverLoadStart = 0;
-  int _coverLoadEnd = -1;
-
-  @override
-  void initState() {
-    super.initState();
-    _itemPositionsListener = ItemPositionsListener.create();
-    _itemPositionsListener.itemPositions.addListener(_onItemPositionsChanged);
-  }
-
-  @override
-  void dispose() {
-    _itemPositionsListener.itemPositions.removeListener(
-      _onItemPositionsChanged,
-    );
-    super.dispose();
-  }
-
-  void _onItemPositionsChanged() {
-    if (!mounted || _displaySongs.isEmpty) return;
-    final positions = _itemPositionsListener.itemPositions.value;
-    if (positions.isEmpty) return;
-
-    // Only count items that are currently visible in the viewport.
-    final visible = positions
-        .where((p) => p.itemTrailingEdge > 0 && p.itemLeadingEdge < 1)
-        .toList();
-    if (visible.isEmpty) return;
-
-    final minVisibleIndex = visible
-        .map((e) => e.index)
-        .reduce((a, b) => math.min(a, b));
-    final maxVisibleIndex = visible
-        .map((e) => e.index)
-        .reduce((a, b) => math.max(a, b));
-
-    final visibleCount = maxVisibleIndex - minVisibleIndex + 1;
-    // Preload roughly one viewport of covers around the visible range.
-    final extraTotal = math.max(1, visibleCount);
-    final extraBefore = extraTotal ~/ 2;
-    final extraAfter = extraTotal - extraBefore;
-
-    final nextStart = math.max(0, minVisibleIndex - extraBefore);
-    final nextEnd = math.min(
-      _displaySongs.length - 1,
-      maxVisibleIndex + extraAfter,
-    );
-
-    if (nextStart == _coverLoadStart && nextEnd == _coverLoadEnd) return;
-
-    setState(() {
-      _coverLoadStart = nextStart;
-      _coverLoadEnd = nextEnd;
-    });
-  }
-
-  int _buildSongsSignature(List<Song> songs) {
-    return Object.hash(
-      _sortOption,
-      Object.hashAll(
-        songs.map(
-          (song) => Object.hash(
-            song.id,
-            song.title,
-            song.artist,
-            song.album,
-            song.duration,
-            song.created,
-            song.starred,
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _processSongs(List<Song> songs, int signature) {
-    if (_sortOption.usesAlphabeticalIndexBar) {
-      _azSongs = songs.map((song) {
-        final tag = PinyinUtils.getFirstChar(song.title);
-        final pinyin = PinyinUtils.getPinyin(song.title);
-        return AzItem(data: song, tag: tag, namePinyin: pinyin);
-      }).toList();
-
-      SuspensionUtil.sortListBySuspensionTag(_azSongs);
-      SuspensionUtil.setShowSuspensionStatus(_azSongs);
-      _displaySongs = _azSongs.map((item) => item.data).toList();
-    } else {
-      _displaySongs = sortSongs(songs, _sortOption);
-      _azSongs = const [];
-    }
-    _songsSignature = signature;
-  }
 
   Future<void> _showSortSheet() async {
     final selected = await showEchoBottomSheet<SongSortOption>(
@@ -161,12 +68,10 @@ class _SongListPageState extends ConsumerState<SongListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final songsAsync = ref.watch(allSongsProvider);
+    final songsAsync = ref.watch(_songOrderProvider(_sortOption));
     final loadFailed = ref.watch(allSongsLoadFailedProvider);
-    final songCount = songsAsync.valueOrNull?.length;
-
+    final songCount = songsAsync.valueOrNull?.songs.length;
     return VisibleRemoteRetryScope(
-      branchIndex: libraryBranchIndex,
       debugLabel: 'song_list_page',
       shouldRetry: (ref) => loadFailed || songsAsync.hasError,
       onRetry: (ref) => ref.invalidate(allSongsProvider),
@@ -185,116 +90,163 @@ class _SongListPageState extends ConsumerState<SongListPage> {
             ),
           ],
         ),
-        body: songsAsync.when(
-          data: (songs) {
-            if (songs.isEmpty) {
-              if (loadFailed) {
-                return EchoErrorState(
-                  title: '歌曲加载失败',
-                  description: '请检查网络或服务器状态后重试。',
-                  actionLabel: '重试',
-                  onAction: () => ref.invalidate(allSongsProvider),
-                );
-              }
+        body: songsAsync.whenEchoContent(
+          data: (order) {
+            if (order.songs.isEmpty) {
+              if (loadFailed) return _buildLoadError();
               return const EchoEmptyState(
                 title: '暂无歌曲',
                 description: '同步音乐库后，歌曲会显示在这里。',
                 icon: AppIcons.music,
               );
             }
-
-            final signature = _buildSongsSignature(songs);
-            final processedLength = _sortOption.usesAlphabeticalIndexBar
-                ? _azSongs.length
-                : _displaySongs.length;
-            if (signature != _songsSignature ||
-                processedLength != songs.length) {
-              _processSongs(songs, signature);
-            }
-
-            return _buildSongCollection();
+            return _SongCollection(key: ValueKey(_sortOption), order: order);
           },
           loading: () => const EchoMediaListSkeleton(count: 10),
-          error: (error, stackTrace) => EchoErrorState(
-            title: '歌曲加载失败',
-            description: '请检查网络或服务器状态后重试。',
-            actionLabel: '重试',
-            onAction: () => ref.invalidate(allSongsProvider),
-          ),
+          error: (_, _) => _buildLoadError(),
         ),
       ),
     );
   }
 
-  Widget _buildSongCollection() {
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1400),
-        child: _sortOption.usesAlphabeticalIndexBar
-            ? EchoAzIndexReveal(
-                builder: (context, opacity, _) => AzListView(
-                  key: const ValueKey<String>('song-list-alphabetical-scroll'),
-                  data: _azSongs,
-                  itemCount: _azSongs.length,
-                  padding: EdgeInsets.only(
-                    bottom:
-                        context.echoSpacing.xxl +
-                        context.echoShellBottomObstruction,
-                  ),
-                  itemPositionsListener: _itemPositionsListener,
-                  itemBuilder: (context, index) => _buildSongListItem(index),
-                  indexBarData: SuspensionUtil.getTagIndexList(_azSongs),
-                  indexBarWidth: 24,
-                  indexBarMargin: EdgeInsetsDirectional.only(
-                    end: context.echoSpacing.xxs,
-                  ),
-                  indexBarOptions: echoIndexBarOptions(
-                    context,
-                    opacity: opacity,
-                  ),
-                ),
-              )
-            : ScrollablePositionedList.builder(
-                key: const ValueKey<String>('song-list-sorted-scroll'),
-                itemCount: _displaySongs.length,
-                padding: EdgeInsets.only(
-                  bottom:
-                      context.echoSpacing.xxl +
-                      context.echoShellBottomObstruction,
-                ),
-                itemPositionsListener: _itemPositionsListener,
-                itemBuilder: (context, index) => _buildSongListItem(index),
-              ),
-      ),
-    );
+  Widget _buildLoadError() => EchoErrorState(
+    title: '歌曲加载失败',
+    description: '请检查网络或服务器状态后重试。',
+    actionLabel: '重试',
+    onAction: () => ref.invalidate(allSongsProvider),
+  );
+}
+
+class _SongCollection extends ConsumerStatefulWidget {
+  const _SongCollection({super.key, required this.order});
+
+  final SongListOrder order;
+
+  @override
+  ConsumerState<_SongCollection> createState() => _SongCollectionState();
+}
+
+class _SongCollectionState extends ConsumerState<_SongCollection> {
+  final _scrollController = ItemScrollController();
+  final _positions = ItemPositionsListener.create();
+  final _coverRange = ValueNotifier((start: 0, end: -1));
+  late final _currentTag = ValueNotifier(
+    widget.order.indexTags.firstOrNull ?? '',
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _positions.itemPositions.addListener(_updateViewport);
   }
 
-  Widget _buildSongListItem(int index) {
-    final song = _displaySongs[index];
-    final shouldLoadCover = index >= _coverLoadStart && index <= _coverLoadEnd;
+  @override
+  void didUpdateWidget(covariant _SongCollection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order != widget.order) {
+      if (!widget.order.firstIndexByTag.containsKey(_currentTag.value)) {
+        _currentTag.value = widget.order.indexTags.firstOrNull ?? '';
+      }
+      _updateViewport();
+    }
+  }
 
-    return SongListItem(
-      song: song,
-      index: index,
-      variant: SongListItemVariant.standard,
-      coverArtId: shouldLoadCover ? song.coverArt : null,
-      contentPadding: EdgeInsetsDirectional.fromSTEB(
-        context.echoPageHorizontalPadding,
-        context.echoSpacing.xs,
-        _sortOption.usesAlphabeticalIndexBar
-            ? 44
-            : context.echoPageHorizontalPadding,
-        context.echoSpacing.xs,
+  @override
+  void dispose() {
+    _positions.itemPositions.removeListener(_updateViewport);
+    _coverRange.dispose();
+    _currentTag.dispose();
+    super.dispose();
+  }
+
+  void _updateViewport() {
+    final length = widget.order.songs.length;
+    var first = length;
+    var last = -1;
+    for (final item in _positions.itemPositions.value) {
+      if (item.index >= length ||
+          item.itemTrailingEdge <= 0 ||
+          item.itemLeadingEdge >= 1) {
+        continue;
+      }
+      first = math.min(first, item.index);
+      last = math.max(last, item.index);
+    }
+    if (last < first) return;
+    final margin = (last - first + 2) ~/ 2;
+    _coverRange.value = (
+      start: math.max(0, first - margin),
+      end: math.min(length - 1, last + margin),
+    );
+    final order = widget.order;
+    for (final tag in order.indexTags.reversed) {
+      if (order.firstIndexByTag[tag]! <= first) {
+        _currentTag.value = tag;
+        break;
+      }
+    }
+  }
+
+  void _jumpToLetter(String tag) {
+    final index = widget.order.firstIndexByTag[tag];
+    if (index != null && _scrollController.isAttached) {
+      _scrollController.jumpTo(index: index);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    final indexed = order.indexTags.isNotEmpty;
+    final padding = EdgeInsets.symmetric(
+      horizontal: context.echoPageHorizontalPadding,
+      vertical: context.echoSpacing.xs,
+    );
+    // Keep the lazy list outside the rail's animation builder so a fade
+    // never rebuilds visible songs or regenerates their artwork addresses.
+    final list = ScrollablePositionedList.builder(
+      key: ValueKey(
+        indexed ? 'song-list-alphabetical-scroll' : 'song-list-sorted-scroll',
       ),
-      onTap: () {
-        ref
-            .read(playerProvider.notifier)
-            .playQueue(_displaySongs, startIndex: index);
+      itemCount: order.songs.length,
+      itemScrollController: _scrollController,
+      itemPositionsListener: _positions,
+      padding: EdgeInsets.only(
+        bottom: context.echoSpacing.xxl + context.echoShellBottomObstruction,
+      ),
+      itemBuilder: (context, index) {
+        final song = order.songs[index];
+        return SongListViewportRow(
+          key: ObjectKey(song),
+          song: song,
+          index: index,
+          coverRange: _coverRange,
+          contentPadding: padding,
+          onTap: () => ref
+              .read(playerProvider.notifier)
+              .playQueue(order.songs, startIndex: index),
+          onLongPress: () => showSongOptionsSheet(context: context, song: song),
+        );
       },
-      onLongPress: () {
-        showSongOptionsSheet(context: context, song: song);
-      },
+    );
+    final content = Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: libraryCollectionMaxWidth),
+        child: list,
+      ),
+    );
+    if (order.indexTags.length < 2) return content;
+    return LayoutBuilder(
+      builder: (context, constraints) => LibraryAlphabetIndex(
+        tags: order.indexTags,
+        currentTag: _currentTag,
+        onJump: _jumpToLetter,
+        mode: libraryHasIndexGutter(constraints.maxWidth)
+            ? LibraryAlphabetIndexMode.external
+            : LibraryAlphabetIndexMode.floating,
+        child: content,
+      ),
     );
   }
 }

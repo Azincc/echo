@@ -9,12 +9,17 @@ class EchoShellDestination {
     required this.label,
     required this.icon,
     required this.selectedIcon,
+    this.activityLabel,
   });
 
   final int branchIndex;
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+  final String? activityLabel;
+
+  String get semanticLabel =>
+      activityLabel == null ? label : '$label，$activityLabel';
 }
 
 class EchoCompactNavigation extends StatelessWidget {
@@ -75,13 +80,11 @@ class EchoMediumNavigationRail extends StatelessWidget {
     required this.destinations,
     required this.selectedBranchIndex,
     required this.onDestinationSelected,
-    required this.onOpenDrawer,
   });
 
   final List<EchoShellDestination> destinations;
   final int selectedBranchIndex;
   final ValueChanged<int> onDestinationSelected;
-  final VoidCallback onOpenDrawer;
 
   @override
   Widget build(BuildContext context) {
@@ -98,37 +101,21 @@ class EchoMediumNavigationRail extends StatelessWidget {
           right: false,
           child: SizedBox(
             width: 96,
-            child: Column(
-              children: <Widget>[
-                Padding(
-                  padding: EdgeInsets.all(spacing.xs),
-                  child: EchoIconButton(
-                    icon: AppIcons.menu,
-                    label: '打开应用菜单',
-                    onPressed: onOpenDrawer,
+            child: ListView.builder(
+              padding: EdgeInsets.symmetric(vertical: spacing.sm),
+              itemCount: destinations.length,
+              itemBuilder: (context, index) {
+                final destination = destinations[index];
+                return Padding(
+                  padding: EdgeInsets.only(bottom: spacing.xxs),
+                  child: _RailDestination(
+                    destination: destination,
+                    selected: destination.branchIndex == selectedBranchIndex,
+                    onPressed: () =>
+                        onDestinationSelected(destination.branchIndex),
                   ),
-                ),
-                EchoDivider(inset: spacing.sm, endInset: spacing.sm),
-                Expanded(
-                  child: ListView.builder(
-                    padding: EdgeInsets.symmetric(vertical: spacing.sm),
-                    itemCount: destinations.length,
-                    itemBuilder: (context, index) {
-                      final destination = destinations[index];
-                      return Padding(
-                        padding: EdgeInsets.only(bottom: spacing.xxs),
-                        child: _RailDestination(
-                          destination: destination,
-                          selected:
-                              destination.branchIndex == selectedBranchIndex,
-                          onPressed: () =>
-                              onDestinationSelected(destination.branchIndex),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
+                );
+              },
             ),
           ),
         ),
@@ -143,13 +130,11 @@ class EchoExpandedNavigationSidebar extends StatelessWidget {
     required this.destinations,
     required this.selectedBranchIndex,
     required this.onDestinationSelected,
-    required this.onOpenDrawer,
   });
 
   final List<EchoShellDestination> destinations;
   final int selectedBranchIndex;
   final ValueChanged<int> onDestinationSelected;
-  final VoidCallback onOpenDrawer;
 
   @override
   Widget build(BuildContext context) {
@@ -170,30 +155,10 @@ class EchoExpandedNavigationSidebar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    spacing.sm,
-                    spacing.xs,
-                    spacing.md,
-                    spacing.xs,
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      EchoIconButton(
-                        icon: AppIcons.menu,
-                        label: '打开应用菜单',
-                        onPressed: onOpenDrawer,
-                      ),
-                      SizedBox(width: spacing.sm),
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            'Echo',
-                            style: context.echoTypography.title,
-                          ),
-                        ),
-                      ),
-                    ],
+                  padding: EdgeInsets.all(spacing.md),
+                  child: Semantics(
+                    header: true,
+                    child: Text('Echo', style: context.echoTypography.title),
                   ),
                 ),
                 EchoDivider(inset: spacing.md, endInset: spacing.md),
@@ -246,7 +211,7 @@ class _CompactDestination extends StatelessWidget {
     final foreground = selected ? colors.accent : colors.muted;
 
     return EchoPressable(
-      semanticLabel: destination.label,
+      semanticLabel: destination.semanticLabel,
       selected: selected,
       onPressed: onPressed,
       enableHaptics: true,
@@ -274,9 +239,8 @@ class _CompactDestination extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
                   _AnimatedDestinationIcon(
-                    icon: selected
-                        ? destination.selectedIcon
-                        : destination.icon,
+                    destination: destination,
+                    selected: selected,
                     color: foreground,
                     size: context.echoInteraction.smallIconSize,
                   ),
@@ -316,7 +280,7 @@ class _RailDestination extends StatelessWidget {
     final foreground = selected ? colors.accent : colors.muted;
 
     return EchoPressable(
-      semanticLabel: destination.label,
+      semanticLabel: destination.semanticLabel,
       selected: selected,
       onPressed: onPressed,
       enableHaptics: true,
@@ -346,9 +310,8 @@ class _RailDestination extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
                   _AnimatedDestinationIcon(
-                    icon: selected
-                        ? destination.selectedIcon
-                        : destination.icon,
+                    destination: destination,
+                    selected: selected,
                     color: foreground,
                     size: context.echoInteraction.iconSize,
                   ),
@@ -388,7 +351,7 @@ class _SidebarDestination extends StatelessWidget {
     final foreground = selected ? colors.accent : colors.muted;
 
     return EchoPressable(
-      semanticLabel: destination.label,
+      semanticLabel: destination.semanticLabel,
       selected: selected,
       onPressed: onPressed,
       enableHaptics: true,
@@ -416,7 +379,8 @@ class _SidebarDestination extends StatelessWidget {
               dimension: context.echoInteraction.minimumTouchTarget,
               child: Center(
                 child: _AnimatedDestinationIcon(
-                  icon: selected ? destination.selectedIcon : destination.icon,
+                  destination: destination,
+                  selected: selected,
                   color: foreground,
                   size: context.echoInteraction.iconSize,
                 ),
@@ -482,19 +446,22 @@ class _SelectionMarker extends StatelessWidget {
 
 class _AnimatedDestinationIcon extends StatelessWidget {
   const _AnimatedDestinationIcon({
-    required this.icon,
+    required this.destination,
+    required this.selected,
     required this.color,
     required this.size,
   });
 
-  final IconData icon;
+  final EchoShellDestination destination;
+  final bool selected;
   final Color color;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final motion = context.echoMotion;
-    return AnimatedSwitcher(
+    final icon = selected ? destination.selectedIcon : destination.icon;
+    final glyph = AnimatedSwitcher(
       duration: motion.resolve(context, motion.state),
       switchInCurve: motion.easeOut,
       switchOutCurve: motion.easeOut,
@@ -506,6 +473,28 @@ class _AnimatedDestinationIcon extends StatelessWidget {
         size: size,
         color: color,
       ),
+    );
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        glyph,
+        if (destination.activityLabel != null)
+          PositionedDirectional(
+            top: -2,
+            end: -4,
+            width: 6,
+            height: 6,
+            child: DecoratedBox(
+              key: ValueKey(
+                'echo-navigation-activity-${destination.branchIndex}',
+              ),
+              decoration: BoxDecoration(
+                color: context.echoColors.accent,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

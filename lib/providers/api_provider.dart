@@ -24,20 +24,40 @@ final dioProvider = Provider<Dio>((ref) {
     ),
   );
 
-  // Logging
-  dio.interceptors.add(
-    LogInterceptor(
-      requestBody: true,
-      responseBody: true,
-      logPrint: (obj) => Logger.debug(obj.toString()),
-    ),
-  );
+  dio.interceptors.add(_ApiLogInterceptor());
 
   return dio;
 });
 
+class _ApiLogInterceptor extends LogInterceptor {
+  _ApiLogInterceptor()
+    : super(
+        requestBody: true,
+        responseBody: true,
+        logPrint: (obj) => Logger.debug(obj.toString()),
+      );
+
+  @override
+  void onResponse(Response response, ResponseInterceptorHandler handler) {
+    final request = response.requestOptions;
+    final params = request.queryParameters;
+    if (request.path == ApiConstants.search3 &&
+        params['query'] == '' &&
+        params.containsKey('songOffset')) {
+      Logger.debugWithTag(
+        'API',
+        'song catalog offset=${params['songOffset']} status=${response.statusCode}',
+      );
+      handler.next(response);
+      return;
+    }
+    super.onResponse(response, handler);
+  }
+}
+
 // State provider for UI to listen to active address changes
 final activeAddressProvider = StateProvider<ServerAddress?>((ref) => null);
+final probingAddressIdsProvider = StateProvider<Set<String>>((ref) => const {});
 
 /// Ensure an active address is ready before making network requests.
 /// Waits briefly for startup synchronization to avoid transient false negatives.
@@ -70,18 +90,45 @@ final ensureActiveAddressProvider = FutureProvider<ServerAddress>((ref) async {
   throw StateError('No active server address available');
 });
 
-// 自动回退开关 Provider
-final autoFallbackProvider = StateProvider<bool>((ref) => true);
+final autoFallbackProvider = StateNotifierProvider<AutoFallbackNotifier, bool>(
+  (ref) => AutoFallbackNotifier(),
+);
 
-// 初始化自动回退设置（从本地存储读取）
-final autoFallbackInitProvider = FutureProvider<bool>((ref) async {
-  final value = await LocalStorage.getAutoFallback();
-  ref.read(autoFallbackProvider.notifier).state = value;
-  // 同步到 AddressPool
-  ref.read(addressPoolProvider).autoFallback = value;
-  Logger.infoWithTag('API', 'autoFallback initialized: $value');
-  return value;
-});
+class AutoFallbackNotifier extends StateNotifier<bool> {
+  AutoFallbackNotifier() : super(true) {
+    unawaited(_restore());
+  }
+
+  bool _changed = false;
+  Future<void> _pendingSave = Future.value();
+
+  Future<void> _restore() async {
+    try {
+      final saved = await LocalStorage.getAutoFallback();
+      if (mounted && !_changed) state = saved;
+    } catch (error) {
+      Logger.warnWithTag(
+        'API',
+        'failed to load automatic route fallback',
+        error,
+      );
+    }
+  }
+
+  void setEnabled(bool enabled) {
+    _changed = true;
+    state = enabled;
+    _pendingSave = _pendingSave
+        .then((_) => LocalStorage.setAutoFallback(enabled))
+        .catchError((Object error) {
+          Logger.warnWithTag(
+            'API',
+            'failed to save automatic route fallback',
+            error,
+          );
+        });
+  }
+}
 
 // 2. AddressPool Provider
 // It listens to activeLibrary and updates addresses
@@ -99,9 +146,20 @@ final addressPoolProvider = Provider<AddressPool>((ref) {
     ),
   );
 
+  var disposed = false;
+  ref.onDispose(() {
+    disposed = true;
+    probeDio.close(force: true);
+  });
   final pool = AddressPool(
     probeDio,
+    onProbesChanged: (ids) {
+      scheduleMicrotask(() {
+        if (!disposed) ref.read(probingAddressIdsProvider.notifier).state = ids;
+      });
+    },
     onAddressUpdated: (addr) {
+      if (disposed) return;
       unawaited(
         ref.read(libraryRepositoryProvider).updateAddress(addr).catchError((e) {
           Logger.warnWithTag(
@@ -113,9 +171,10 @@ final addressPoolProvider = Provider<AddressPool>((ref) {
       );
     },
     onActiveAddressChanged: (addr) {
+      if (disposed) return;
       // Update UI state
       Future.microtask(() {
-        ref.read(activeAddressProvider.notifier).state = addr;
+        if (!disposed) ref.read(activeAddressProvider.notifier).state = addr;
       });
 
       if (addr != null) {
@@ -132,6 +191,9 @@ final addressPoolProvider = Provider<AddressPool>((ref) {
     },
   );
 
+  ref.listen(autoFallbackProvider, (_, enabled) {
+    pool.autoFallback = enabled;
+  }, fireImmediately: true);
   return pool;
 });
 
@@ -167,9 +229,6 @@ final connectivityMonitorProvider = Provider<ConnectivityMonitor>((ref) {
 });
 
 final networkManagerProvider = Provider<void>((ref) {
-  // 初始化自动回退设置
-  ref.watch(autoFallbackInitProvider);
-
   // 使用共享的 ConnectivityMonitor
   ref.watch(connectivityMonitorProvider);
 

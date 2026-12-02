@@ -13,6 +13,8 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   AudioPlayer get audioPlayer => _audioPlayer;
 
   // 用于通知外部的回调
+  Future<void> Function()? onPlay;
+  Future<void> Function()? onPause;
   Function()? onSkipToNext;
   Function()? onSkipToPrevious;
   Future<void> Function(Duration position)? onSeek;
@@ -89,18 +91,20 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   /// 更新媒体信息（歌曲切换时调用）
   @override
-  Future<void> updateMediaItem(MediaItem item) async {
+  Future<void> updateMediaItem(
+    MediaItem item, {
+    Duration position = Duration.zero,
+  }) async {
     mediaItem.add(item);
 
-    // 立即设置为播放状态，激活 MediaSession
     playbackState.add(
       playbackState.value.copyWith(
         controls: _getControls(),
         androidCompactActionIndices: const [0, 1, 2],
         systemActions: echoPlaybackSystemActions,
         processingState: AudioProcessingState.ready,
-        playing: true, // 关键：标记为正在播放
-        updatePosition: Duration.zero,
+        playing: _audioPlayer.playing,
+        updatePosition: position,
         bufferedPosition: Duration.zero,
         speed: 1.0,
       ),
@@ -112,13 +116,13 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   @override
   Future<void> play() async {
     Logger.info('AudioHandler: play');
-    await _audioPlayer.play();
+    await (onPlay?.call() ?? _audioPlayer.play());
   }
 
   @override
   Future<void> pause() async {
     Logger.info('AudioHandler: pause');
-    await _audioPlayer.pause();
+    await (onPause?.call() ?? _audioPlayer.pause());
   }
 
   @override

@@ -487,7 +487,7 @@ class _SongOptionRow extends StatelessWidget {
       onPressed: onPressed,
       onLongPress: onLongPress,
       minimumSize: Size(double.infinity, context.echoInteraction.songRowHeight),
-      child: Ink(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? accent.withValues(alpha: 0.1)
@@ -550,7 +550,7 @@ class _AddToPlaylistSheet extends ConsumerWidget {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.62,
         ),
-        child: playlistsAsync.when(
+        child: playlistsAsync.whenEchoContent(
           data: (playlists) {
             if (playlists.isEmpty) {
               return EchoEmptyState(

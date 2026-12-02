@@ -18,21 +18,29 @@ import '../core/utils/logger.dart';
 import '../core/utils/network_error_notifier.dart';
 import '../core/services/audio_handler_service.dart';
 
+import 'library_provider.dart';
+import 'listening_time_provider.dart';
 import 'music_provider.dart';
+import 'song_history_provider.dart';
 import 'api_provider.dart';
 import 'audio_quality_provider.dart';
 import 'download_provider.dart';
 import 'audio_cache_provider.dart';
 import 'crossfade_provider.dart';
+import 'replay_gain_provider.dart';
 import 'gd_music_provider.dart';
 import '../providers/auth_provider.dart';
 
 export 'player/player_state.dart';
+export 'player/sleep_timer_state.dart';
 export 'player/favorite_scrobble_handler.dart';
 export 'player/cache_manager_handler.dart';
 import 'player/player_state.dart';
+import 'player/playback_volume.dart';
+import 'player/sleep_timer_state.dart';
 import 'player/favorite_scrobble_handler.dart';
 import 'player/cache_manager_handler.dart';
+import 'player/media_item_artwork.dart';
 import 'player/player_seek_policy.dart';
 import 'player/transcoded_stream_seek.dart';
 
@@ -97,6 +105,10 @@ final playerProvider = StateNotifierProvider<PlayerNotifier, PlayerState>((
   return PlayerNotifier(ref);
 });
 
+final sleepTimerProvider = Provider<SleepTimerState>(
+  (ref) => ref.watch(playerProvider.select((player) => player.sleepTimer)),
+);
+
 /// 播放器状态管理器
 class PlayerNotifier extends StateNotifier<PlayerState> {
   final Ref _ref;
@@ -126,6 +138,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   Duration _sourcePositionOffset = Duration.zero;
   String? _forcedNextSongId;
   int? _forcedNextIndex;
+  // The target can move while a fade or preview URL resolution is in flight.
+  int? _pendingQueueIndex;
   ProcessingState? _lastProcessingStateForDebug;
   bool _isHandlingCompletion = false;
   String? _completionHandlingSongId;
@@ -137,11 +151,25 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   bool _syntheticPositionFallbackActive = false;
   int _playDebugSession = 0;
   bool _loggedDurationUnavailableForSong = false;
-  Timer? _fadeTimer;
-  Completer<void>? _fadeCompleter;
+  late final _volume = PlaybackVolume((value) {
+    final player = _audioPlayer;
+    if (player != null && player.volume != value) {
+      unawaited(player.setVolume(value));
+    }
+  });
+  bool _playRequested = false;
+  Timer? _sleepWakeup;
+  bool _stoppingForSleep = false;
+  static const _sleepFadeDuration = Duration(seconds: 3);
   static const Duration _playbackSessionPersistInterval = Duration(seconds: 2);
   Timer? _playbackSessionPersistTimer;
-  bool _isPersistingPlaybackSession = false;
+  late final Future<void> _audioReady;
+  Future<void> _audioStopped = Future.value();
+  static Future<void> _sessionWrites = Future.value();
+  String? _sessionLibraryId;
+  bool _restoredSourcePending = false;
+  int? _loadedPlaybackSession;
+  int? _lastRecordedSession;
   bool _isRestoringPlaybackSession = false;
   NetworkType _lastObservedNetworkType = NetworkType.none;
   bool _retryCurrentPlaybackOnReconnect = false;
@@ -152,6 +180,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   late final FavoriteScrobbleHandler _favoriteHandler;
+  late final ListeningTimeRecorder _listeningTime;
   late final CacheManagerHandler _cacheHandler;
 
   /// 动态获取最新的 API client
@@ -163,19 +192,60 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   PlayerNotifier(this._ref) : super(PlayerState()) {
     _favoriteHandler = FavoriteScrobbleHandler(_ref);
+    _listeningTime = _ref.read(listeningTimeRecorderProvider);
     _cacheHandler = CacheManagerHandler(_ref);
     _initConnectivityRetryHandling();
-    _init();
+    _audioReady = _init();
+    _ref.listen(replayGainSettingsProvider, (_, settings) {
+      if (_loadedSourceSongId == state.currentSong?.id) {
+        _updateTargetVolume(settings, smooth: state.isPlaying);
+      }
+    });
+    _ref.listen(
+      authStateProvider.select((auth) => auth.currentLibrary?.id),
+      (_, libraryId) => _switchPlaybackLibrary(libraryId),
+      fireImmediately: true,
+    );
+    _ref.listen(activeAddressProvider, (previous, address) {
+      if (_restoredSourcePending &&
+          address != null &&
+          address.libraryId == _sessionLibraryId &&
+          address.status == ServerAddressStatus.ok &&
+          (previous?.id != address.id || previous?.status != address.status)) {
+        unawaited(_updateMediaItemArtwork());
+      }
+    });
   }
 
   @override
   set state(PlayerState value) {
+    final previous = state;
     super.state = value;
+    if (_loadedSourceSongId != null &&
+        _loadedSourceSongId == value.currentSong?.id &&
+        (!identical(previous.currentSong, value.currentSong) ||
+            previous.prefersAlbumGain != value.prefersAlbumGain)) {
+      _updateTargetVolume(
+        _ref.read(replayGainSettingsProvider),
+        smooth: _loadedPlaybackSession == _playDebugSession && value.isPlaying,
+      );
+    }
     _schedulePersistPlaybackSession();
   }
 
+  void _updateTargetVolume(
+    ReplayGainSettings settings, {
+    required bool smooth,
+  }) {
+    final song = state.currentSong;
+    final target = song == null
+        ? 1.0
+        : settings.targetVolume(song, preferAlbum: state.prefersAlbumGain);
+    _volume.setTarget(target, smooth: smooth);
+  }
+
   /// 初始化播放器
-  void _init() async {
+  Future<void> _init() async {
     AudioPlayer player;
 
     // 初始化 AudioService（仅在移动平台，桌面端不支持且可能干扰播放）
@@ -193,6 +263,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         previous();
       };
       _audioHandler?.onSeek = seek;
+      _audioHandler?.onPlay = play;
+      _audioHandler?.onPause = pause;
     } catch (e) {
       Logger.warn('AudioService not available: $e');
       player = AudioPlayer(
@@ -210,10 +282,22 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       );
     }
 
+    if (!mounted) {
+      await player.dispose();
+      return;
+    }
     _audioPlayer = player;
 
     // 监听播放状态
     player.playingStream.listen((isPlaying) {
+      if (!mounted) return;
+      // An audio-focus interruption may finish after the sleep deadline.
+      // Honor the latest pause even if the platform tries to resume itself.
+      if (isPlaying && !_playRequested) {
+        unawaited(player.pause());
+        return;
+      }
+      if (_restoredSourcePending) return;
       _playDbg(
         'playingStream playing=$isPlaying '
         'processing=${player.processingState.name} '
@@ -223,12 +307,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         'buffered=${_logicalPlayerPosition(player.bufferedPosition)} '
         'song=${state.currentSong?.id}',
       );
-      if (mounted) state = state.copyWith(isPlaying: isPlaying);
+      final paused = state.isPlaying && !isPlaying;
+      state = state.copyWith(isPlaying: isPlaying);
+      if (paused) _persistPlaybackSession();
     });
 
     // 监听播放进度
     player.positionStream.listen((position) {
-      if (!mounted) return;
+      if (mounted) _checkSleepDeadline();
+      if (!mounted || _restoredSourcePending || state.currentSong == null) {
+        return;
+      }
 
       // A queued seek is the user's latest intent. While the next source is
       // still loading, just_audio may continue to report the previous source
@@ -273,7 +362,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     // 监听缓冲进度（仅在在线流式播放且非 LockCachingAudioSource 模式下使用）
     player.bufferedPositionStream.listen((buffered) {
-      if (mounted && _downloadProgressSubscription == null) {
+      if (mounted &&
+          !_restoredSourcePending &&
+          _downloadProgressSubscription == null) {
         if (_shouldPreserveSeekPosition()) return;
         // 本地文件（下载/缓存）的 bufferedPositionStream 仅反映解码缓冲窗口，
         // 不代表文件可用进度，应跳过以保持 100%。
@@ -291,7 +382,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     });
     // 监听总时长
     player.durationStream.listen((duration) {
-      if (mounted) {
+      if (mounted && !_restoredSourcePending) {
         if (duration != null && duration > Duration.zero) {
           if (_shouldPreserveSeekPosition() && _seekByReloadStream) {
             _playDbg(
@@ -338,6 +429,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     // 监听播放完成
     player.playerStateStream.listen((playerState) {
+      if (!mounted || _restoredSourcePending) return;
+      _recordHistoryIfPlaying();
       if (mounted && state.processingState != playerState.processingState) {
         state = state.copyWith(processingState: playerState.processingState);
       }
@@ -371,6 +464,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         final completedSongId = state.currentSong?.id;
         final shouldHandle =
             completedSongId != null &&
+            _loadedPlaybackSession == _playDebugSession &&
             (!_isHandlingCompletion ||
                 _completionHandlingSongId != completedSongId);
         if (shouldHandle) {
@@ -387,10 +481,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
     });
 
-    // 监听循环模式
-    player.loopModeStream.listen((loopMode) {
-      if (mounted) state = state.copyWith(loopMode: loopMode);
-    });
+    // We load one audio source at a time. All loop modes are applied in
+    // _onSongCompleted so the current track can scrobble and stop at its end.
 
     // 监听随机模式
     player.shuffleModeEnabledStream.listen((enabled) {
@@ -405,8 +497,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
     });
 
-    await _restorePlaybackMode();
-    await _restorePlaybackSession();
+    await Future.wait([
+      _restorePlaybackMode(),
+      _ref.read(replayGainSettingsProvider.notifier).ready,
+    ]);
   }
 
   void _initConnectivityRetryHandling() {
@@ -495,7 +589,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
 
     _retryingCurrentPlayback = true;
-    final retryAutoPlay = _pendingRetryAutoPlay;
+    final retryAutoPlay = _pendingRetryAutoPlay && _playRequested;
     final retryPreview = _pendingRetryIsPreview || song.isPreview;
     _playDbg(
       'retry current playback on connectivity change '
@@ -521,6 +615,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         queue: retryQueue,
         index: retryIndex,
         autoPlay: retryAutoPlay,
+        startPosition: state.position,
       );
     } catch (e) {
       Logger.warnWithTag(
@@ -538,12 +633,25 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     Song song, {
     List<Song>? queue,
     int? index,
+    bool? albumQueue,
     bool recordShuffleHistory = false,
     bool clearShuffleForwardHistory = false,
     bool autoPlay = true,
+    Duration startPosition = Duration.zero,
   }) async {
-    final playQueue = queue ?? [song];
-    final playIndex = index ?? 0;
+    if (_sessionLibraryId == null) return;
+    _playRequested = autoPlay;
+    final fromAlbum =
+        albumQueue ?? (identical(queue, state.queue) && state.albumQueue);
+    final debugSession = ++_playDebugSession;
+    _pendingQueueIndex = identical(queue, state.queue) ? index : null;
+    await _audioReady;
+    await _audioStopped;
+    if (!mounted || _playDebugSession != debugSession) return;
+    _restoredSourcePending = false;
+    final queuedIndex = _pendingQueueIndex;
+    final playQueue = queuedIndex == null ? queue ?? [song] : state.queue;
+    final playIndex = queuedIndex ?? index ?? 0;
     _syncShuffleHistoryBeforeSongChange(
       nextSong: song,
       nextQueue: playQueue,
@@ -558,11 +666,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         queue: playQueue,
         index: playIndex,
         autoPlay: autoPlay,
+        startPosition: startPosition,
+        debugSession: debugSession,
+        albumQueue: fromAlbum,
       );
       return;
     }
 
-    final debugSession = ++_playDebugSession;
     _transportRequestGeneration += 1;
     bool isCurrentSession() =>
         _isPlaybackContextCurrent(session: debugSession, songId: song.id);
@@ -583,13 +693,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       );
 
       // 淡出当前歌曲（如果启用了淡入淡出）
-      await _fadeOut(debugSession);
+      await _fadeOut();
       if (_playDebugSession != debugSession) return;
       if (!autoPlay) {
-        _cancelFade();
         await _audioPlayer?.pause();
-        await _audioHandler?.pause();
         if (_playDebugSession != debugSession) return;
+        _cancelFade();
       }
 
       _downloadProgressSubscription?.cancel();
@@ -615,14 +724,23 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           ? Duration(seconds: song.duration!)
           : Duration.zero;
 
+      _isRestoringPlaybackSession = false;
+      final liveIndex = _pendingQueueIndex;
+      _pendingQueueIndex = null;
       state = state.copyWith(
         currentSong: song,
-        queue: playQueue,
-        currentIndex: playIndex,
-        position: Duration.zero,
+        albumQueue: liveIndex == null ? fromAlbum : state.albumQueue,
+        queue: liveIndex == null ? playQueue : state.queue,
+        currentIndex: liveIndex ?? playIndex,
+        position: startPosition,
         duration: initialDuration, // 使用歌曲元数据的时长
         currentBitRateKbps: 0,
       );
+
+      if (startPosition > Duration.zero) {
+        _pendingSeekSongId = song.id;
+        _pendingSeekPosition = startPosition;
+      }
 
       // 更新通知栏媒体信息
       _updateMediaItem(song);
@@ -1106,6 +1224,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
     } catch (e) {
       Logger.error('Failed to play song', e);
+      if (_playDebugSession == debugSession) _pendingQueueIndex = null;
       _seekDbg('playSong failed song=${song.id} err=$e');
 
       // 如果在重试前用户已切歌（新的 playSong 被调用），放弃本次重试
@@ -1433,7 +1552,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           state.currentSong?.id != song.id) {
         return;
       }
-      _updateMediaItem(song);
+      unawaited(_updateMediaItemArtwork());
       await _enrichSongMetadata(song.id, session);
     }());
   }
@@ -1442,11 +1561,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     required int session,
     required String reason,
   }) {
+    final dio = _apiClient.dio;
     final pool = _ref.read(addressPoolProvider);
     final active = pool.activeAddress ?? _ref.read(activeAddressProvider);
-    if (active == null) return null;
+    if (active == null ||
+        active.libraryId != _sessionLibraryId ||
+        _ref.read(activeLibraryProvider)?.id != _sessionLibraryId) {
+      return null;
+    }
 
-    final dio = _apiClient.dio;
     if (dio.options.baseUrl != active.url) {
       dio.options.baseUrl = active.url;
       Logger.infoWithTag('API', 'switched base URL to: ${active.url}');
@@ -1471,7 +1594,21 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     _playDbg('sid=$session active_address_wait start reason=$reason');
     try {
-      final ensured = await _ref.read(ensureActiveAddressProvider.future);
+      var ensured = await _ref.read(ensureActiveAddressProvider.future);
+      if (!mounted || session != _playDebugSession) return null;
+      if (ensured.libraryId != _sessionLibraryId) {
+        final fresh = await _ref.read(addressPoolProvider).probeAll();
+        if (!mounted ||
+            session != _playDebugSession ||
+            fresh == null ||
+            fresh.libraryId != _sessionLibraryId) {
+          return null;
+        }
+        ensured = fresh;
+      }
+      if (_ref.read(activeLibraryProvider)?.id != _sessionLibraryId) {
+        return null;
+      }
       final dio = _apiClient.dio;
       if (dio.options.baseUrl != ensured.url) {
         dio.options.baseUrl = ensured.url;
@@ -1525,17 +1662,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 更新通知栏媒体信息
   void _updateMediaItem(Song song) {
-    if (_audioHandler == null) return;
-
-    final previewCover = song.previewCoverUrl?.trim();
-    final coverArtUrl =
-        song.isPreview && previewCover != null && previewCover.isNotEmpty
-        ? previewCover
-        : (song.coverArt != null
-              ? _apiClient.getCoverArtUrl(song.coverArt!, size: 300)
-              : null);
-    final safeCoverArtUrl = coverArtUrl?.trim();
-
+    final handler = _audioHandler;
+    if (handler == null) return;
     final mediaItem = MediaItem(
       id: song.id,
       title: song.title,
@@ -1544,12 +1672,55 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       duration: song.duration != null
           ? Duration(seconds: song.duration!)
           : null,
-      artUri: safeCoverArtUrl != null && safeCoverArtUrl.isNotEmpty
-          ? Uri.parse(safeCoverArtUrl)
-          : null,
     );
+    handler.updateMediaItem(mediaItem, position: state.position);
+    unawaited(_updateMediaItemArtwork());
+  }
 
-    _audioHandler?.updateMediaItem(mediaItem);
+  Future<void> _updateMediaItemArtwork() async {
+    final handler = _audioHandler;
+    final libraryId = _sessionLibraryId;
+    final song = state.currentSong;
+    if (handler == null || libraryId == null || song == null) return;
+    final item = handler.mediaItem.value;
+    if (item == null || item.id != song.id || item.artUri != null) return;
+    final session = _playDebugSession;
+    try {
+      final address = _ref.read(activeAddressProvider);
+      final hasRoute =
+          address?.libraryId == libraryId &&
+          address?.status == ServerAddressStatus.ok;
+      final uri = await loadMediaItemArtwork(
+        song: song,
+        libraryId: libraryId,
+        cache: AudioService.cacheManager,
+        cacheOnly: _restoredSourcePending && !hasRoute,
+        serverCoverUrl: (id) {
+          if (!_isPlaybackContextCurrent(session: session, songId: song.id)) {
+            return null;
+          }
+          final client = _apiClient;
+          final library = client.library;
+          if (library == null ||
+              library.id != libraryId ||
+              !library.addresses.any(
+                (address) => address.url == client.dio.options.baseUrl,
+              )) {
+            return null;
+          }
+          return client.getCoverArtUrl(id, size: playerArtworkSize);
+        },
+      );
+      if (uri != null &&
+          _isPlaybackContextCurrent(session: session, songId: song.id) &&
+          identical(handler.mediaItem.value, item)) {
+        handler.mediaItem.add(item.copyWith(artUri: uri));
+      }
+    } catch (error) {
+      Logger.debug(
+        'Media session artwork unavailable for song ${song.id}: ${error.runtimeType}',
+      );
+    }
   }
 
   /// 异步补充歌曲元数据（格式/码率/位深/采样率/声道数），不阻塞播放流程。
@@ -1562,7 +1733,14 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       final current = state.currentSong;
       if (current == null || current.id != songId) return;
       // 仅在缺失时补充
+      final coverArt = current.coverArt?.trim();
+      final hasNewCover =
+          (coverArt == null || coverArt.isEmpty) &&
+          fullSong.coverArt?.trim().isNotEmpty == true;
+      final gain = ReplayGain.merge(current.replayGain, fullSong.replayGain);
       final needsUpdate =
+          hasNewCover ||
+          !identical(gain, current.replayGain) ||
           current.suffix == null ||
           current.bitRate == null ||
           current.bitDepth == null ||
@@ -1570,6 +1748,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           current.channelCount == null;
       if (!needsUpdate) return;
       final enriched = current.copyWith(
+        replayGain: gain,
+        coverArt: hasNewCover ? fullSong.coverArt : current.coverArt,
         suffix: current.suffix ?? fullSong.suffix,
         bitRate: current.bitRate ?? fullSong.bitRate,
         bitDepth: current.bitDepth ?? fullSong.bitDepth,
@@ -1578,6 +1758,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       );
       if (mounted && state.currentSong?.id == songId) {
         state = state.copyWith(currentSong: enriched);
+        if (hasNewCover) unawaited(_updateMediaItemArtwork());
         // 同步更新队列中的歌曲对象
         final idx = state.currentIndex;
         if (idx >= 0 &&
@@ -1615,27 +1796,37 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// just_audio 的 play() Future 会在暂停/结束时才完成，不能在切歌流程里 await。
   void _startPlayback({bool fadeIn = true}) {
     final player = _audioPlayer;
-    if (player == null) return;
+    _checkSleepDeadline();
+    if (player == null || !_playRequested) return;
+    if (fadeIn) _volume.fadeIn(_halfCrossfade);
     unawaited(
       player.play().catchError((error) {
         Logger.warn('Failed to start playback', error);
       }),
     );
-    if (fadeIn) {
-      _fadeIn();
-    }
   }
 
   Future<void> _syncPlaybackAfterSourceReady({required bool autoPlay}) async {
-    if (autoPlay) {
-      _startPlayback();
+    final session = _playDebugSession;
+    final transport = _transportRequestGeneration;
+    if (autoPlay && _playRequested) {
+      await _applyPendingSeekIfNeeded();
+      if (mounted &&
+          _playDebugSession == session &&
+          _transportRequestGeneration == transport) {
+        _startPlayback();
+      }
       return;
     }
 
-    _cancelFade();
     await _audioPlayer?.pause();
-    await _audioHandler?.pause();
-    if (mounted && state.isPlaying) {
+    if (!mounted ||
+        _playDebugSession != session ||
+        _transportRequestGeneration != transport) {
+      return;
+    }
+    _cancelFade();
+    if (state.isPlaying) {
       state = state.copyWith(isPlaying: false);
     }
   }
@@ -1644,109 +1835,107 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   // 淡入淡出
   // ---------------------------------------------------------------------------
 
-  /// 取消正在进行的淡入淡出动画并将音量恢复为 1.0
-  void _cancelFade() {
-    _fadeTimer?.cancel();
-    _fadeTimer = null;
-    final completer = _fadeCompleter;
-    _fadeCompleter = null;
-    if (completer != null && !completer.isCompleted) {
-      completer.complete();
+  Duration get _halfCrossfade =>
+      Duration(milliseconds: _ref.read(crossfadeDurationMsProvider) ~/ 2);
+
+  void _cancelFade() => _volume.restore();
+
+  Future<void> _fadeOut() async {
+    final duration = _halfCrossfade;
+    if (duration > Duration.zero && _audioPlayer?.playing == true) {
+      await _volume.fadeOut(duration);
     }
-    _audioPlayer?.setVolume(1.0);
   }
 
-  /// 淡出当前正在播放的歌曲。
-  /// 如果用户未启用淡入淡出或当前未在播放，则立即返回。
-  Future<void> _fadeOut(int session) async {
-    _cancelFade();
-    final durationMs = _ref.read(crossfadeDurationMsProvider);
-    if (durationMs <= 0) return;
-    final player = _audioPlayer;
-    if (player == null || !player.playing) return;
-
-    // 淡出只使用一半时长，另一半留给淡入
-    final fadeMs = durationMs ~/ 2;
-    const stepMs = 20;
-    final steps = (fadeMs / stepMs).ceil().clamp(1, 500);
-    final volumeStep = 1.0 / steps;
-    var currentVolume = 1.0;
-
-    _playDbg('sid=$session fadeOut start durationMs=$fadeMs steps=$steps');
-
-    final completer = Completer<void>();
-    _fadeCompleter = completer;
-    _fadeTimer = Timer.periodic(const Duration(milliseconds: stepMs), (timer) {
-      // 会话已变（用户快速切歌）→ 立即中止
-      if (_playDebugSession != session) {
-        timer.cancel();
-        _fadeTimer = null;
-        if (identical(_fadeCompleter, completer)) {
-          _fadeCompleter = null;
-        }
-        player.setVolume(0.0);
-        if (!completer.isCompleted) completer.complete();
-        return;
-      }
-      currentVolume = (currentVolume - volumeStep).clamp(0.0, 1.0);
-      player.setVolume(currentVolume);
-      if (currentVolume <= 0.0) {
-        timer.cancel();
-        _fadeTimer = null;
-        if (identical(_fadeCompleter, completer)) {
-          _fadeCompleter = null;
-        }
-        _playDbg('sid=$session fadeOut complete');
-        if (!completer.isCompleted) completer.complete();
-      }
-    });
-
-    return completer.future;
+  void setSleepTimer(Duration duration) {
+    if (state.currentSong == null || duration <= Duration.zero) return;
+    _setSleepTimer(SleepTimerState(deadlineAt: DateTime.now().add(duration)));
   }
 
-  /// 淡入新歌曲：从 0.0 渐变到 1.0
-  void _fadeIn() {
-    _cancelFade();
-    final durationMs = _ref.read(crossfadeDurationMsProvider);
-    if (durationMs <= 0) {
-      _audioPlayer?.setVolume(1.0);
+  void setSleepTimerEndOfTrack() {
+    if (state.currentSong != null) {
+      _setSleepTimer(const SleepTimerState(endOfTrack: true));
+    }
+  }
+
+  void extendSleepTimer() {
+    if (!state.sleepTimer.isActive) return;
+    final now = DateTime.now();
+    final deadline = state.sleepTimer.deadlineAt;
+    final start = deadline != null && deadline.isAfter(now) ? deadline : now;
+    _setSleepTimer(
+      SleepTimerState(deadlineAt: start.add(const Duration(minutes: 15))),
+    );
+  }
+
+  void cancelSleepTimer() {
+    if (state.sleepTimer.isActive) _setSleepTimer(const SleepTimerState());
+  }
+
+  void _setSleepTimer(SleepTimerState timer) {
+    _sleepWakeup?.cancel();
+    _sleepWakeup = null;
+    _stoppingForSleep = false;
+    state = state.copyWith(sleepTimer: timer);
+    _volume.setSleepLevel(1);
+    _checkSleepDeadline();
+  }
+
+  void _checkSleepDeadline() {
+    final timer = state.sleepTimer;
+    final deadline = timer.deadlineAt;
+    if (deadline == null || _stoppingForSleep) return;
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      _volume.setSleepLevel(0);
+      unawaited(_pauseForSleep(timer));
       return;
     }
-    final player = _audioPlayer;
-    if (player == null) return;
+    Duration next;
+    if (remaining > _sleepFadeDuration) {
+      if (_sleepWakeup?.isActive == true) return;
+      next = remaining - _sleepFadeDuration;
+    } else {
+      _volume.setSleepLevel(
+        remaining.inMicroseconds / _sleepFadeDuration.inMicroseconds,
+      );
+      const step = Duration(milliseconds: 40);
+      next = remaining < step ? remaining : step;
+    }
+    _sleepWakeup?.cancel();
+    _sleepWakeup = Timer(next, _checkSleepDeadline);
+  }
 
-    // 淡入使用另一半时长
-    final fadeMs = durationMs ~/ 2;
-    const stepMs = 20;
-    final steps = (fadeMs / stepMs).ceil().clamp(1, 500);
-    final volumeStep = 1.0 / steps;
-    var currentVolume = 0.0;
-    player.setVolume(0.0);
-
-    final session = _playDebugSession;
-    _playDbg('sid=$session fadeIn start durationMs=$fadeMs steps=$steps');
-
-    _fadeTimer = Timer.periodic(const Duration(milliseconds: stepMs), (timer) {
-      if (_playDebugSession != session) {
-        timer.cancel();
-        _fadeTimer = null;
-        player.setVolume(1.0);
-        return;
+  Future<void> _pauseForSleep(SleepTimerState timer) async {
+    if (_stoppingForSleep) return;
+    _stoppingForSleep = true;
+    _playRequested = false;
+    ++_transportRequestGeneration;
+    _sleepWakeup?.cancel();
+    _clearCurrentPlaybackRetry(reason: 'sleep_timer');
+    try {
+      await _audioPlayer?.pause();
+    } finally {
+      if (mounted && identical(state.sleepTimer, timer)) {
+        _cancelFade();
+        cancelSleepTimer();
       }
-      currentVolume = (currentVolume + volumeStep).clamp(0.0, 1.0);
-      player.setVolume(currentVolume);
-      if (currentVolume >= 1.0) {
-        timer.cancel();
-        _fadeTimer = null;
-        _playDbg('sid=$session fadeIn complete');
-      }
-    });
+    }
   }
 
   /// 播放队列
-  Future<void> playQueue(List<Song> songs, {int startIndex = 0}) async {
+  Future<void> playQueue(
+    List<Song> songs, {
+    int startIndex = 0,
+    bool albumQueue = false,
+  }) async {
     if (songs.isEmpty) return;
-    await playSong(songs[startIndex], queue: songs, index: startIndex);
+    await playSong(
+      songs[startIndex],
+      queue: songs,
+      index: startIndex,
+      albumQueue: albumQueue,
+    );
   }
 
   /// 播放试听歌曲。
@@ -1758,9 +1947,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     Song song, {
     required List<Song> queue,
     required int index,
+    required int debugSession,
+    required bool albumQueue,
+    required Duration startPosition,
     bool autoPlay = true,
   }) async {
-    final debugSession = ++_playDebugSession;
     _transportRequestGeneration += 1;
     bool isCurrentSession() =>
         _isPlaybackContextCurrent(session: debugSession, songId: song.id);
@@ -1775,6 +1966,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     } catch (e) {
       Logger.error('Failed to resolve preview song', e);
       if (_playDebugSession == debugSession) {
+        _pendingQueueIndex = null;
         NetworkErrorNotifier.show('试听链接解析失败');
       }
       return;
@@ -1783,20 +1975,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     final streamUrl = resolvedSong.previewStreamUrl?.trim() ?? '';
     final previewHeaders = resolvedSong.previewRequestHeaders;
-    final previewQueue = resolvePreviewPlaybackQueue(
-      queue: queue,
-      preferredIndex: index,
-      unresolvedSong: song,
-      resolvedSong: resolvedSong,
-    );
-    final playQueue = previewQueue.queue;
-    final playIndex = previewQueue.index;
-
+    await _fadeOut();
+    if (_playDebugSession != debugSession) return;
     if (!autoPlay) {
-      _cancelFade();
       await _audioPlayer?.pause();
-      await _audioHandler?.pause();
       if (_playDebugSession != debugSession) return;
+      _cancelFade();
     }
 
     _downloadProgressSubscription?.cancel();
@@ -1821,15 +2005,31 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         ? Duration(seconds: resolvedSong.duration!)
         : Duration.zero;
 
+    _isRestoringPlaybackSession = false;
+    final liveIndex = _pendingQueueIndex;
+    _pendingQueueIndex = null;
+    final previewQueue = resolvePreviewPlaybackQueue(
+      queue: liveIndex == null ? queue : state.queue,
+      preferredIndex: liveIndex ?? index,
+      unresolvedSong: song,
+      resolvedSong: resolvedSong,
+    );
+    final playQueue = previewQueue.queue;
+    final playIndex = previewQueue.index;
     state = state.copyWith(
       currentSong: resolvedSong,
+      albumQueue: liveIndex == null ? albumQueue : state.albumQueue,
       queue: playQueue,
       currentIndex: playIndex,
-      position: Duration.zero,
+      position: startPosition,
       duration: initialDuration,
       currentBitRateKbps: 0,
     );
 
+    if (startPosition > Duration.zero) {
+      _pendingSeekSongId = resolvedSong.id;
+      _pendingSeekPosition = startPosition;
+    }
     _updateMediaItem(resolvedSong);
 
     try {
@@ -1948,62 +2148,39 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 暂停（带淡出）
   Future<void> pause() async {
+    _playRequested = false;
     final playbackSession = _playDebugSession;
-    final transportRequest = ++_transportRequestGeneration;
-    final durationMs = _ref.read(crossfadeDurationMsProvider);
-    if (durationMs > 0 && state.isPlaying) {
-      await _fadeOutForPause();
-      if (_playDebugSession != playbackSession ||
-          _transportRequestGeneration != transportRequest) {
-        return;
-      }
-    }
-    await _audioPlayer?.pause();
-    if (_playDebugSession != playbackSession ||
-        _transportRequestGeneration != transportRequest) {
+    final transport = ++_transportRequestGeneration;
+    await _fadeOut();
+    if (!mounted ||
+        playbackSession != _playDebugSession ||
+        transport != _transportRequestGeneration) {
       return;
     }
-    await _audioHandler?.pause();
+    await _audioPlayer?.pause();
+    if (mounted && transport == _transportRequestGeneration) _cancelFade();
   }
 
-  /// 播放（从暂停恢复，不使用淡入——淡入淡出仅用于切歌）
+  /// 恢复暂停的曲目；已自然播完的曲目从头开始。
   Future<void> play() {
-    _transportRequestGeneration += 1;
-    _cancelFade(); // 取消任何进行中的淡入淡出，恢复音量到 1.0
+    final song = state.currentSong;
+    if (song == null) return Future.value();
+    if (_stoppingForSleep) cancelSleepTimer();
+    _playRequested = true;
+    final completed =
+        _audioPlayer?.processingState == ProcessingState.completed;
+    if (_restoredSourcePending || _loadedSourceSongId != song.id || completed) {
+      return playSong(
+        song,
+        queue: state.queue,
+        index: state.currentIndex,
+        startPosition: completed ? Duration.zero : state.position,
+      );
+    }
+    ++_transportRequestGeneration;
+    _cancelFade();
     _startPlayback(fadeIn: false);
     return Future<void>.value();
-  }
-
-  /// 暂停前的淡出：音量降到 0 后返回，由 pause() 执行实际暂停。
-  Future<void> _fadeOutForPause() async {
-    _cancelFade();
-    final durationMs = _ref.read(crossfadeDurationMsProvider);
-    if (durationMs <= 0) return;
-    final player = _audioPlayer;
-    if (player == null || !player.playing) return;
-
-    final fadeMs = durationMs ~/ 2;
-    const stepMs = 20;
-    final steps = (fadeMs / stepMs).ceil().clamp(1, 500);
-    final volumeStep = 1.0 / steps;
-    var currentVolume = 1.0;
-
-    final completer = Completer<void>();
-    _fadeCompleter = completer;
-    _fadeTimer = Timer.periodic(const Duration(milliseconds: stepMs), (timer) {
-      currentVolume = (currentVolume - volumeStep).clamp(0.0, 1.0);
-      player.setVolume(currentVolume);
-      if (currentVolume <= 0.0) {
-        timer.cancel();
-        _fadeTimer = null;
-        if (identical(_fadeCompleter, completer)) {
-          _fadeCompleter = null;
-        }
-        if (!completer.isCompleted) completer.complete();
-      }
-    });
-
-    return completer.future;
   }
 
   /// 上一首
@@ -2115,6 +2292,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 跳转到指定位置
   Future<void> seek(Duration position) async {
+    if (_restoredSourcePending) {
+      state = state.copyWith(position: _normalizeSeekPosition(position));
+      _persistPlaybackSession();
+      return;
+    }
     final player = _audioPlayer;
     final currentSongId = state.currentSong?.id;
     if (player == null || currentSongId == null) return;
@@ -2192,7 +2374,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 设置循环模式
   Future<void> setLoopMode(LoopMode mode) async {
-    await _audioPlayer?.setLoopMode(mode);
     if (mounted) {
       state = state.copyWith(loopMode: mode);
     }
@@ -2260,7 +2441,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       case PlaybackMode.shuffle:
         // 队列是手动切歌而非播放器内建列表。
         // 在随机模式使用 LoopMode.off，避免底层播放器自动重放当前单曲。
-        await _audioPlayer?.setLoopMode(LoopMode.off);
         await _audioPlayer?.setShuffleModeEnabled(true);
         _resetShuffleHistory(updateState: false);
         if (mounted) {
@@ -2275,7 +2455,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         // 队列切歌由外层状态机驱动，Repeat All 用 LoopMode.off
         // 避免底层播放器在单音源下自动回放当前曲目。
         await _audioPlayer?.setShuffleModeEnabled(false);
-        await _audioPlayer?.setLoopMode(LoopMode.off);
         _resetShuffleHistory(updateState: false);
         if (mounted) {
           state = state.copyWith(
@@ -2287,7 +2466,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         break;
       case PlaybackMode.repeatOne:
         await _audioPlayer?.setShuffleModeEnabled(false);
-        await _audioPlayer?.setLoopMode(LoopMode.one);
         _resetShuffleHistory(updateState: false);
         if (mounted) {
           state = state.copyWith(
@@ -2341,20 +2519,64 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
-  void _schedulePersistPlaybackSession({bool immediate = false}) {
-    if (!mounted || _isRestoringPlaybackSession) return;
+  void _switchPlaybackLibrary(String? libraryId) {
+    if (_sessionLibraryId == libraryId) return;
+    cancelSleepTimer();
+    _playRequested = false;
+    _playbackSessionPersistTimer?.cancel();
+    _playbackSessionPersistTimer = null;
+    final hadLibrary = _sessionLibraryId != null;
+    _persistPlaybackSession();
+    _sessionLibraryId = libraryId;
+    _isRestoringPlaybackSession = true;
+    _restoredSourcePending = false;
+    final generation = ++_playDebugSession;
+    _pendingQueueIndex = null;
+    ++_transportRequestGeneration;
+    _cancelFade();
+    _replaceDownloadProgressSubscription(null);
+    _clearPendingSeek();
+    _clearStreamContext();
+    _invalidateLoadedSource(reason: 'library_changed');
+    _invalidateSeekRequests();
+    _clearForcedNext();
+    _resetShuffleHistory(updateState: false);
+    _clearCurrentPlaybackRetry(reason: 'library_changed');
+    _usingLockCachingSource = false;
+    _currentStreamUrl = null;
+    state = PlayerState(
+      loopMode: state.loopMode,
+      shuffleEnabled: state.shuffleEnabled,
+    );
+    final player = _audioPlayer;
+    if (player != null && hadLibrary) {
+      _audioHandler?.mediaItem.add(null);
+      _audioStopped = Future.wait([_audioStopped, player.stop()]).then<void>(
+        (_) {},
+        onError: (Object e) {
+          Logger.warnWithTag(
+            _playerLogTag,
+            'failed to stop outgoing library',
+            e,
+          );
+        },
+      );
+    }
+    if (libraryId != null) {
+      unawaited(_restorePlaybackSession(libraryId, generation));
+    }
+  }
 
-    if (immediate) {
-      _playbackSessionPersistTimer?.cancel();
-      _playbackSessionPersistTimer = null;
-      unawaited(_persistPlaybackSession());
+  void _schedulePersistPlaybackSession() {
+    if (!mounted ||
+        _isRestoringPlaybackSession ||
+        _sessionLibraryId == null ||
+        _playbackSessionPersistTimer != null) {
       return;
     }
-
-    if (_playbackSessionPersistTimer != null) return;
     _playbackSessionPersistTimer = Timer(_playbackSessionPersistInterval, () {
       _playbackSessionPersistTimer = null;
-      unawaited(_persistPlaybackSession());
+      _persistPlaybackSession();
     });
   }
 
@@ -2380,8 +2602,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     final normalizedPosition = _normalizeSeekPosition(state.position);
     return {
-      'version': 1,
+      'version': 2,
       'queue': queue.map((song) => song.toJson()).toList(growable: false),
+      'albumQueue': state.albumQueue,
       'currentIndex': currentIndex,
       'currentSongId': queue[currentIndex].id,
       'positionMs': normalizedPosition.inMilliseconds,
@@ -2390,77 +2613,65 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     };
   }
 
-  Future<void> _persistPlaybackSession() async {
-    if (!mounted ||
-        _isRestoringPlaybackSession ||
-        _isPersistingPlaybackSession) {
-      return;
-    }
-
-    _isPersistingPlaybackSession = true;
-    try {
-      final payload = _buildPlaybackSessionPayload();
-      if (payload == null) {
-        await LocalStorage.clearPlaybackSession();
-        return;
-      }
-      await LocalStorage.savePlaybackSession(payload);
-    } catch (e) {
-      Logger.warnWithTag(
-        _playerLogTag,
-        'failed to persist playback session',
-        e,
-      );
-    } finally {
-      _isPersistingPlaybackSession = false;
-    }
+  void _persistPlaybackSession() {
+    final libraryId = _sessionLibraryId;
+    if (!mounted || libraryId == null || _isRestoringPlaybackSession) return;
+    final payload = _buildPlaybackSessionPayload();
+    _sessionWrites = _sessionWrites
+        .then(
+          (_) => payload == null
+              ? LocalStorage.clearPlaybackSession(libraryId)
+              : LocalStorage.savePlaybackSession(libraryId, payload),
+        )
+        .catchError((Object e) {
+          Logger.warnWithTag(
+            _playerLogTag,
+            'failed to persist playback session',
+            e,
+          );
+        });
   }
 
-  Future<void> _restorePlaybackSession() async {
-    if (!mounted) return;
-    var restored = false;
-    _isRestoringPlaybackSession = true;
-
+  Future<void> _restorePlaybackSession(String libraryId, int generation) async {
+    bool isCurrent() => mounted && _playDebugSession == generation;
     try {
-      final session = await LocalStorage.getPlaybackSession();
-      if (session == null) return;
+      await Future.wait([_sessionWrites, _audioReady, _audioStopped]);
+      if (!isCurrent()) return;
+      final session = await LocalStorage.getPlaybackSession(libraryId);
+      if (!isCurrent() || session == null) return;
 
       final queue = _parsePlaybackSessionQueue(session['queue']);
-      if (queue.isEmpty) {
-        await LocalStorage.clearPlaybackSession();
-        return;
-      }
-
-      final preferredIndex = _parseStoredInt(session['currentIndex']) ?? 0;
-      final currentSongId = session['currentSongId']?.toString();
-      final restoredIndex = _resolveRestoredQueueIndex(
+      if (queue.isEmpty) return;
+      final index = _resolveRestoredQueueIndex(
         queue: queue,
-        preferredIndex: preferredIndex,
-        currentSongId: currentSongId,
+        preferredIndex: _parseStoredInt(session['currentIndex']) ?? 0,
+        currentSongId: session['currentSongId']?.toString(),
       );
-      final storedPositionMs = _parseStoredInt(session['positionMs']) ?? 0;
-      final restoredPosition = Duration(milliseconds: max(0, storedPositionMs));
-      final wasPlaying = session['isPlaying'] == true;
+      final song = queue[index];
+      final storedMs = max(0, _parseStoredInt(session['positionMs']) ?? 0);
+      final duration = Duration(seconds: song.duration ?? 0);
+      final position = Duration(
+        milliseconds: duration > Duration.zero
+            ? min(duration.inMilliseconds, storedMs)
+            : storedMs,
+      );
+      // Restore immediately. Artwork can refresh once the library is reachable,
+      // while opening the audio source waits for the next play action.
+      _restoredSourcePending = true;
+      state = state.copyWith(
+        currentSong: song,
+        queue: queue,
+        albumQueue: session['albumQueue'] == true,
+        currentIndex: index,
+        position: position,
+        duration: duration,
+        isPlaying: false,
+      );
+      _updateMediaItem(song);
       Logger.infoWithTag(
         _playerLogTag,
-        'restoring playback session queue=${queue.length} '
-        'index=$restoredIndex posMs=${restoredPosition.inMilliseconds} '
-        'wasPlaying=$wasPlaying',
+        'restored library=$libraryId queue=${queue.length} index=$index',
       );
-      await playSong(
-        queue[restoredIndex],
-        queue: queue,
-        index: restoredIndex,
-        autoPlay: false,
-      );
-      if (restoredPosition > Duration.zero) {
-        await seek(restoredPosition);
-      }
-      // 安全策略：恢复会话后始终暂停，避免未确认自动播放出声。
-      await pause();
-
-      Logger.infoWithTag(_playerLogTag, 'playback session restored');
-      restored = true;
     } catch (e) {
       Logger.warnWithTag(
         _playerLogTag,
@@ -2468,11 +2679,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         e,
       );
     } finally {
-      _isRestoringPlaybackSession = false;
-    }
-
-    if (restored) {
-      _schedulePersistPlaybackSession(immediate: true);
+      if (isCurrent()) _isRestoringPlaybackSession = false;
     }
   }
 
@@ -2747,6 +2954,62 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _forcedNextIndex = null;
   }
 
+  void _remapQueueReferences(int? Function(int) mapIndex) {
+    for (final history in [_shuffleBackHistory, _shuffleForwardHistory]) {
+      for (var i = history.length - 1; i >= 0; i--) {
+        final entry = history[i];
+        final index = mapIndex(entry.preferredIndex);
+        if (index == null) {
+          history.removeAt(i);
+        } else if (index != entry.preferredIndex) {
+          history[i] = ShuffleHistoryEntry(
+            songId: entry.songId,
+            preferredIndex: index,
+          );
+        }
+      }
+    }
+    final forced = _forcedNextIndex;
+    if (forced != null) {
+      _forcedNextIndex = mapIndex(forced);
+      if (_forcedNextIndex == null) _clearForcedNext();
+    }
+    final pending = _pendingQueueIndex;
+    if (pending != null) {
+      _pendingQueueIndex = mapIndex(pending);
+      if (_pendingQueueIndex == null) {
+        ++_playDebugSession;
+        _cancelFade();
+      }
+    }
+  }
+
+  /// Move one occurrence to its final queue index without reloading the track.
+  void moveQueueItem(int from, int to) {
+    final queue = state.queue;
+    if (from == to ||
+        from < 0 ||
+        to < 0 ||
+        from >= queue.length ||
+        to >= queue.length) {
+      return;
+    }
+    int remap(int index) {
+      if (index == from) return to;
+      if (from < index && index <= to) return index - 1;
+      if (to <= index && index < from) return index + 1;
+      return index;
+    }
+
+    final reordered = [...queue];
+    reordered.insert(to, reordered.removeAt(from));
+    _remapQueueReferences(remap);
+    state = state.copyWith(
+      queue: reordered,
+      currentIndex: remap(state.currentIndex),
+    );
+  }
+
   /// 添加到队列末尾
   void addToQueue(Song song) {
     final newQueue = [...state.queue, song];
@@ -2754,9 +3017,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   /// 添加多首到队列
-  void addAllToQueue(List<Song> songs) {
+  void addAllToQueue(List<Song> songs, {bool albumQueue = false}) {
     final newQueue = [...state.queue, ...songs];
-    state = state.copyWith(queue: newQueue);
+    state = state.copyWith(
+      queue: newQueue,
+      albumQueue: state.queue.isEmpty ? albumQueue : null,
+    );
   }
 
   /// 添加到下一曲位置
@@ -2769,6 +3035,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final newQueue = [...state.queue];
     final insertIndex = (state.currentIndex + 1).clamp(0, newQueue.length);
     newQueue.insert(insertIndex, song);
+    _remapQueueReferences((index) => index >= insertIndex ? index + 1 : index);
     state = state.copyWith(queue: newQueue);
     _forcedNextSongId = song.id;
     _forcedNextIndex = insertIndex;
@@ -2776,6 +3043,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 清空队列
   Future<void> clearQueue() async {
+    cancelSleepTimer();
+    _remapQueueReferences(
+      (index) =>
+          index == state.currentIndex && state.currentSong != null ? 0 : null,
+    );
     _clearForcedNext();
     _resetShuffleHistory(updateState: false);
 
@@ -2812,37 +3084,67 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// 从队列移除
   void removeFromQueue(int index) {
     if (index < 0 || index >= state.queue.length) return;
-
-    _clearForcedNext();
-    _resetShuffleHistory(updateState: false);
-
-    final newQueue = [...state.queue];
-    newQueue.removeAt(index);
-
-    // 如果移除的是当前播放的歌曲
-    if (index == state.currentIndex) {
-      // 停止播放
-      _audioPlayer?.stop();
-      _audioHandler?.stop();
-      _invalidateLoadedSource(reason: 'current_queue_item_removed');
-      _invalidateSeekRequests();
+    final resume = state.isPlaying || _pendingQueueIndex != null;
+    final newQueue = [...state.queue]..removeAt(index);
+    if (newQueue.isEmpty) cancelSleepTimer();
+    int? remap(int i) => i == index
+        ? null
+        : i > index
+        ? i - 1
+        : i;
+    _remapQueueReferences(remap);
+    if (state.currentSong == null || index != state.currentIndex) {
       state = state.copyWith(
         queue: newQueue,
-        currentSong: null,
-        currentIndex: 0,
-        shuffleHistoryCount: 0,
-        currentBitRateKbps: 0,
+        currentIndex: remap(state.currentIndex) ?? 0,
+        shuffleHistoryCount: _shuffleBackHistory.length,
       );
+      return;
+    }
+
+    final replacementIndex =
+        _pendingQueueIndex ?? max(0, min(index, newQueue.length - 1));
+    final replacement = newQueue.isEmpty ? null : newQueue[replacementIndex];
+    _pendingQueueIndex = null;
+    ++_playDebugSession;
+    ++_transportRequestGeneration;
+    _cancelFade();
+    _replaceDownloadProgressSubscription(null);
+    _clearPendingSeek();
+    _clearStreamContext();
+    _invalidateLoadedSource(reason: 'current_queue_item_removed');
+    _invalidateSeekRequests();
+    _clearCurrentPlaybackRetry(reason: 'current_queue_item_removed');
+    _restoredSourcePending = true;
+    final stop = _audioHandler?.stop() ?? _audioPlayer?.stop();
+    if (stop != null) {
+      _audioStopped = Future.wait([_audioStopped, stop]).then<void>(
+        (_) {},
+        onError: (Object error) {
+          Logger.warnWithTag(
+            _playerLogTag,
+            'failed to stop removed song',
+            error,
+          );
+        },
+      );
+    }
+    state = PlayerState(
+      queue: newQueue,
+      albumQueue: state.albumQueueAfterEdit(newQueue),
+      sleepTimer: state.sleepTimer,
+      currentSong: replacement,
+      currentIndex: replacementIndex,
+      duration: Duration(seconds: replacement?.duration ?? 0),
+      loopMode: state.loopMode,
+      shuffleEnabled: state.shuffleEnabled,
+      shuffleHistoryCount: _shuffleBackHistory.length,
+    );
+    if (replacement == null) {
+      _audioHandler?.mediaItem.add(null);
     } else {
-      // 调整当前索引
-      final newIndex = index < state.currentIndex
-          ? state.currentIndex - 1
-          : state.currentIndex;
-      state = state.copyWith(
-        queue: newQueue,
-        currentIndex: newIndex,
-        shuffleHistoryCount: 0,
-      );
+      _updateMediaItem(replacement);
+      if (resume) unawaited(play());
     }
   }
 
@@ -2854,6 +3156,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (state.currentSong?.isPreview != true) {
       unawaited(_scrobble(completedSongId, submission: true));
     }
+    if (state.sleepTimer.endOfTrack) {
+      await _pauseForSleep(state.sleepTimer);
+      return;
+    }
+    _checkSleepDeadline();
+    if (!_playRequested) return;
 
     // 随机模式优先：从队列中随机到下一首，不走 loopMode 分支。
     if (state.shuffleEnabled) {
@@ -2868,8 +3176,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (state.loopMode == LoopMode.one) {
       // 单曲循环
       _seekDbg('completed -> repeat one song=$completedSongId');
+      final session = _playDebugSession;
       await seek(Duration.zero);
-      if (state.currentSong?.id == completedSongId) {
+      if (_isPlaybackContextCurrent(
+        session: session,
+        songId: completedSongId,
+      )) {
         _startPlayback(fadeIn: false);
       }
     } else if (state.hasNext) {
@@ -2902,12 +3214,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 切换指定歌曲的收藏状态
   Future<bool?> toggleSongFavorite(Song song) async {
+    final libraryId = _sessionLibraryId;
     final newStarred = await _favoriteHandler.toggleSongFavorite(
       song: song,
       currentSong: state.currentSong,
       queue: state.queue,
     );
-    if (newStarred == null) return null;
+    if (!mounted || newStarred == null || _sessionLibraryId != libraryId) {
+      return null;
+    }
 
     final updatedQueue = _favoriteHandler.updateQueueStarred(
       state.queue,
@@ -2929,10 +3244,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   Future<void> refreshSongMetadata(String songId) async {
     if (songId.trim().isEmpty) return;
-
+    final libraryId = _sessionLibraryId;
     try {
       final fullSong = await _musicRepository.getSong(songId);
-      if (fullSong == null) return;
+      if (!mounted || fullSong == null || _sessionLibraryId != libraryId) {
+        return;
+      }
 
       final currentSong = state.currentSong;
       final updatedQueue = List<Song>.from(state.queue);
@@ -3413,10 +3730,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     required int session,
     required String songId,
   }) {
-    return _playDebugSession == session && state.currentSong?.id == songId;
+    return mounted &&
+        _playDebugSession == session &&
+        state.currentSong?.id == songId;
   }
 
   void _invalidateLoadedSource({required String reason}) {
+    _listeningTime.setPlayingLibrary(null);
     _sourceGeneration += 1;
     _loadedSourceSongId = null;
     _playDbg('source invalidated generation=$_sourceGeneration reason=$reason');
@@ -3436,9 +3756,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     final generation = ++_sourceGeneration;
     _loadedSourceSongId = null;
+    _listeningTime.setPlayingLibrary(null);
     _playDbg('source=$label load begin song=$songId generation=$generation');
 
     try {
+      // just_audio may keep playing across a source replacement. Set the
+      // incoming level before loading, including local/offline sources.
+      _updateTargetVolume(_ref.read(replayGainSettingsProvider), smooth: false);
       await setSource(player);
     } catch (_) {
       if (_sourceGeneration == generation) {
@@ -3458,8 +3782,36 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
 
     _loadedSourceSongId = songId;
+    _loadedPlaybackSession = _playDebugSession;
+    // Metadata or settings may have changed while the decoder was loading.
+    _updateTargetVolume(
+      _ref.read(replayGainSettingsProvider),
+      smooth: player.playing,
+    );
+    _recordHistoryIfPlaying();
     _playDbg('source=$label load ready song=$songId generation=$generation');
     return true;
+  }
+
+  void _recordHistoryIfPlaying() {
+    final libraryId = _sessionLibraryId;
+    final song = state.currentSong;
+    final player = _audioPlayer;
+    if (libraryId == null ||
+        song == null ||
+        song.isPreview ||
+        _loadedPlaybackSession != _playDebugSession ||
+        _loadedSourceSongId != song.id ||
+        player == null ||
+        !player.playing ||
+        player.processingState != ProcessingState.ready) {
+      _listeningTime.setPlayingLibrary(null);
+      return;
+    }
+    _listeningTime.setPlayingLibrary(libraryId);
+    if (_lastRecordedSession == _playDebugSession) return;
+    _lastRecordedSession = _playDebugSession;
+    unawaited(_ref.read(songHistoryProvider(libraryId).notifier).record(song));
   }
 
   void _replaceDownloadProgressSubscription(StreamSubscription? next) {
@@ -3529,7 +3881,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _positionPollTimer?.cancel();
     _positionPollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (!mounted) return;
-      if (state.currentSong == null) return;
+      if (state.currentSong == null || _restoredSourcePending) return;
       if (_shouldPreserveSeekPosition()) {
         return;
       }
@@ -3691,10 +4043,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   @override
   void dispose() {
+    _listeningTime.setPlayingLibrary(null);
+    ++_playDebugSession;
     _playbackSessionPersistTimer?.cancel();
-    unawaited(_persistPlaybackSession());
+    _persistPlaybackSession();
     _positionPollTimer?.cancel();
-    _cancelFade();
+    _sleepWakeup?.cancel();
+    _volume.dispose();
     _downloadProgressSubscription?.cancel();
     _networkTypeSubscription?.cancel();
     // Check if initialized/assigned before disposing

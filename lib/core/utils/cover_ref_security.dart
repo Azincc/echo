@@ -48,3 +48,13 @@ String? extractTrustedCoverUrl(String? value) {
 bool isTrustedCoverUrlRef(String? value) {
   return extractTrustedCoverUrl(value) != null;
 }
+
+Uri? parseCoverHttpUri(String? value) {
+  final uri = Uri.tryParse(value?.trim() ?? '');
+  if (uri == null ||
+      (uri.scheme != 'https' && uri.scheme != 'http') ||
+      uri.host.isEmpty) {
+    return null;
+  }
+  return uri.removeFragment();
+}

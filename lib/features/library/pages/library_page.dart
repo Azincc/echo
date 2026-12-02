@@ -10,10 +10,11 @@ import '../../../providers/api_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/music_provider.dart';
-import '../../../providers/navigation_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
-import '../../../widgets/main_scaffold.dart';
+import '../../../widgets/echo_artwork.dart';
+import '../../settings/pages/app_settings_page.dart';
+import '../widgets/library_assets_section.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import 'album_list_page.dart';
 import 'artist_list_page.dart';
@@ -24,15 +25,164 @@ import '../utils/library_sorting.dart';
 import '../widgets/playlist_manage_dialogs.dart';
 import '../widgets/playlist_options_sheet.dart';
 
-/// 我的页面 - Tab 2
-class LibraryPage extends ConsumerStatefulWidget {
+class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
 
   @override
-  ConsumerState<LibraryPage> createState() => _LibraryPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    return EchoScaffold(
+      topBar: SafeArea(
+        bottom: false,
+        child: const EchoPageHeader(title: '我的', trailing: AppSettingsButton()),
+      ),
+      body: EchoRefreshView(
+        onRefresh: () async {
+          await Future.wait([
+            ref.refresh(playlistsProvider.future),
+            ref.refresh(starredProvider.future),
+            refreshLibraryListeningStats(ref),
+          ]);
+        },
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                context.echoSpacing.md,
+                context.echoSpacing.sm,
+                context.echoSpacing.md,
+                context.echoSpacing.xxl + context.echoShellBottomObstruction,
+              ),
+              children: [
+                const LibraryListeningStatsBar(),
+                SizedBox(height: context.echoSpacing.md),
+                const LibraryDownloadsSection(),
+                SizedBox(height: context.echoSpacing.lg),
+                const LibraryFavoritesSection(),
+                SizedBox(height: context.echoSpacing.lg),
+                const LibraryPlaylistsSection(),
+                SizedBox(height: context.echoSpacing.xl),
+                const LibraryBrowseSection(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _LibraryPageState extends ConsumerState<LibraryPage> {
+class LibraryFavoritesSection extends ConsumerWidget {
+  const LibraryFavoritesSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final starredAsync = ref.watch(starredProvider);
+    return VisibleRemoteRetryScope(
+      debugLabel: 'library_favorites',
+      shouldRetry: (ref) =>
+          ref.read(starredLoadFailedProvider) || starredAsync.hasError,
+      onRetry: (ref) => ref.invalidate(starredProvider),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const EchoSectionHeader(title: '收藏'),
+          starredAsync.whenEchoContent(
+            data: (starred) => Column(
+              children: <Widget>[
+                _LibraryDestinationRow(
+                  icon: AppIcons.heart,
+                  title: '收藏歌曲',
+                  detail: '${starred.songs.length} 首',
+                  onPressed: () => _push(
+                    context,
+                    const StarredPage(initialTab: StarredTab.songs),
+                  ),
+                ),
+                _LibraryDestinationRow(
+                  icon: AppIcons.album,
+                  title: '收藏专辑',
+                  detail: '${starred.albums.length} 张',
+                  onPressed: () => _push(
+                    context,
+                    const StarredPage(initialTab: StarredTab.albums),
+                  ),
+                ),
+                _LibraryDestinationRow(
+                  icon: AppIcons.profile,
+                  title: '收藏歌手',
+                  detail: '${starred.artists.length} 位',
+                  onPressed: () => _push(
+                    context,
+                    const StarredPage(initialTab: StarredTab.artists),
+                  ),
+                ),
+              ],
+            ),
+            loading: () => const _LibraryRowsSkeleton(count: 3),
+            error: (_, _) => EchoErrorState(
+              title: '收藏加载失败',
+              description: '无法读取收藏内容，请检查网络后重试。',
+              actionLabel: '重试',
+              onAction: () => ref.invalidate(starredProvider),
+              padding: const EdgeInsets.all(24),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class LibraryBrowseSection extends StatelessWidget {
+  const LibraryBrowseSection({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const EchoSectionHeader(title: '浏览完整曲库'),
+        _LibraryDestinationRow(
+          icon: AppIcons.music,
+          title: '全部歌曲',
+          detail: '按标题、歌手或专辑排序',
+          onPressed: () => _push(context, const SongListPage()),
+        ),
+        _LibraryDestinationRow(
+          icon: AppIcons.albumOutline,
+          title: '按专辑浏览',
+          detail: '查看封面与发行信息',
+          onPressed: () => _push(context, const AlbumListPage()),
+        ),
+        _LibraryDestinationRow(
+          icon: AppIcons.profile,
+          title: '按歌手浏览',
+          detail: '从歌手进入专辑与热门曲目',
+          onPressed: () => _push(context, const ArtistListPage()),
+        ),
+      ],
+    );
+  }
+}
+
+void _push(BuildContext context, Widget page) {
+  Navigator.of(
+    context,
+  ).push<void>(EchoPageRoute<void>(context: context, builder: (_) => page));
+}
+
+class LibraryPlaylistsSection extends ConsumerStatefulWidget {
+  const LibraryPlaylistsSection({super.key});
+
+  @override
+  ConsumerState<LibraryPlaylistsSection> createState() =>
+      _LibraryPlaylistsSectionState();
+}
+
+class _LibraryPlaylistsSectionState
+    extends ConsumerState<LibraryPlaylistsSection> {
   PlaylistSortOption _playlistSortOption = PlaylistSortOption.defaultOrder;
 
   Future<void> _createPlaylist(BuildContext context, WidgetRef ref) async {
@@ -258,207 +408,89 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   Widget build(BuildContext context) {
     final playlistsAsync = ref.watch(playlistsProvider);
     final playlistsLoadFailed = ref.watch(playlistsLoadFailedProvider);
-    final starredAsync = ref.watch(starredProvider);
-    final starredLoadFailed = ref.watch(starredLoadFailedProvider);
     final hasActiveLibrary = ref.watch(
       authStateProvider.select((s) => (s.currentLibrary?.id ?? '').isNotEmpty),
     );
-
     return VisibleRemoteRetryScope(
-      branchIndex: libraryBranchIndex,
-      debugLabel: 'library_page',
-      shouldRetry: (ref) =>
-          playlistsLoadFailed ||
-          starredLoadFailed ||
-          playlistsAsync.hasError ||
-          starredAsync.hasError,
-      onRetry: (ref) {
-        ref.invalidate(playlistsProvider);
-        ref.invalidate(starredProvider);
-      },
-      child: EchoScaffold(
-        topBar: EchoTopBar(
-          title: '资料库',
-          subtitle: '收藏、歌单与完整曲库',
-          leading: shouldShowPageDrawerTrigger(context)
-              ? EchoIconButton(
-                  icon: AppIcons.menu,
-                  label: '打开应用菜单',
-                  onPressed: openEchoAppDrawer,
-                )
-              : null,
-        ),
-        body: EchoRefreshView(
-          onRefresh: () async {
-            ref.invalidate(playlistsProvider);
-            ref.invalidate(starredProvider);
-            await Future.wait<void>(<Future<void>>[
-              ref.read(playlistsProvider.future).then((_) {}),
-              ref.read(starredProvider.future).then((_) {}),
-            ]);
-          },
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 960),
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(
-                  context.echoSpacing.md,
-                  context.echoSpacing.sm,
-                  context.echoSpacing.md,
-                  context.echoSpacing.xxl + context.echoShellBottomObstruction,
-                ),
-                children: <Widget>[
-                  const EchoSectionHeader(title: '收藏'),
-                  starredAsync.when(
-                    data: (starred) => Column(
-                      children: <Widget>[
-                        _LibraryDestinationRow(
-                          icon: AppIcons.heart,
-                          title: '收藏歌曲',
-                          detail: '${starred.songs.length} 首',
-                          onPressed: () => _push(
-                            context,
-                            const StarredPage(initialTab: StarredTab.songs),
-                          ),
-                        ),
-                        _LibraryDestinationRow(
-                          icon: AppIcons.album,
-                          title: '收藏专辑',
-                          detail: '${starred.albums.length} 张',
-                          onPressed: () => _push(
-                            context,
-                            const StarredPage(initialTab: StarredTab.albums),
-                          ),
-                        ),
-                        _LibraryDestinationRow(
-                          icon: AppIcons.profile,
-                          title: '收藏歌手',
-                          detail: '${starred.artists.length} 位',
-                          onPressed: () => _push(
-                            context,
-                            const StarredPage(initialTab: StarredTab.artists),
-                          ),
-                        ),
-                      ],
-                    ),
-                    loading: () => const _LibraryRowsSkeleton(count: 3),
-                    error: (_, _) => EchoErrorState(
-                      title: '收藏加载失败',
-                      description: '无法读取收藏内容，请检查网络后重试。',
-                      actionLabel: '重试',
-                      onAction: () => ref.invalidate(starredProvider),
-                      padding: const EdgeInsets.all(24),
-                    ),
-                  ),
-                  SizedBox(height: context.echoSpacing.lg),
-                  EchoSectionHeader(
-                    title: '我的歌单',
-                    actionLabel: _playlistSortOption.label,
-                    onAction: () => _showPlaylistSortSheet(context),
-                  ),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: EchoButton.ghost(
-                      label: '新建歌单',
-                      leadingIcon: AppIcons.add,
-                      onPressed: () => _createPlaylist(context, ref),
-                    ),
-                  ),
-                  SizedBox(height: context.echoSpacing.xs),
-                  playlistsAsync.when(
-                    data: (playlists) {
-                      if (playlists.isEmpty) {
-                        return EchoEmptyState(
-                          title: playlistsLoadFailed ? '歌单暂时不可用' : '还没有歌单',
-                          description: playlistsLoadFailed
-                              ? '网络连接恢复后重试。'
-                              : '创建歌单，把想连续听的音乐整理在一起。',
-                          icon: playlistsLoadFailed
-                              ? AppIcons.cloudOff
-                              : AppIcons.playlist,
-                          actionLabel: playlistsLoadFailed ? '重试' : '新建歌单',
-                          onAction: playlistsLoadFailed
-                              ? () => ref.invalidate(playlistsProvider)
-                              : () => _createPlaylist(context, ref),
-                          padding: const EdgeInsets.all(24),
-                        );
-                      }
-
-                      final sortedPlaylists = sortPlaylists(
-                        playlists,
-                        _playlistSortOption,
-                      );
-                      return Column(
-                        children: <Widget>[
-                          for (final playlist in sortedPlaylists)
-                            _PlaylistRow(
-                              playlist: playlist,
-                              onPressed: () => _push(
-                                context,
-                                PlaylistDetailPage(playlistId: playlist.id),
-                              ),
-                              onMore: () async {
-                                final action = await showPlaylistOptionsSheet(
-                                  context: context,
-                                  playlist: playlist,
-                                  canDownload: hasActiveLibrary,
-                                  hasSongs: playlist.songCount > 0,
-                                );
-                                if (action == null || !context.mounted) return;
-                                await _onPlaylistMenuSelected(
-                                  context,
-                                  ref,
-                                  playlist,
-                                  action,
-                                );
-                              },
-                            ),
-                        ],
-                      );
-                    },
-                    loading: () => const _LibraryRowsSkeleton(count: 3),
-                    error: (_, _) => EchoErrorState(
-                      title: '歌单加载失败',
-                      description: '无法读取歌单，请检查网络后重试。',
-                      actionLabel: '重试',
-                      onAction: () => ref.invalidate(playlistsProvider),
-                      padding: const EdgeInsets.all(24),
-                    ),
-                  ),
-                  SizedBox(height: context.echoSpacing.xl),
-                  const EchoSectionHeader(title: '浏览完整曲库'),
-                  _LibraryDestinationRow(
-                    icon: AppIcons.music,
-                    title: '全部歌曲',
-                    detail: '按标题、歌手或专辑排序',
-                    onPressed: () => _push(context, const SongListPage()),
-                  ),
-                  _LibraryDestinationRow(
-                    icon: AppIcons.albumOutline,
-                    title: '按专辑浏览',
-                    detail: '查看封面与发行信息',
-                    onPressed: () => _push(context, const AlbumListPage()),
-                  ),
-                  _LibraryDestinationRow(
-                    icon: AppIcons.profile,
-                    title: '按歌手浏览',
-                    detail: '从歌手进入专辑与热门曲目',
-                    onPressed: () => _push(context, const ArtistListPage()),
-                  ),
-                ],
-              ),
+      debugLabel: 'library_playlists',
+      shouldRetry: (ref) => playlistsLoadFailed || playlistsAsync.hasError,
+      onRetry: (ref) => ref.invalidate(playlistsProvider),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EchoSectionHeader(
+            title: '我的歌单',
+            actionLabel: _playlistSortOption.label,
+            onAction: () => _showPlaylistSortSheet(context),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: EchoButton.ghost(
+              label: '新建歌单',
+              leadingIcon: AppIcons.add,
+              onPressed: () => _createPlaylist(context, ref),
             ),
           ),
-        ),
+          SizedBox(height: context.echoSpacing.xs),
+          playlistsAsync.whenEchoContent(
+            data: (playlists) {
+              if (playlists.isEmpty) {
+                return EchoEmptyState(
+                  title: playlistsLoadFailed ? '歌单暂时不可用' : '还没有歌单',
+                  description: playlistsLoadFailed
+                      ? '网络连接恢复后重试。'
+                      : '创建歌单，把想连续听的音乐整理在一起。',
+                  icon: playlistsLoadFailed
+                      ? AppIcons.cloudOff
+                      : AppIcons.playlist,
+                  actionLabel: playlistsLoadFailed ? '重试' : '新建歌单',
+                  onAction: playlistsLoadFailed
+                      ? () => ref.invalidate(playlistsProvider)
+                      : () => _createPlaylist(context, ref),
+                  padding: const EdgeInsets.all(24),
+                );
+              }
+
+              final sortedPlaylists = sortPlaylists(
+                playlists,
+                _playlistSortOption,
+              );
+              return Column(
+                children: <Widget>[
+                  for (final playlist in sortedPlaylists)
+                    _PlaylistRow(
+                      playlist: playlist,
+                      onMore: () async {
+                        final action = await showPlaylistOptionsSheet(
+                          context: context,
+                          playlist: playlist,
+                          canDownload: hasActiveLibrary,
+                          hasSongs: playlist.songCount > 0,
+                        );
+                        if (action == null || !context.mounted) return;
+                        await _onPlaylistMenuSelected(
+                          context,
+                          ref,
+                          playlist,
+                          action,
+                        );
+                      },
+                    ),
+                ],
+              );
+            },
+            loading: () => const _LibraryRowsSkeleton(count: 3),
+            error: (_, _) => EchoErrorState(
+              title: '歌单加载失败',
+              description: '无法读取歌单，请检查网络后重试。',
+              actionLabel: '重试',
+              onAction: () => ref.invalidate(playlistsProvider),
+              padding: const EdgeInsets.all(24),
+            ),
+          ),
+        ],
       ),
     );
-  }
-
-  void _push(BuildContext context, Widget page) {
-    Navigator.of(
-      context,
-    ).push<void>(EchoPageRoute<void>(context: context, builder: (_) => page));
   }
 
   Future<void> _showPlaylistSortSheet(BuildContext context) async {
@@ -553,24 +585,27 @@ class _LibraryDestinationRow extends StatelessWidget {
 }
 
 class _PlaylistRow extends StatelessWidget {
-  const _PlaylistRow({
-    required this.playlist,
-    required this.onPressed,
-    required this.onMore,
-  });
+  const _PlaylistRow({required this.playlist, required this.onMore});
 
   final Playlist playlist;
-  final VoidCallback onPressed;
   final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
+    final heroTag = 'playlist-cover-${playlist.id}';
     return Row(
       children: <Widget>[
         Expanded(
           child: EchoPressable(
             semanticLabel: '${playlist.name}，${playlist.songCount} 首',
-            onPressed: onPressed,
+            onPressed: () => _push(
+              context,
+              PlaylistDetailPage(
+                playlistId: playlist.id,
+                initialPlaylist: playlist,
+                heroTag: heroTag,
+              ),
+            ),
             minimumSize: const Size(double.infinity, 72),
             child: Padding(
               padding: EdgeInsets.symmetric(
@@ -579,15 +614,13 @@ class _PlaylistRow extends StatelessWidget {
               ),
               child: Row(
                 children: <Widget>[
-                  SizedBox.square(
-                    dimension: context.echoInteraction.minimumTouchTarget,
-                    child: Center(
-                      child: Icon(
-                        AppIcons.playlist,
-                        size: 24,
-                        color: context.echoColors.accent,
-                      ),
-                    ),
+                  EchoArtwork(
+                    coverArtId: playlist.coverArt,
+                    semanticLabel: '${playlist.name} 封面',
+                    size: context.echoInteraction.minimumTouchTarget,
+                    requestSize: 192,
+                    heroTag: heroTag,
+                    borderRadius: context.echoRadii.detail,
                   ),
                   SizedBox(width: context.echoSpacing.sm),
                   Expanded(

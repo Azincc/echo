@@ -1,5 +1,6 @@
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/features/player/widgets/player_hero_helpers.dart';
+import 'package:echoes/features/player/widgets/player_palette_transition.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:palette_generator/palette_generator.dart';
@@ -155,6 +156,49 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a palette arriving in flight carries through landing and retargets from the visible colour',
+    (tester) async {
+      final destination = ValueNotifier(visuals);
+      addTearDown(destination.dispose);
+      await tester.pumpWidget(
+        _heroApp(visuals: visuals, destination: destination),
+      );
+      await tester.tap(find.byKey(const Key('open-player')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+      final dark = EchoMediaVisuals.fallback(seed: const Color(0xff172039));
+      destination.value = dark;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final targetContext = tester.element(
+        find.byKey(const Key('close-player')),
+      );
+      final displayed = PlayerPaletteTransition.paletteOf(targetContext)!;
+      final inFlight = displayed.value;
+      expect(inFlight, isNot(equals(dark)));
+      expect(inFlight, isNot(equals(visuals)));
+      expect(
+        (_flightDecoration(tester).gradient! as LinearGradient).colors.first,
+        inFlight.stageGlow,
+      );
+      await tester.pump();
+      final next = EchoMediaVisuals.fallback(seed: const Color(0xff415938));
+      destination.value = next;
+      await tester.pump();
+      expect(displayed.value, inFlight);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        final decoration = _backdropDecoration(
+          tester,
+          const Key('target-backdrop'),
+        );
+        _expectContrastSafe(decoration, displayed.value);
+      }
+      expect(displayed.value, next);
+    },
+  );
+
   testWidgets('reduced motion uses the target backdrop without interpolation', (
     tester,
   ) async {
@@ -177,10 +221,47 @@ void main() {
       contains(EchoPlayerBackdropMode.stage),
     );
   });
+
+  testWidgets(
+    'enabling reduced motion settles an ongoing palette change immediately',
+    (tester) async {
+      const key = Key('palette-target');
+      Widget surface(EchoMediaVisuals target, {bool reduceMotion = false}) {
+        return MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduceMotion),
+            child: PlayerPaletteTransition(
+              visuals: target,
+              role: EchoMediaSurfaceRole.stage,
+              child: EchoPlayerBackdrop(
+                key: key,
+                visuals: target,
+                mode: EchoPlayerBackdropMode.stage,
+              ),
+            ),
+          ),
+        );
+      }
+
+      final next = EchoMediaVisuals.fallback(seed: const Color(0xff273541));
+      await tester.pumpWidget(surface(visuals));
+      await tester.pumpWidget(surface(next));
+      await tester.pump(const Duration(milliseconds: 40));
+      final displayed = PlayerPaletteTransition.paletteOf(
+        tester.element(find.byKey(key)),
+      )!;
+      expect(displayed.value, isNot(equals(next)));
+      await tester.pumpWidget(surface(next, reduceMotion: true));
+      expect(displayed.value, next);
+      await tester.pumpWidget(surface(visuals, reduceMotion: true));
+      expect(displayed.value, visuals);
+    },
+  );
 }
 
 Widget _heroApp({
   required EchoMediaVisuals visuals,
+  ValueNotifier<EchoMediaVisuals>? destination,
   bool disableAnimations = false,
 }) {
   return MaterialApp(
@@ -191,14 +272,15 @@ Widget _heroApp({
         child: child!,
       );
     },
-    home: _BackdropHeroSource(visuals: visuals),
+    home: _BackdropHeroSource(visuals: visuals, destination: destination),
   );
 }
 
 class _BackdropHeroSource extends StatelessWidget {
-  const _BackdropHeroSource({required this.visuals});
+  const _BackdropHeroSource({required this.visuals, this.destination});
 
   final EchoMediaVisuals visuals;
+  final ValueNotifier<EchoMediaVisuals>? destination;
 
   @override
   Widget build(BuildContext context) {
@@ -231,6 +313,17 @@ class _BackdropHeroSource extends StatelessWidget {
                   transitionsBuilder:
                       (context, animation, secondaryAnimation, child) => child,
                   pageBuilder: (context, animation, secondaryAnimation) {
+                    if (destination != null) {
+                      return ValueListenableBuilder<EchoMediaVisuals>(
+                        valueListenable: destination!,
+                        builder: (context, colors, _) =>
+                            PlayerPaletteTransition(
+                              visuals: colors,
+                              role: EchoMediaSurfaceRole.stage,
+                              child: _BackdropHeroTarget(visuals: colors),
+                            ),
+                      );
+                    }
                     return _BackdropHeroTarget(visuals: visuals);
                   },
                 ),

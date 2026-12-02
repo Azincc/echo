@@ -1,11 +1,11 @@
 package com.az1n.echoes
 
 import android.content.Intent
-import com.ryanheise.audioservice.AudioServiceFragmentActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : AudioServiceFragmentActivity() {
+class MainActivity : AudioServiceActivity() {
     companion object {
         private const val APP_LIFECYCLE_CHANNEL = "com.az1n.echoes/app_lifecycle"
     }

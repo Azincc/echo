@@ -63,7 +63,7 @@ class _EditLibraryPageState extends ConsumerState<EditLibraryPage> {
   @override
   Widget build(BuildContext context) {
     final librariesAsync = ref.watch(librariesProvider);
-    return librariesAsync.when(
+    return librariesAsync.whenEchoContent(
       data: (libraries) {
         final library = libraries.cast<MusicLibrary?>().firstWhere(
           (item) => item?.id == widget.libraryId,
@@ -195,7 +195,9 @@ class _EditLibraryPageState extends ConsumerState<EditLibraryPage> {
       children: <Widget>[
         EchoSectionHeader(
           title: 'Embed Service 离线下载',
-          description: '启用后，可将远程试听歌曲加入当前音乐库的离线下载队列。',
+          description:
+              '启用并保存 URL 和 API Key 后，本库搜索页会显示“外部探索”。'
+              '通过 GD Studio 搜索和试听，由 Embed Service 将选中的歌曲导入曲库。',
           trailing: _EchoToggle(
             value: _embedEnabled,
             label: _embedEnabled ? '已启用' : '未启用',
@@ -668,6 +670,7 @@ class _AddressRow extends StatelessWidget {
                       SizedBox(height: context.echoSpacing.xxs),
                       SelectableText(
                         address.url,
+                        contextMenuBuilder: buildEchoEditingMenu,
                         style: context.echoTypography.body.copyWith(
                           color: context.echoColors.muted,
                         ),
@@ -769,7 +772,7 @@ class _EchoToggle extends StatelessWidget {
         context.echoInteraction.minimumTouchTarget,
       ),
       borderRadius: context.echoRadii.control,
-      child: Ink(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: value ? colors.accent.withValues(alpha: 0.12) : colors.raised,
           borderRadius: context.echoRadii.control,

@@ -54,6 +54,7 @@ class EchoTopBar extends StatelessWidget {
   const EchoTopBar({
     super.key,
     required this.title,
+    this.titleWidget,
     this.subtitle,
     this.leading,
     this.actions = const <Widget>[],
@@ -61,6 +62,7 @@ class EchoTopBar extends StatelessWidget {
   });
 
   final String title;
+  final Widget? titleWidget;
   final String? subtitle;
   final Widget? leading;
   final List<Widget> actions;
@@ -70,12 +72,14 @@ class EchoTopBar extends StatelessWidget {
     Key? key,
     required BuildContext context,
     required String title,
+    Widget? titleWidget,
     String? subtitle,
     List<Widget> actions = const <Widget>[],
   }) {
     return EchoTopBar(
       key: key,
       title: title,
+      titleWidget: titleWidget,
       subtitle: subtitle,
       leading: EchoIconButton(
         icon: AppIcons.back,
@@ -123,10 +127,9 @@ class EchoTopBar extends StatelessWidget {
                     children: <Widget>[
                       Semantics(
                         header: true,
-                        child: Text(
-                          title,
-                          style: context.echoTypography.headline,
-                        ),
+                        child:
+                            titleWidget ??
+                            Text(title, style: context.echoTypography.headline),
                       ),
                       if (subtitle != null &&
                           subtitle!.trim().isNotEmpty) ...<Widget>[

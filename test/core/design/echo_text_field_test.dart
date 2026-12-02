@@ -35,8 +35,11 @@ void main() {
       ),
     );
 
-    await tester.enterText(find.byType(EditableText), 'navidrome.local:4533');
-    await tester.pump();
+    final editor = find.byType(EditableText);
+    final beforeFocus = tester.getRect(editor);
+    await tester.enterText(editor, 'navidrome.local:4533');
+    await tester.pumpAndSettle();
+    expect(tester.getRect(editor), beforeFocus);
 
     expect(controller.text, 'navidrome.local:4533');
     expect(changedValue, 'navidrome.local:4533');
@@ -77,6 +80,14 @@ void main() {
     await tester.pump();
     editable = tester.widget<EditableText>(find.byType(EditableText));
     expect(editable.showSelectionHandles, isTrue);
+    expect(find.byType(EchoSurface), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    final selectAll = MaterialLocalizations.of(
+      tester.element(find.byType(TextField)),
+    ).selectAllButtonLabel;
+    await tester.tap(find.text(selectAll));
+    await tester.pump();
+    expect(controller.selection.textInside(controller.text), controller.text);
 
     editable = await pumpFor(TargetPlatform.iOS);
     expect(

@@ -133,7 +133,14 @@ void main() {
       expect(node.flagsCollection.isSelected, Tristate.isTrue);
       expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
       expect(
-        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+        tester
+            .widget<Opacity>(
+              find.descendant(
+                of: find.byType(EchoPressable),
+                matching: find.byType(Opacity),
+              ),
+            )
+            .opacity,
         0.5,
       );
     });
@@ -156,6 +163,46 @@ void main() {
       expect(node.flagsCollection.isToggled, Tristate.isTrue);
       expect(node.flagsCollection.isEnabled, Tristate.isTrue);
     });
+  });
+
+  testWidgets('hover and press paint Echo feedback and release clears it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(
+        EchoPressable(
+          scaleOnPress: true,
+          onPressed: () {},
+          child: const Text('播放'),
+        ),
+      ),
+    );
+    final target = find.byType(EchoPressable);
+    Color overlay() {
+      final box = tester.widget<DecoratedBox>(_feedbackDecoration(target));
+      return (box.decoration as BoxDecoration).color!;
+    }
+
+    final accent = tester.element(target).echoColors.accent;
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await pointer.addPointer(location: Offset.zero);
+    addTearDown(pointer.removePointer);
+    final center = tester.getCenter(target);
+    await pointer.moveTo(center);
+    await tester.pump();
+    expect(overlay(), accent.withValues(alpha: 0.08));
+    await pointer.down(center);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(overlay(), accent.withValues(alpha: 0.14));
+    expect(
+      tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
+      tester.element(target).echoInteraction.pressedScale,
+    );
+    await pointer.up();
+    await pointer.moveTo(Offset.zero);
+    await tester.pump();
+    expect(overlay().a, 0);
+    expect(tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale, 1);
   });
 
   group('EchoPressable focus feedback', () {
@@ -326,18 +373,22 @@ void main() {
 }
 
 FocusNode _pressableFocusNode(WidgetTester tester, Finder pressable) {
-  final container = find
-      .descendant(of: pressable, matching: find.byType(AnimatedContainer))
-      .first;
-  return Focus.of(tester.element(container));
+  return Focus.of(tester.element(_feedbackDecoration(pressable)));
 }
 
 Color _focusBorderColor(WidgetTester tester, Finder pressable) {
-  final container = tester.widget<AnimatedContainer>(
-    find
-        .descendant(of: pressable, matching: find.byType(AnimatedContainer))
-        .first,
-  );
-  final decoration = container.foregroundDecoration! as BoxDecoration;
+  final container = tester.widget<DecoratedBox>(_feedbackDecoration(pressable));
+  final decoration = container.decoration as BoxDecoration;
   return (decoration.border! as Border).top.color;
 }
+
+Finder _feedbackDecoration(Finder pressable) => find
+    .descendant(
+      of: pressable,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.position == DecorationPosition.foreground,
+      ),
+    )
+    .first;

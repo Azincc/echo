@@ -109,7 +109,8 @@ class EchoButton extends StatelessWidget {
       ),
       borderRadius: context.echoRadii.control,
       enableHaptics: enableHaptics,
-      child: Ink(
+      scaleOnPress: variant == EchoButtonVariant.primary,
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: background,
           borderRadius: context.echoRadii.control,

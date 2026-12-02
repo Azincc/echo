@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../theme/app_icons.dart';
 import '../echo_context.dart';
@@ -19,273 +21,277 @@ class EchoRefreshView extends StatefulWidget {
   State<EchoRefreshView> createState() => _EchoRefreshViewState();
 }
 
-class _EchoRefreshViewState extends State<EchoRefreshView> {
-  _RefreshPhase _phase = _RefreshPhase.idle;
+enum _RefreshPhase {
+  pulling('下拉刷新'),
+  armed('松开刷新'),
+  refreshing('正在刷新'),
+  completed('刷新完成'),
+  failed('刷新失败');
+
+  const _RefreshPhase(this.label);
+  final String label;
+}
+
+class _EchoRefreshViewState extends State<EchoRefreshView>
+    with TickerProviderStateMixin {
+  // Leave some travel after arming so releasing a deep pull settles the pill.
+  static const double _triggerDistance = 96;
+  static const double _armedProgress = 0.75;
+
+  late final _reveal = AnimationController(vsync: this)
+    ..addStatusListener(_handleRevealStatus);
+  late final _opacity = _reveal.drive(
+    CurveTween(curve: const Interval(0, _armedProgress)),
+  );
+  late final _slide = _reveal.drive(
+    Tween<Offset>(begin: const Offset(0, -1), end: const Offset(0, 0.5)),
+  );
+  late final _arrowTurns = _opacity.drive(Tween<double>(begin: 0, end: 0.5));
+  late final _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  _RefreshPhase? _phase;
   Timer? _resultTimer;
+  bool _trackingDrag = false;
+  double _pullDistance = 0;
 
-  void _handleStatusChange(RefreshIndicatorStatus? status) {
-    if (!mounted) return;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncSpin();
+  }
 
-    switch (status) {
-      case RefreshIndicatorStatus.drag:
-        _transitionTo(_RefreshPhase.pulling);
-      case RefreshIndicatorStatus.armed:
-        _transitionTo(_RefreshPhase.armed);
-      case RefreshIndicatorStatus.snap:
-      case RefreshIndicatorStatus.refresh:
-        _transitionTo(_RefreshPhase.refreshing);
-      case RefreshIndicatorStatus.done:
-        _showResult(
-          _phase == _RefreshPhase.failed
-              ? _RefreshPhase.failed
-              : _RefreshPhase.completed,
-        );
-      case RefreshIndicatorStatus.canceled:
-        _transitionTo(_RefreshPhase.idle);
-      case null:
-        // RefreshIndicator currently does not report its terminal null status,
-        // but keep result feedback stable if a future Flutter version does.
-        if (!_phase.isResult) {
-          _transitionTo(_RefreshPhase.idle);
-        }
+  void _syncSpin() {
+    if (_phase == _RefreshPhase.refreshing && !context.echoReduceMotion) {
+      if (!_spin.isAnimating) _spin.repeat();
+    } else {
+      _spin.reset();
     }
   }
 
-  Future<void> _performRefresh() async {
-    _transitionTo(_RefreshPhase.refreshing);
+  void _setPhase(_RefreshPhase? phase) {
+    if (_phase == phase) return;
+    if (phase == _RefreshPhase.armed) HapticFeedback.mediumImpact();
+    setState(() => _phase = phase);
+    _syncSpin();
+  }
+
+  void _handleRevealStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed) _setPhase(null);
+  }
+
+  bool _handleScroll(ScrollNotification notification) {
+    final metrics = notification.metrics;
+    if (notification.depth != 0 ||
+        metrics.axis != Axis.vertical ||
+        _phase == _RefreshPhase.refreshing) {
+      return false;
+    }
+    final reversed = metrics.axisDirection == AxisDirection.up;
+    final atTop = reversed
+        ? metrics.extentAfter == 0
+        : metrics.extentBefore == 0;
+    if (notification is ScrollStartNotification) {
+      _trackingDrag = notification.dragDetails != null && atTop;
+      _pullDistance = 0;
+      return false;
+    }
+    if (!_trackingDrag) return false;
+
+    // Clamping physics rejects movement at the edge as overscroll. Bouncing
+    // physics accepts it as a position update, then emits ballistic updates on release.
+    final double delta;
+    switch (notification) {
+      case ScrollEndNotification():
+        _endDrag(released: notification.dragDetails != null);
+        return false;
+      case ScrollUpdateNotification():
+        if (notification.dragDetails == null) {
+          _endDrag(released: true);
+          return false;
+        }
+        delta = notification.scrollDelta ?? 0;
+      case OverscrollNotification():
+        if (notification.dragDetails == null) {
+          _endDrag(released: true);
+          return false;
+        }
+        delta = notification.overscroll;
+      default:
+        return false;
+    }
+
+    if (!atTop) {
+      _endDrag(released: false);
+    } else {
+      final distance = math.max(
+        0.0,
+        _pullDistance + (reversed ? delta : -delta),
+      );
+      if (distance != _pullDistance) {
+        _pullDistance = distance;
+        _resultTimer?.cancel();
+        if (distance > 0) {
+          _setPhase(
+            distance >= _triggerDistance
+                ? _RefreshPhase.armed
+                : _RefreshPhase.pulling,
+          );
+        }
+        // Keep the trigger at the same drag distance as each extra pixel
+        // of overpull moves the indicator a little less.
+        _reveal.value =
+            _armedProgress *
+            math.log(1 + distance / _triggerDistance) /
+            math.ln2;
+      }
+    }
+    return false;
+  }
+
+  void _endDrag({required bool released}) {
+    if (!_trackingDrag) return;
+    _trackingDrag = false;
+    final distance = _pullDistance;
+    _pullDistance = 0;
+    if (released && distance >= _triggerDistance) {
+      unawaited(_refresh());
+    } else if (distance > 0) {
+      _dismiss();
+    }
+  }
+
+  Future<void> _refresh() async {
+    _setPhase(_RefreshPhase.refreshing);
+    final motion = context.echoMotion;
+    final settle = _reveal.animateTo(
+      _armedProgress,
+      duration: motion.resolve(context, motion.feedback),
+      curve: motion.easeOut,
+    );
+    var result = _RefreshPhase.completed;
     try {
       await widget.onRefresh();
     } catch (_) {
-      // RefreshIndicator treats every completed callback as `done`, including
-      // failed futures. Convert the error into an explicit UI result instead
-      // of reporting a false success or leaking an unhandled async error.
-      _transitionTo(_RefreshPhase.failed);
+      result = _RefreshPhase.failed;
     }
-  }
-
-  void _transitionTo(_RefreshPhase nextPhase) {
-    if (!mounted || _phase == nextPhase) return;
-    _resultTimer?.cancel();
-    _resultTimer = null;
-    setState(() => _phase = nextPhase);
-  }
-
-  void _showResult(_RefreshPhase resultPhase) {
-    assert(resultPhase.isResult);
     if (!mounted) return;
+    await settle;
+    if (!mounted) return;
+    _setPhase(result);
+    _resultTimer = Timer(motion.scene + motion.feedback, _dismiss);
+  }
 
-    _resultTimer?.cancel();
-    _resultTimer = null;
-    if (_phase != resultPhase) {
-      setState(() => _phase = resultPhase);
-    }
-
-    _resultTimer = Timer(
-      context.echoMotion.scene + context.echoMotion.feedback,
-      () => _transitionTo(_RefreshPhase.idle),
+  void _dismiss() {
+    final motion = context.echoMotion;
+    _reveal.animateBack(
+      0,
+      duration: motion.resolve(context, motion.feedback),
+      curve: motion.easeOut,
     );
   }
 
   @override
   void dispose() {
     _resultTimer?.cancel();
+    _spin.dispose();
+    _reveal.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final motion = context.echoMotion;
-    final colors = context.echoColors;
-    final feedback = _RefreshFeedback.from(_phase);
-    final visible = feedback != null;
-    final emphasisColor = feedback?.kind == _RefreshFeedbackKind.failed
-        ? colors.error
-        : colors.accent;
-
+    final phase = _phase;
     return Stack(
-      children: <Widget>[
+      children: [
         Positioned.fill(
-          child: RefreshIndicator.noSpinner(
-            onRefresh: _performRefresh,
-            onStatusChange: _handleStatusChange,
-            elevation: 0,
-            semanticsLabel: '下拉刷新',
-            child: widget.child,
+          child: Listener(
+            onPointerCancel: (_) => _endDrag(released: false),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _handleScroll,
+              child: widget.child,
+            ),
           ),
         ),
-        PositionedDirectional(
-          top: context.echoSpacing.sm,
-          start: 0,
-          end: 0,
-          child: IgnorePointer(
-            child: Semantics(
-              hidden: !visible,
-              liveRegion: feedback?.announce ?? false,
-              label: feedback?.label,
-              child: AnimatedSlide(
-                duration: motion.resolve(context, motion.feedback),
-                curve: motion.easeOut,
-                offset: visible ? Offset.zero : const Offset(0, -0.35),
-                child: AnimatedOpacity(
-                  duration: motion.resolve(context, motion.feedback),
-                  curve: motion.easeOut,
-                  opacity: visible ? 1 : 0,
-                  child: Center(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: feedback?.emphasized == true
-                            ? Color.alphaBlend(
-                                emphasisColor.withValues(alpha: 0.12),
-                                colors.surface,
-                              )
-                            : colors.surface,
-                        borderRadius: context.echoRadii.pill,
-                        border: Border.all(
-                          color: feedback?.emphasized == true
-                              ? emphasisColor
-                              : colors.controlBoundary,
-                        ),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: context.echoSpacing.sm,
-                          vertical: context.echoSpacing.xs,
-                        ),
-                        child: ExcludeSemantics(
-                          child: feedback == null
-                              ? const SizedBox.shrink()
-                              : Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    _RefreshFeedbackIcon(feedback: feedback),
-                                    SizedBox(width: context.echoSpacing.xs),
-                                    Text(
-                                      feedback.label,
-                                      style: context.echoTypography.label
-                                          .copyWith(color: colors.ink),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ),
-                    ),
+        if (phase != null)
+          PositionedDirectional(
+            top: context.echoSpacing.sm,
+            start: 0,
+            end: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: SlideTransition(
+                  position: context.echoReduceMotion
+                      ? const AlwaysStoppedAnimation(Offset.zero)
+                      : _slide,
+                  child: FadeTransition(
+                    opacity: context.echoReduceMotion
+                        ? const AlwaysStoppedAnimation(1.0)
+                        : _opacity,
+                    child: _buildFeedback(context, phase),
                   ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
-}
 
-enum _RefreshPhase { idle, pulling, armed, refreshing, completed, failed }
-
-extension on _RefreshPhase {
-  bool get isResult =>
-      this == _RefreshPhase.completed || this == _RefreshPhase.failed;
-}
-
-enum _RefreshFeedbackKind { pull, release, refreshing, done, failed }
-
-class _RefreshFeedback {
-  const _RefreshFeedback({
-    required this.kind,
-    required this.label,
-    required this.announce,
-    required this.emphasized,
-  });
-
-  final _RefreshFeedbackKind kind;
-  final String label;
-  final bool announce;
-  final bool emphasized;
-
-  static _RefreshFeedback? from(_RefreshPhase phase) {
-    return switch (phase) {
-      _RefreshPhase.idle => null,
-      _RefreshPhase.pulling => const _RefreshFeedback(
-        kind: _RefreshFeedbackKind.pull,
-        label: '下拉刷新',
-        announce: false,
-        emphasized: false,
-      ),
-      _RefreshPhase.armed => const _RefreshFeedback(
-        kind: _RefreshFeedbackKind.release,
-        label: '松开刷新',
-        announce: true,
-        emphasized: true,
-      ),
-      _RefreshPhase.refreshing => const _RefreshFeedback(
-        kind: _RefreshFeedbackKind.refreshing,
-        label: '正在刷新',
-        announce: true,
-        emphasized: true,
-      ),
-      _RefreshPhase.completed => const _RefreshFeedback(
-        kind: _RefreshFeedbackKind.done,
-        label: '刷新完成',
-        announce: true,
-        emphasized: true,
-      ),
-      _RefreshPhase.failed => const _RefreshFeedback(
-        kind: _RefreshFeedbackKind.failed,
-        label: '刷新失败',
-        announce: true,
-        emphasized: true,
-      ),
-    };
-  }
-}
-
-class _RefreshFeedbackIcon extends StatelessWidget {
-  const _RefreshFeedbackIcon({required this.feedback});
-
-  final _RefreshFeedback feedback;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildFeedback(BuildContext context, _RefreshPhase phase) {
     final colors = context.echoColors;
-    final animationsDisabled =
-        MediaQuery.maybeOf(context)?.disableAnimations ??
-        WidgetsBinding
-            .instance
-            .platformDispatcher
-            .accessibilityFeatures
-            .disableAnimations;
-    return switch (feedback.kind) {
-      _RefreshFeedbackKind.refreshing =>
-        animationsDisabled
-            ? Icon(AppIcons.refresh, size: 18, color: colors.accent)
-            : SizedBox.square(
-                dimension: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.accent,
-                  backgroundColor: colors.divider,
-                ),
-              ),
-      _RefreshFeedbackKind.pull => Icon(
-        AppIcons.chevronDown,
-        size: 18,
-        color: colors.muted,
+    final emphasized = phase != _RefreshPhase.pulling;
+    final accent = phase == _RefreshPhase.failed ? colors.error : colors.accent;
+    final color = emphasized ? accent : colors.muted;
+    final icon = switch (phase) {
+      _RefreshPhase.pulling || _RefreshPhase.armed => RotationTransition(
+        turns: context.echoReduceMotion
+            ? AlwaysStoppedAnimation(phase == _RefreshPhase.armed ? 0.5 : 0.0)
+            : _arrowTurns,
+        child: Icon(AppIcons.chevronDown, size: 18, color: color),
       ),
-      _RefreshFeedbackKind.release => Icon(
-        AppIcons.refresh,
-        size: 18,
-        color: colors.accent,
+      _RefreshPhase.refreshing => RotationTransition(
+        turns: _spin,
+        child: Icon(AppIcons.refresh, size: 18, color: color),
       ),
-      _RefreshFeedbackKind.done => Icon(
-        AppIcons.check,
-        size: 18,
-        color: colors.accent,
-      ),
-      _RefreshFeedbackKind.failed => Icon(
-        AppIcons.error,
-        size: 18,
-        color: colors.error,
-      ),
+      _RefreshPhase.completed => Icon(AppIcons.check, size: 18, color: color),
+      _RefreshPhase.failed => Icon(AppIcons.error, size: 18, color: color),
     };
+    final motion = context.echoMotion;
+    return Semantics(
+      liveRegion: emphasized,
+      label: phase.label,
+      excludeSemantics: true,
+      child: AnimatedContainer(
+        duration: motion.resolve(context, motion.feedback),
+        curve: motion.easeOut,
+        decoration: BoxDecoration(
+          color: emphasized
+              ? Color.alphaBlend(accent.withValues(alpha: 0.12), colors.surface)
+              : colors.surface,
+          borderRadius: context.echoRadii.pill,
+          border: Border.all(
+            color: emphasized ? accent : colors.controlBoundary,
+          ),
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.sm,
+          vertical: context.echoSpacing.xs,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            icon,
+            SizedBox(width: context.echoSpacing.xs),
+            Text(
+              phase.label,
+              style: context.echoTypography.label.copyWith(color: colors.ink),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

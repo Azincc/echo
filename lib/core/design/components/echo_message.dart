@@ -106,6 +106,8 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showEchoMessage(
   messengerState.hideCurrentSnackBar();
 
   final snackBar = SnackBar(
+    showCloseIcon: false,
+    clipBehavior: Clip.none,
     backgroundColor: Colors.transparent,
     elevation: 0,
     padding: EdgeInsets.zero,

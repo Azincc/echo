@@ -14,6 +14,8 @@ Future<T?> showEchoBottomSheet<T>({
   bool isScrollControlled = false,
   bool isDismissible = true,
   bool enableDrag = true,
+  Color? barrierColor,
+  double maxWidth = 640,
 }) async {
   final previousFocus = FocusManager.instance.primaryFocus;
   final motion = context.echoMotion;
@@ -31,9 +33,9 @@ Future<T?> showEchoBottomSheet<T>({
     showDragHandle: false,
     elevation: 0,
     backgroundColor: Colors.transparent,
-    barrierColor: context.echoColors.scrim,
+    barrierColor: barrierColor ?? context.echoColors.scrim,
     clipBehavior: Clip.none,
-    constraints: const BoxConstraints(maxWidth: 640),
+    constraints: BoxConstraints(maxWidth: maxWidth),
     sheetAnimationStyle: duration == Duration.zero
         ? AnimationStyle.noAnimation
         : AnimationStyle(
@@ -60,6 +62,7 @@ class EchoBottomSheet extends StatelessWidget {
     this.subtitle,
     this.showCloseButton = true,
     this.constrainToAvailableHeight = false,
+    this.compactHeader = false,
     this.padding,
   });
 
@@ -67,6 +70,7 @@ class EchoBottomSheet extends StatelessWidget {
   final String? subtitle;
   final bool showCloseButton;
   final bool constrainToAvailableHeight;
+  final bool compactHeader;
   final EdgeInsetsGeometry? padding;
   final Widget child;
 
@@ -110,19 +114,23 @@ class EchoBottomSheet extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   spacing.md,
-                  spacing.sm,
+                  compactHeader ? spacing.xxs : spacing.sm,
                   spacing.xs,
-                  subtitle == null ? spacing.sm : spacing.xxs,
+                  compactHeader || subtitle != null ? spacing.xxs : spacing.sm,
                 ),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: compactHeader
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
                   children: <Widget>[
                     Expanded(
                       child: Semantics(
                         header: true,
                         child: Text(
                           title,
-                          style: context.echoTypography.headline,
+                          style: compactHeader
+                              ? context.echoTypography.title
+                              : context.echoTypography.headline,
                         ),
                       ),
                     ),
@@ -187,6 +195,7 @@ class EchoActionRow extends StatelessWidget {
     required this.title,
     required this.onPressed,
     this.subtitle,
+    this.iconColor,
     this.trailing,
     this.selected = false,
     this.destructive = false,
@@ -196,6 +205,7 @@ class EchoActionRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? subtitle;
+  final Color? iconColor;
   final Widget? trailing;
   final bool selected;
   final bool destructive;
@@ -233,7 +243,7 @@ class EchoActionRow extends StatelessWidget {
         context.echoInteraction.expandedSongRowHeight,
       ),
       borderRadius: context.echoRadii.control,
-      child: Ink(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           color: background,
           borderRadius: context.echoRadii.control,
@@ -252,7 +262,7 @@ class EchoActionRow extends StatelessWidget {
                   child: Icon(
                     icon,
                     size: 22,
-                    color: enabled ? accent : colors.onDisabled,
+                    color: iconColor ?? (enabled ? accent : colors.onDisabled),
                   ),
                 ),
               ),

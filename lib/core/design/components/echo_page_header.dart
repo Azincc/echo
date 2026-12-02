@@ -75,7 +75,7 @@ class EchoPageHeader extends StatelessWidget {
             ),
           ),
           if (primaryAction != null) ...<Widget>[
-            SizedBox(height: spacing.sm),
+            SizedBox(height: spacing.xs),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: primaryAction!,

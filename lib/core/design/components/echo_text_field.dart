@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../theme/app_icons.dart';
 import '../echo_context.dart';
+import 'echo_button.dart';
+import 'echo_surface.dart';
 
 class EchoTextField extends StatefulWidget {
   const EchoTextField({
@@ -169,25 +171,26 @@ class _EchoTextFieldState extends State<EchoTextField> {
                     colors.raised,
                   );
 
-            return Material(
-              color: Colors.transparent,
-              child: InkWell(
+            return MouseRegion(
+              cursor: widget.enabled
+                  ? SystemMouseCursors.text
+                  : SystemMouseCursors.basic,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: widget.enabled ? _focusNode.requestFocus : null,
-                canRequestFocus: false,
                 excludeFromSemantics: true,
-                splashFactory: NoSplash.splashFactory,
-                overlayColor: const WidgetStatePropertyAll<Color>(
-                  Colors.transparent,
-                ),
-                borderRadius: context.echoRadii.control,
                 child: AnimatedContainer(
                   duration: motion.resolve(context, motion.state),
                   curve: motion.easeOut,
                   constraints: BoxConstraints(
                     minHeight: context.echoInteraction.inputHeight,
                   ),
+                  padding: const EdgeInsets.all(1),
                   decoration: BoxDecoration(
                     color: background,
+                    borderRadius: context.echoRadii.control,
+                  ),
+                  foregroundDecoration: BoxDecoration(
                     borderRadius: context.echoRadii.control,
                     border: Border.all(
                       color: borderColor,
@@ -241,6 +244,7 @@ class _EchoTextFieldState extends State<EchoTextField> {
                                     controller: widget.controller,
                                     focusNode: _focusNode,
                                     decoration: null,
+                                    contextMenuBuilder: buildEchoEditingMenu,
                                     style: typography.body.copyWith(
                                       color: widget.enabled
                                           ? colors.ink
@@ -340,4 +344,50 @@ class _EchoTextFieldState extends State<EchoTextField> {
       ],
     );
   }
+}
+
+/// Preserve the platform's menu actions and its native menu where available.
+Widget buildEchoEditingMenu(BuildContext context, EditableTextState editor) {
+  if (SystemContextMenu.isSupportedByField(editor)) {
+    return SystemContextMenu.editableText(editableTextState: editor);
+  }
+  final items = editor.contextMenuButtonItems;
+  if (items.isEmpty) return const SizedBox.shrink();
+  final anchors = editor.contextMenuAnchors;
+  final safe = MediaQuery.paddingOf(context);
+  final gap = context.echoSpacing.xs;
+  final insets = EdgeInsets.fromLTRB(
+    safe.left + gap,
+    safe.top + gap,
+    safe.right + gap,
+    MediaQuery.viewInsetsOf(context).bottom + safe.bottom + gap,
+  );
+  final origin = Offset(insets.left, insets.top);
+  return Padding(
+    padding: insets,
+    child: CustomSingleChildLayout(
+      delegate: TextSelectionToolbarLayoutDelegate(
+        anchorAbove: anchors.primaryAnchor - origin - Offset(0, gap),
+        anchorBelow:
+            (anchors.secondaryAnchor ?? anchors.primaryAnchor) -
+            origin +
+            Offset(0, gap),
+      ),
+      child: EchoSurface(
+        level: EchoSurfaceLevel.floating,
+        child: Wrap(
+          children: [
+            for (final item in items)
+              EchoButton.ghost(
+                label: AdaptiveTextSelectionToolbar.getButtonLabel(
+                  context,
+                  item,
+                ),
+                onPressed: item.onPressed,
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

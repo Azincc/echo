@@ -23,10 +23,8 @@ enum EchoPressableSemanticsMode {
 
 /// Echo's shared interaction target.
 ///
-/// Pointer feedback is delegated to [InkWell]. Keyboard activation is exposed
-/// through Flutter's [Shortcuts] and [Actions] system, so a long-press-only
-/// target still has an accessible keyboard path without changing its pointer
-/// tap behavior.
+/// Pointer, keyboard and assistive actions share one target. A long-press-only
+/// control can also be activated from the keyboard.
 class EchoPressable extends StatelessWidget {
   const EchoPressable({
     super.key,
@@ -35,11 +33,13 @@ class EchoPressable extends StatelessWidget {
     this.onLongPress,
     this.semanticLabel,
     this.minimumSize = const Size.square(48),
+    this.feedbackAlignment,
     this.borderRadius,
     this.selected,
     this.toggled,
     this.semanticsMode = EchoPressableSemanticsMode.singleNode,
     this.enableHaptics = false,
+    this.scaleOnPress = false,
     this.autofocus = false,
   }) : assert(
          semanticsMode != EchoPressableSemanticsMode.explicitChildren ||
@@ -52,11 +52,16 @@ class EchoPressable extends StatelessWidget {
   final VoidCallback? onLongPress;
   final String? semanticLabel;
   final Size minimumSize;
+
+  /// Aligns a smaller visual surface inside the full hit target. When omitted,
+  /// hover, focus and press feedback cover the whole target.
+  final AlignmentGeometry? feedbackAlignment;
   final BorderRadius? borderRadius;
   final bool? selected;
   final bool? toggled;
   final EchoPressableSemanticsMode semanticsMode;
   final bool enableHaptics;
+  final bool scaleOnPress;
   final bool autofocus;
 
   static const Map<ShortcutActivator, Intent> _shortcuts =
@@ -64,6 +69,23 @@ class EchoPressable extends StatelessWidget {
         SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
       };
+
+  Widget _sizeTarget(Widget content) {
+    Widget target = ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: minimumSize.width.isFinite ? minimumSize.width : 0,
+        minHeight: minimumSize.height.isFinite ? minimumSize.height : 0,
+      ),
+      child: content,
+    );
+    if (!minimumSize.width.isFinite) {
+      target = SizedBox(width: double.infinity, child: target);
+    }
+    if (!minimumSize.height.isFinite) {
+      target = SizedBox(height: double.infinity, child: target);
+    }
+    return target;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,20 +98,12 @@ class EchoPressable extends StatelessWidget {
         semanticsMode == EchoPressableSemanticsMode.explicitChildren;
     final exposesControlRole = !hasExplicitChildren || interactive;
     final visuallyEnabled = interactive || hasExplicitChildren;
+    final scaleDuration = scaleOnPress
+        ? motion.resolve(context, motion.feedback)
+        : Duration.zero;
 
-    Widget target = ConstrainedBox(
-      constraints: BoxConstraints(
-        minWidth: minimumSize.width.isFinite ? minimumSize.width : 0,
-        minHeight: minimumSize.height.isFinite ? minimumSize.height : 0,
-      ),
-      child: child,
-    );
-    if (!minimumSize.width.isFinite) {
-      target = SizedBox(width: double.infinity, child: target);
-    }
-    if (!minimumSize.height.isFinite) {
-      target = SizedBox(height: double.infinity, child: target);
-    }
+    final alignment = feedbackAlignment;
+    final surface = alignment == null ? _sizeTarget(child) : child;
 
     return Semantics(
       container: true,
@@ -117,60 +131,57 @@ class EchoPressable extends StatelessWidget {
               },
             ),
           },
-          child: _EchoPressableFocus(
+          child: _EchoPressableTarget(
             canRequestFocus: interactive,
             autofocus: autofocus && interactive,
-            builder: (focusContext, showFocusHighlight) {
+            onTap: onPressed == null ? null : () => _invoke(onPressed!),
+            onLongPress: onLongPress == null
+                ? null
+                : () => _invoke(onLongPress!),
+            builder: (showFocusHighlight, pressed, hovered) {
               final focusColor = showFocusHighlight
                   ? colors.accent
                   : Colors.transparent;
 
-              return AnimatedOpacity(
-                duration: motion.resolve(context, motion.feedback),
-                curve: motion.easeOut,
-                opacity: visuallyEnabled ? 1 : 0.5,
-                child: AnimatedContainer(
-                  duration: motion.resolve(context, motion.feedback),
-                  curve: motion.easeOut,
-                  foregroundDecoration: BoxDecoration(
-                    borderRadius: radius,
-                    border: Border.all(
-                      color: focusColor,
-                      width: interaction.focusRingWidth,
-                    ),
+              Widget feedback = DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  color: colors.accent.withValues(
+                    alpha: pressed
+                        ? 0.14
+                        : hovered
+                        ? 0.08
+                        : 0,
                   ),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      onTap: onPressed == null
-                          ? null
-                          : () => _invoke(onPressed!),
-                      onLongPress: onLongPress == null
-                          ? null
-                          : () => _invoke(onLongPress!),
-                      canRequestFocus: false,
-                      excludeFromSemantics: true,
-                      borderRadius: radius,
-                      splashFactory: NoSplash.splashFactory,
-                      mouseCursor: interactive
-                          ? SystemMouseCursors.click
-                          : SystemMouseCursors.basic,
-                      overlayColor: WidgetStateProperty.resolveWith<Color?>((
-                        states,
-                      ) {
-                        if (!interactive) return Colors.transparent;
-                        if (states.contains(WidgetState.pressed)) {
-                          return colors.accent.withValues(alpha: 0.14);
-                        }
-                        if (states.contains(WidgetState.hovered)) {
-                          return colors.accent.withValues(alpha: 0.08);
-                        }
-                        return Colors.transparent;
-                      }),
-                      child: target,
-                    ),
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: focusColor,
+                    width: interaction.focusRingWidth,
                   ),
                 ),
+                child: surface,
+              );
+              if (scaleDuration != Duration.zero) {
+                feedback = AnimatedScale(
+                  scale: pressed ? interaction.pressedScale : 1,
+                  duration: scaleDuration,
+                  curve: motion.easeOut,
+                  child: feedback,
+                );
+              }
+              if (alignment != null) {
+                feedback = _sizeTarget(
+                  Align(
+                    alignment: alignment,
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: feedback,
+                  ),
+                );
+              }
+              return Opacity(
+                opacity: visuallyEnabled ? 1 : 0.5,
+                child: feedback,
               );
             },
           ),
@@ -185,25 +196,31 @@ class EchoPressable extends StatelessWidget {
   }
 }
 
-class _EchoPressableFocus extends StatefulWidget {
-  const _EchoPressableFocus({
+class _EchoPressableTarget extends StatefulWidget {
+  const _EchoPressableTarget({
     required this.canRequestFocus,
     required this.autofocus,
+    required this.onTap,
+    required this.onLongPress,
     required this.builder,
   });
 
   final bool canRequestFocus;
   final bool autofocus;
-  final Widget Function(BuildContext context, bool showFocusHighlight) builder;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final Widget Function(bool focused, bool pressed, bool hovered) builder;
 
   @override
-  State<_EchoPressableFocus> createState() => _EchoPressableFocusState();
+  State<_EchoPressableTarget> createState() => _EchoPressableTargetState();
 }
 
-class _EchoPressableFocusState extends State<_EchoPressableFocus> {
+class _EchoPressableTargetState extends State<_EchoPressableTarget> {
   late final FocusNode _focusNode;
   late FocusHighlightMode _highlightMode;
   bool _hasPrimaryFocus = false;
+  bool _pointerDown = false;
+  bool _hovered = false;
   bool _listeningForHighlightMode = false;
 
   @override
@@ -252,16 +269,47 @@ class _EchoPressableFocusState extends State<_EchoPressableFocus> {
     setState(() => _highlightMode = highlightMode);
   }
 
+  void _showPress(bool down) {
+    if (_pointerDown != down) setState(() => _pointerDown = down);
+  }
+
+  @override
+  void didUpdateWidget(_EchoPressableTarget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.canRequestFocus) _pointerDown = false;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final enabled = widget.canRequestFocus;
     return Focus(
       focusNode: _focusNode,
-      canRequestFocus: widget.canRequestFocus,
+      canRequestFocus: enabled,
       autofocus: widget.autofocus,
-      child: Builder(
-        builder: (focusContext) => widget.builder(
-          focusContext,
-          _hasPrimaryFocus && _highlightMode == FocusHighlightMode.traditional,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: widget.onTap,
+          onTapDown: enabled ? (_) => _showPress(true) : null,
+          onTapUp: enabled ? (_) => _showPress(false) : null,
+          onTapCancel: enabled ? () => _showPress(false) : null,
+          onLongPress: widget.onLongPress,
+          onLongPressStart: widget.onLongPress == null
+              ? null
+              : (_) => _showPress(true),
+          onLongPressEnd: widget.onLongPress == null
+              ? null
+              : (_) => _showPress(false),
+          child: widget.builder(
+            _hasPrimaryFocus &&
+                _highlightMode == FocusHighlightMode.traditional,
+            enabled && _pointerDown,
+            enabled && _hovered,
+          ),
         ),
       ),
     );

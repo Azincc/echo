@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction, Tristate;
+
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -297,10 +299,18 @@ void main() {
         ),
       );
 
+      final target = find.byType(EchoPressable);
+      final node = tester.getSemantics(target);
+      expect(node.flagsCollection.isEnabled, Tristate.isTrue);
       expect(
-        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
-        1,
+        node.getSemanticsData().hasAction(SemanticsAction.longPress),
+        isTrue,
       );
+      final opacity = find.descendant(
+        of: target,
+        matching: find.byType(Opacity),
+      );
+      expect(tester.widget<Opacity>(opacity).opacity, 1);
       await tester.longPress(find.text('任务行'));
       expect(activations, 1);
     });

@@ -39,6 +39,7 @@ abstract final class AppIcons {
   static const repeat = Remix.repeat_2_line;
   static const repeatOne = Remix.repeat_one_fill;
   static const queue = Remix.list_ordered_2;
+  static const locateCurrent = Remix.crosshair_2_line;
   static const queueAdd = Remix.menu_add_line;
   static const playlist = Remix.play_list_2_fill;
   static const playlistAdd = Remix.play_list_add_fill;

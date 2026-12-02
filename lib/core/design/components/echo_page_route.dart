@@ -6,59 +6,87 @@ import '../echo_context.dart';
 ///
 /// The route resolves its durations before it is pushed, so a system request
 /// for reduced motion becomes an actual jump cut instead of an invisible wait.
-class EchoPageRoute<T> extends PageRouteBuilder<T> {
-  // Explicit parameters keep the context-derived route setup in one initializer.
-  // ignore: use_super_parameters
+class EchoPageRoute<T> extends MaterialPageRoute<T> {
   EchoPageRoute({
     required BuildContext context,
-    required WidgetBuilder builder,
-    RouteSettings? settings,
-    bool fullscreenDialog = false,
-  }) : super(
-         settings: settings,
-         fullscreenDialog: fullscreenDialog,
-         transitionDuration: context.echoMotion.resolve(
-           context,
-           context.echoMotion.scene,
-         ),
-         reverseTransitionDuration: context.echoMotion.resolve(
-           context,
-           context.echoMotion.state,
-         ),
-         pageBuilder: (context, animation, secondaryAnimation) {
-           return builder(context);
-         },
-         transitionsBuilder: _buildTransitions,
+    required super.builder,
+    super.settings,
+    super.fullscreenDialog,
+  }) : transitionDuration = context.echoMotion.resolve(
+         context,
+         context.echoMotion.scene,
+       ),
+       reverseTransitionDuration = context.echoMotion.resolve(
+         context,
+         context.echoMotion.state,
        );
 
-  static Widget _buildTransitions(
+  @override
+  final Duration transitionDuration;
+
+  @override
+  final Duration reverseTransitionDuration;
+
+  @override
+  bool get popGestureEnabled {
+    if (!super.popGestureEnabled) return false;
+    final context = navigator!.context;
+    final parent = ModalRoute.of(context);
+    // Android delivers the gesture to observers on retained branch navigators too.
+    return TickerMode.getNotifier(context).value &&
+        (parent == null ||
+            (parent.isCurrent && !parent.willHandlePopInternally));
+  }
+
+  @override
+  DelegatedTransitionBuilder get delegatedTransition => _coveredPageTransition;
+
+  @override
+  Widget buildTransitions(
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (context.echoMotion.resolve(context, context.echoMotion.scene) ==
-        Duration.zero) {
-      return child;
-    }
-
-    final direction = Directionality.of(context) == TextDirection.ltr
-        ? 1.0
-        : -1.0;
-    final curved = CurvedAnimation(
-      parent: animation,
-      curve: context.echoMotion.sceneCurve,
-      reverseCurve: context.echoMotion.easeOut,
+    // The platform builder owns the incoming page and the interactive gesture.
+    // Only replace its outgoing animation with Echo's smaller parallax.
+    return super.buildTransitions(
+      context,
+      animation,
+      kAlwaysDismissedAnimation,
+      _coveredPageTransition(
+        context,
+        animation,
+        secondaryAnimation,
+        allowSnapshotting,
+        child,
+      ),
     );
+  }
 
-    return FadeTransition(
-      opacity: Tween<double>(begin: 0.86, end: 1).animate(curved),
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: Offset(0.035 * direction, 0),
-          end: Offset.zero,
-        ).animate(curved),
-        child: child,
+  static Widget _coveredPageTransition(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    bool allowSnapshotting,
+    Widget? child,
+  ) {
+    final content = child ?? const SizedBox.shrink();
+    if (context.echoReduceMotion) return content;
+    return SlideTransition(
+      position: secondaryAnimation.drive(
+        Tween<Offset>(begin: Offset.zero, end: const Offset(-0.025, 0)),
+      ),
+      textDirection: Directionality.of(context),
+      child: DecoratedBoxTransition(
+        position: DecorationPosition.foreground,
+        decoration: secondaryAnimation.drive(
+          DecorationTween(
+            begin: const BoxDecoration(color: Color(0x00000000)),
+            end: const BoxDecoration(color: Color(0x19000000)),
+          ),
+        ),
+        child: content,
       ),
     );
   }
@@ -81,7 +109,10 @@ class EchoTransitionPage<T> extends Page<T> {
     return EchoPageRoute<T>(
       context: context,
       settings: this,
-      builder: (context) => child,
+      builder: (context) {
+        final page = ModalRoute.settingsOf(context)! as EchoTransitionPage<T>;
+        return page.child;
+      },
     );
   }
 }

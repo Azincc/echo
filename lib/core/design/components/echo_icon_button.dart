@@ -13,6 +13,7 @@ class EchoIconButton extends StatelessWidget {
     this.foregroundColor,
     this.backgroundColor,
     this.iconSize = 22,
+    this.iconBuilder,
     this.enableHaptics = false,
     this.autofocus = false,
   });
@@ -24,6 +25,7 @@ class EchoIconButton extends StatelessWidget {
   final Color? foregroundColor;
   final Color? backgroundColor;
   final double iconSize;
+  final Widget Function(Icon icon)? iconBuilder;
   final bool enableHaptics;
   final bool autofocus;
 
@@ -42,6 +44,7 @@ class EchoIconButton extends StatelessWidget {
             ? Colors.transparent
             : colors.raised.withValues(alpha: 0.7));
 
+    final glyph = Icon(icon, size: iconSize, color: foreground);
     return EchoPressable(
       semanticLabel: label,
       selected: selected,
@@ -52,14 +55,12 @@ class EchoIconButton extends StatelessWidget {
       autofocus: autofocus,
       child: SizedBox.square(
         dimension: context.echoInteraction.minimumTouchTarget,
-        child: Ink(
+        child: DecoratedBox(
           decoration: BoxDecoration(
             color: background,
             borderRadius: context.echoRadii.control,
           ),
-          child: Center(
-            child: Icon(icon, size: iconSize, color: foreground),
-          ),
+          child: Center(child: iconBuilder?.call(glyph) ?? glyph),
         ),
       ),
     );

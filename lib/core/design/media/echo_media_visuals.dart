@@ -136,6 +136,53 @@ class EchoMediaVisuals {
   final Color miniSurface;
   final Color panelSurface;
 
+  /// Samples a palette change while keeping labels and controls readable on
+  /// every stop of the player gradient. Text polarity follows the painted
+  /// background; interpolating light and dark inks would make both grey.
+  static EchoMediaVisuals lerp(
+    EchoMediaVisuals a,
+    EchoMediaVisuals b,
+    double t,
+  ) {
+    if (t <= 0 || a == b) return a;
+    if (t >= 1) return b;
+    if (t <= 0 || a == b) return a;
+    if (t >= 1) return b;
+    Color mix(Color from, Color to) => Color.lerp(from, to, t)!;
+    final base = mix(a.stageBase, b.stageBase);
+    final ink = a.foreground == b.foreground
+        ? a.foreground
+        : _foregroundFor(base);
+    Color surface(Color from, Color to) => _readableSurface(mix(from, to), ink);
+    final surfaces = [
+      _readableSurface(base, ink),
+      surface(a.stageGlow, b.stageGlow),
+      surface(a.stageBottom, b.stageBottom),
+      surface(a.miniSurface, b.miniSurface),
+      surface(a.panelSurface, b.panelSurface),
+    ];
+    return EchoMediaVisuals._(
+      stageBase: surfaces[0],
+      stageGlow: surfaces[1],
+      stageBottom: surfaces[2],
+      miniSurface: surfaces[3],
+      panelSurface: surfaces[4],
+      foreground: ink,
+      mutedForeground: _ensureContrastAcrossToward(
+        mix(a.mutedForeground, b.mutedForeground),
+        target: ink,
+        backgrounds: surfaces,
+        minimumRatio: 4.5,
+      ),
+      controlAccent: _ensureContrastAcrossToward(
+        mix(a.controlAccent, b.controlAccent),
+        target: ink,
+        backgrounds: surfaces,
+        minimumRatio: 3,
+      ),
+    );
+  }
+
   @override
   bool operator ==(Object other) {
     return other is EchoMediaVisuals &&

@@ -16,7 +16,7 @@ class UpdateCheckResult {
   /// Latest release version string from GitHub (e.g. "0.4.0").
   final String latestVersion;
 
-  /// HTML URL of the latest release page on GitHub.
+  /// HTML URL for viewing this release.
   final String? releaseUrl;
 
   /// Release notes body (markdown).
@@ -48,13 +48,14 @@ class ReleaseAsset {
   });
 }
 
-/// Service that checks for app updates via GitHub Releases API.
+/// Reads the official release mirror with GitHub Releases as a fallback.
 class UpdateChecker {
   static const _logTag = 'UPDATE';
-  static const _owner = 'Azincc';
-  static const _repo = 'echo';
-  static const _apiUrl =
-      'https://api.github.com/repos/$_owner/$_repo/releases/latest';
+  static const _mirrorHost = 'echoesmusic.app';
+  static const _mirrorUrl = 'https://$_mirrorHost/api/releases/latest';
+  static const _githubUrl =
+      'https://api.github.com/repos/Azincc/echo/releases/latest';
+  static final _releaseTag = RegExp(r'^v?(\d+\.\d+\.\d+)$');
 
   static final _dio = Dio(
     BaseOptions(
@@ -64,60 +65,75 @@ class UpdateChecker {
     ),
   );
 
-  /// Check for updates against the latest GitHub release.
-  static Future<UpdateCheckResult> check() async {
-    Logger.infoWithTag(_logTag, 'checking for updates…');
-
-    final packageInfo = await PackageInfo.fromPlatform();
-    final currentVersion = packageInfo.version; // e.g. "0.3.2"
-
+  static Future<UpdateCheckResult> check({Dio? client}) async {
+    final http = client ?? _dio;
+    final currentVersion = (await PackageInfo.fromPlatform()).version;
     try {
-      final response = await _dio.get(_apiUrl);
-      final data = response.data as Map<String, dynamic>;
-
-      // tag_name is typically "v0.4.0" or "0.4.0"
-      final tagName = (data['tag_name'] as String?) ?? '';
-      final latestVersion = tagName.startsWith('v')
-          ? tagName.substring(1)
-          : tagName;
-
-      final releaseUrl = data['html_url'] as String?;
-      final releaseNotes = data['body'] as String?;
-
-      final rawAssets = data['assets'] as List<dynamic>? ?? [];
-      final assets = rawAssets.map((a) {
-        final m = a as Map<String, dynamic>;
-        return ReleaseAsset(
-          name: m['name'] as String? ?? '',
-          downloadUrl: m['browser_download_url'] as String? ?? '',
-          size: m['size'] as int? ?? 0,
-        );
-      }).toList();
-
-      final hasUpdate = _compareVersions(currentVersion, latestVersion) < 0;
-
-      Logger.infoWithTag(
+      return await _fetchLatest(http, _mirrorUrl, currentVersion);
+    } catch (error) {
+      Logger.warnWithTag(
         _logTag,
-        'current=$currentVersion latest=$latestVersion hasUpdate=$hasUpdate',
-      );
-
-      return UpdateCheckResult(
-        hasUpdate: hasUpdate,
-        currentVersion: currentVersion,
-        latestVersion: latestVersion,
-        releaseUrl: releaseUrl,
-        releaseNotes: releaseNotes,
-        assets: assets,
-      );
-    } catch (e, st) {
-      Logger.errorWithTag(_logTag, 'update check failed', e, st);
-      // Return a result indicating no update with current version info.
-      return UpdateCheckResult(
-        hasUpdate: false,
-        currentVersion: currentVersion,
-        latestVersion: currentVersion,
+        'Release mirror unavailable, trying GitHub: $error',
       );
     }
+    return _fetchLatest(http, _githubUrl, currentVersion);
+  }
+
+  static Future<UpdateCheckResult> _fetchLatest(
+    Dio http,
+    String endpoint,
+    String currentVersion,
+  ) async {
+    final response = await http.get<Object?>(endpoint);
+    final data = response.data;
+    if (data is! Map<String, dynamic> ||
+        data['tag_name'] is! String ||
+        data['assets'] is! List) {
+      throw const FormatException('Invalid release response');
+    }
+    final version = _releaseTag
+        .firstMatch(data['tag_name'] as String)
+        ?.group(1);
+    if (version == null) throw const FormatException('Invalid release tag');
+    final assets = <ReleaseAsset>[];
+    for (final asset in data['assets'] as List) {
+      if (asset case {
+        'name': String name,
+        'size': int size,
+      } when name.trim().isNotEmpty && size >= 0) {
+        assets.add(
+          ReleaseAsset(
+            name: name,
+            size: size,
+            downloadUrl: _releaseLink(asset['browser_download_url']),
+          ),
+        );
+      } else {
+        throw const FormatException('Invalid release asset');
+      }
+    }
+    return UpdateCheckResult(
+      hasUpdate: _compareVersions(currentVersion, version) < 0,
+      currentVersion: currentVersion,
+      latestVersion: version,
+      releaseUrl: _releaseLink(data['html_url']),
+      releaseNotes: data['body'] as String?,
+      assets: assets,
+    );
+  }
+
+  static String _releaseLink(Object? value) {
+    final url = value is String ? Uri.tryParse(value) : null;
+    if (url == null ||
+        url.scheme != 'https' ||
+        url.userInfo.isNotEmpty ||
+        url.port != 443 ||
+        !(url.host == _mirrorHost ||
+            (url.host == 'github.com' &&
+                url.path.toLowerCase().startsWith('/azincc/echo/releases/')))) {
+      throw const FormatException('Invalid release URL');
+    }
+    return url.toString();
   }
 
   /// Compare two semver-like version strings.

@@ -4,8 +4,9 @@ FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app/website
 ARG SITE_URL=https://echoesmusic.app/
 ENV SITE_URL=${SITE_URL}
-COPY build.mjs index.html styles.css script.js _headers ./
+COPY build.mjs index.html styles.css script.js releases.js _headers ./
 COPY en/ ./en/
+COPY releases/ ./releases/
 COPY assets/ ./assets/
 RUN node build.mjs
 

@@ -5,8 +5,13 @@
 !index.html
 !styles.css
 !script.js
+!releases.js
 !_headers
 !en/
 !en/index.html
+!en/releases/
+!en/releases/index.html
+!releases/
+!releases/index.html
 !assets/
 !assets/**

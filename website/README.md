@@ -53,7 +53,7 @@ node website/check.mjs
 3. 将官网改动推送到 `main`，或在 Actions 中选择 `main` 手动运行 **Publish Echoes Website**。
 4. 在 Pages 项目的 **Custom domains** 中添加 `echoesmusic.app`，完成下方域名步骤。
 
-向 `main` 推送 `website/**` 或官网工作流改动时，自动构建并发布 Pages 和 GHCR 镜像。未设置 `CLOUDFLARE_PAGES_PROJECT` 时，工作流跳过 Pages 上传，仍可发布镜像；设置项目名称后，缺少所需密钥会报错。面向 `main` 的相关 Pull Request 只执行构建与检查，不发布页面或镜像。CI 使用 Node.js 22，检查静态产物，构建 `linux/amd64` 与 `linux/arm64` 镜像，并验证 Nginx 配置和原生架构容器的 HTTP 路由。
+向 `main` 推送 `website/**`、`functions/**` 或官网工作流改动时，CI 构建网站并将 Pages Functions 编译为 `_worker.js`。工作流的 `echoes-website` 附件包含完整站点，可以在现有 Direct Upload 项目的「创建部署」中上传 ZIP。配置了项目名和凭据后，CI 会自动上传 Pages。GHCR 镜像继续独立发布。
 
 官方参考：[通过 CI 使用 Direct Upload](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)。
 
@@ -71,7 +71,7 @@ node website/check.mjs
 | Environment variable | `NODE_VERSION=22` |
 | Environment variable | `SITE_URL=https://echoesmusic.app/` |
 
-若将 Root directory 设置为 `website`，则 Build command 改为 `node build.mjs`，Build output directory 改为 `dist`。
+版本代理的 Functions 位于仓库根目录的 `functions/`。使用 Git 集成时请将 Root directory 留在仓库根目录，让 Pages 同时构建代理和网站。
 
 Git 集成与 Actions Direct Upload 选择一种负责 Pages 部署，避免同一提交重复发布。选择 Git 集成时，保持仓库变量 `CLOUDFLARE_PAGES_PROJECT` 未设置，以跳过 Actions 的 Pages 上传；GHCR 镜像发布仍可由 Actions 负责。
 
@@ -154,7 +154,19 @@ node website/check.mjs
 
 页面提供跳过导航链接、清晰的键盘焦点、移动导航的焦点恢复、原生截图对话框与 Escape 关闭、替代文本和随页面语言变化的交互标签；同时适配减少动效与强制颜色模式，改善文字大小及颜色对比度。禁用 JavaScript 时仍可使用导航和直接打开截图。这些措施属于无障碍改进，不代表通过 WCAG 认证或完整辅助技术兼容性验收。
 
-下载入口指向 [GitHub Releases](https://github.com/Azincc/echo/releases/latest)，实际平台与安装包以 Release 附件为准。页面不收集音乐服务器地址、账号或密码，不包含分析脚本。
+## 版本列表和安装包下载
+
+中英文下载入口分别打开 `/releases/` 和 `/en/releases/`。列表按发布版本显示更新说明和安装包，保留 GitHub 原始发布页作为备用入口。
+
+| 公开路径 | 用途 |
+| --- | --- |
+| `/api/releases?page=1` | 每页 10 个公开版本，通过响应的 `Link` 头获取下一页 |
+| `/api/releases/latest` | GitHub 标记为最新的正式版本，供客户端检查更新 |
+| `/download/<tag>/<filename>` | 通过 Pages 流式下载该版本的原始附件，支持 HEAD 和 Range 续传 |
+
+代理只读取公开仓库 `Azincc/echo`。版本信息在边缘缓存 5 分钟，新发布的附件会随缓存刷新出现。新版客户端优先从官网获取最新版本，官网不可用时回退 GitHub。v1.1.1 及更早的客户端仍使用原有更新地址，可以直接用浏览器打开官网版本列表下载。
+
+在仓库根目录运行 `node website/build.mjs`，再运行 `npx wrangler@4 pages dev website/dist` 可同时预览页面与代理。Docker 或其他静态托管提供版本页面，由浏览器访问官方代理获取数据。页面不收集音乐服务器地址、账号或密码。
 
 ## 文件说明
 

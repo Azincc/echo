@@ -42,6 +42,7 @@ analysis_benchmark.json
 .pub-preload-cache/
 .pub/
 build/
+/.wrangler/
 flutter_*.png
 linked_*.ds
 unlinked.ds

@@ -454,3 +454,24 @@ html:lang(en) .library-caption { letter-spacing: 0; }
   .phone:hover, .button-primary:hover, .text-link:hover .icon { transform: none; }
   .phone-back, .phone-front, .library-phone, .hero-stage { transform: none; }
 }
+
+.release-page { max-width: 920px; padding-block: clamp(40px, 7vw, 96px); }
+.release-intro { margin-top: 16px; color: var(--muted); line-height: 1.7; }
+.release-original { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-light); text-decoration: underline; text-underline-offset: 4px; }
+#release-list { margin-top: 32px; }
+.release-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 3fr); gap: 28px; padding-block: 28px; border-top: 1px solid var(--divider); }
+.release-heading h2 { font-size: 1.6rem; overflow-wrap: anywhere; }
+.release-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; color: var(--muted); font-size: .9rem; }
+.release-packages { display: flex; flex-wrap: wrap; gap: 8px; }
+.release-package { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--divider); border-radius: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.release-package:hover, .release-more:hover { background: var(--raised); border-color: var(--accent-light); }
+.release-package small { color: var(--muted); font-weight: 400; }
+.release-notes { margin-top: 8px; }
+.release-notes summary { width: fit-content; padding-block: 12px; line-height: 1.5; cursor: pointer; }
+.release-note-text { color: var(--muted); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.release-status { color: var(--muted); line-height: 1.6; }
+.release-more { margin-top: 12px; background: var(--surface); border: 1px solid var(--divider); }
+.release-more[hidden] { display: none; }
+@media (max-width: 640px) {
+  .release-row { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}

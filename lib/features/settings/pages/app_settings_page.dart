@@ -73,7 +73,8 @@ class AppSettingsPage extends ConsumerStatefulWidget {
 
 class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   static const _officialWebsiteUrl = 'https://echoesmusic.app/';
-  static const _docsUrl = 'https://github.com/Azincc/echo/blob/main/gitbook/README.md';
+  static const _docsUrl =
+      'https://github.com/Azincc/echo/blob/main/gitbook/README.md';
   static const _githubRepoUrl = 'https://github.com/Azincc/echo';
 
   bool _isExportingLogs = false;
@@ -130,8 +131,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
           kind: EchoMessageKind.success,
         );
       }
-    } catch (error) {
-      _showMessage('检查更新失败: $error', kind: EchoMessageKind.error);
+    } catch (error, stack) {
+      Logger.errorWithTag('UPDATE', 'Update check failed', error, stack);
+      _showMessage('暂时无法获取版本信息，请稍后重试', kind: EchoMessageKind.error);
     } finally {
       if (mounted) setState(() => _isCheckingUpdate = false);
     }
@@ -222,10 +224,17 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   }
 
   Future<void> _openUrl(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    try {
+      if (await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } catch (error) {
+      Logger.warnWithTag('SETTINGS', 'Failed to open link: $error');
     }
+    _showMessage('无法在浏览器中打开链接', kind: EchoMessageKind.error);
   }
 
   void _showMessage(
@@ -332,7 +341,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     icon: AppIcons.palette,
                     title: '主题设置',
                     value: _themeModeText(themeSettings.mode),
-                    valueLeading: _ThemeColorDot(color: themeSettings.seedColor),
+                    valueLeading: _ThemeColorDot(
+                      color: themeSettings.seedColor,
+                    ),
                     onPressed: () => _pushPage(const ThemeSettingsPage()),
                   ),
                   EchoSettingRow(
@@ -415,9 +426,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     icon: AppIcons.refresh,
                     title: '检查更新',
                     value: _isCheckingUpdate ? '检查中…' : versionLabel,
-                    semanticLabel: _isCheckingUpdate
-                        ? '检查更新，正在连接 GitHub Releases'
-                        : null,
+                    semanticLabel: _isCheckingUpdate ? '检查更新，正在获取最新版本' : null,
                     trailing: _isCheckingUpdate
                         ? const EchoSpinningIcon()
                         : null,
@@ -793,7 +802,11 @@ class _ServerCard extends StatelessWidget {
     final routeSummary = <String>[
       activeAddress?.label.trim().isNotEmpty == true
           ? activeAddress!.label.trim()
-          : (isConnected ? '已连接' : isFailed ? '连接失败' : '未连接'),
+          : (isConnected
+                ? '已连接'
+                : isFailed
+                ? '连接失败'
+                : '未连接'),
       if (isConnected && activeAddress?.lastLatencyMs != null)
         '${activeAddress!.lastLatencyMs}ms',
     ].join(' · ');

@@ -9,7 +9,10 @@ const decode = (text) => text.replaceAll('&amp;', '&').replaceAll('&quot;', '"')
 const attribute = (tag, name) => decode(tag.match(new RegExp(`\\b${name}="([^"]*)"`, 'i'))?.[1] || '');
 let base;
 
-for (const [path, language] of [['index.html', 'zh-CN'], ['en/index.html', 'en']]) {
+for (const [path, language, section] of [
+  ['index.html', 'zh-CN', ''], ['en/index.html', 'en', ''],
+  ['releases/index.html', 'zh-CN', 'releases/'], ['en/releases/index.html', 'en', 'releases/'],
+]) {
   const html = await readFile(join(root, path), 'utf8');
   assert.equal(attribute(html.match(/<html\b[^>]*>/i)[0], 'lang'), language, `${path}: language`);
   assert.equal((html.match(/<h1\b/g) || []).length, 1, `${path}: one main heading`);
@@ -20,12 +23,13 @@ for (const [path, language] of [['index.html', 'zh-CN'], ['en/index.html', 'en']
   assert.equal(canonicalTags.length, 1, `${path}: one canonical`);
   const canonical = new URL(attribute(canonicalTags[0][0], 'href'));
   if (!base) base = canonical;
-  assert.equal(canonical.href, new URL(language === 'en' ? 'en/' : '', base).href, `${path}: canonical route`);
+  const localePath = language === 'en' ? 'en/' : '';
+  assert.equal(canonical.href, new URL(localePath + section, base).href, `${path}: canonical route`);
   const alternates = [...html.matchAll(/<link\b[^>]*\bhreflang="[^"]+"[^>]*>/g)].map((match) => match[0]);
   for (const [lang, route] of [['zh-CN', ''], ['en', 'en/'], ['x-default', '']]) {
     const tag = alternates.find((candidate) => attribute(candidate, 'hreflang') === lang);
     assert.ok(tag, `${path}: ${lang} alternate`);
-    assert.equal(attribute(tag, 'href'), new URL(route, base).href, `${path}: alternate target`);
+    assert.equal(attribute(tag, 'href'), new URL(route + section, base).href, `${path}: alternate target`);
   }
   for (const field of ['og:url', 'og:image', 'twitter:image']) {
     const tag = [...html.matchAll(/<meta\b[^>]+>/g)].map((match) => match[0])
@@ -35,7 +39,8 @@ for (const [path, language] of [['index.html', 'zh-CN'], ['en/index.html', 'en']
     assert.ok(url.pathname.startsWith(base.pathname), `${path}: ${field} base path`);
   }
   const schema = JSON.parse(html.match(/<script type="application\/ld\+json">([^]*?)<\/script>/)[1]);
-  assert.ok(schema['@graph'].some((item) => item['@type'] === 'SoftwareApplication'), `${path}: application schema`);
+  assert.equal(schema['@graph'].find((item) => item['@type'] === 'SoftwareApplication')?.downloadUrl,
+    new URL(localePath + 'releases/', base).href, `${path}: localized download URL`);
   assert.ok(schema['@graph'].some((item) => item['@type'] === 'WebPage' && item.url === canonical.href && item.inLanguage === language), `${path}: localized page schema`);
   for (const image of html.matchAll(/<img\b[^>]*>/g)) {
     assert.match(image[0], /\balt="/, `${path}: image alternative text`);
@@ -53,17 +58,23 @@ for (const [path, language] of [['index.html', 'zh-CN'], ['en/index.html', 'en']
       assert.ok(linkedHtml.includes(`id="${decodeURIComponent(target.hash.slice(1))}"`), `${path}: missing anchor ${match[1]}`);
     }
   }
-  const screenshotLinks = [...html.matchAll(/<a\b[^>]*class="[^"]*screenshot-trigger[^>]*>/g)];
-  assert.equal(screenshotLinks.length, 5, `${path}: progressive screenshot links`);
-  assert.ok(screenshotLinks.every((link) => attribute(link[0], 'href').endsWith('.png')), `${path}: no-JS screenshot destinations`);
+  if (section === 'releases/') {
+    assert.match(html, /id="release-list"/, `${path}: release list`);
+    assert.match(html, /href="https:\/\/github\.com\/Azincc\/echo\/releases"/, `${path}: no-JS download fallback`);
+  } else {
+    const screenshotLinks = [...html.matchAll(/<a\b[^>]*class="[^"]*screenshot-trigger[^>]*>/g)];
+    assert.equal(screenshotLinks.length, 5, `${path}: progressive screenshot links`);
+    assert.ok(screenshotLinks.every((link) => attribute(link[0], 'href').endsWith('.png')), `${path}: no-JS screenshot destinations`);
+    assert.match(html, /class="button button-primary" href="releases\/"/, `${path}: download entry`);
+  }
   assert.match(html, /hreflang="(?:en|zh-CN)"[^>]*lang="(?:en|zh-CN)"|lang="(?:en|zh-CN)"[^>]*hreflang="(?:en|zh-CN)"/, `${path}: language switch`);
 }
 
 const robots = await readFile(join(root, 'robots.txt'), 'utf8');
 assert.ok(robots.includes(`Sitemap: ${new URL('sitemap.xml', base).href}`));
 const xml = await readFile(join(root, 'sitemap.xml'), 'utf8');
-assert.equal((xml.match(/<loc>/g) || []).length, 2, 'Only the two indexable locale pages belong in the sitemap');
-assert.equal((xml.match(/xhtml:link/g) || []).length, 6, 'Sitemap alternates must be reciprocal');
+assert.equal((xml.match(/<loc>/g) || []).length, 4, 'Homepage and releases in both languages belong in the sitemap');
+assert.equal((xml.match(/xhtml:link/g) || []).length, 12, 'Sitemap alternates must be reciprocal');
 assert.match(await readFile(join(root, '404.html'), 'utf8'), /name="robots" content="noindex"/);
 const headers = await readFile(join(root, '_headers'), 'utf8');
 assert.match(headers, /https:\/\/:project\.pages\.dev\/\*\s+X-Robots-Tag: noindex/);

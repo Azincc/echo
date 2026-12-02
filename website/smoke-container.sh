@@ -33,7 +33,7 @@ if [[ "$container_user" != '101:101' ]]; then
 fi
 
 base_url="http://$(docker port "$container_id" 8080/tcp)"
-health=$(curl --fail --silent --show-error --retry 15 --retry-connrefused \
+health=$(curl --fail --silent --show-error --retry 15 --retry-all-errors \
   --retry-delay 1 --retry-max-time 30 --max-time 3 "$base_url/healthz")
 if [[ "$health" != 'ok' ]]; then
   echo 'The container health endpoint did not return ok.' >&2
@@ -63,6 +63,8 @@ assert_redirect() {
 
 assert_status / 200
 assert_status /en/ 200
+assert_status /releases/ 200
+assert_status /en/releases/ 200
 assert_status /__missing_container_smoke__ 404
 assert_redirect /en /en/
 assert_redirect /index.html /

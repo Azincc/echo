@@ -16,7 +16,7 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
          context,
          context.echoMotion.scene,
        ),
-       reverseTransitionDuration = context.echoMotion.resolve(
+       _reverseDuration = context.echoMotion.resolve(
          context,
          context.echoMotion.state,
        );
@@ -24,8 +24,91 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
   @override
   final Duration transitionDuration;
 
+  final Duration _reverseDuration;
+
   @override
-  final Duration reverseTransitionDuration;
+  Duration get reverseTransitionDuration =>
+      _releasedPageTransform == null ? _reverseDuration : transitionDuration;
+
+  bool _hasArtworkFlight = false;
+  Matrix4? _releasedPageTransform;
+
+  // Keep Android's commit fade on the outgoing page while the Navigator
+  // runs the confirmed pop (and its ordinary Hero flights).
+  @override
+  bool get popGestureInProgress =>
+      _releasedPageTransform != null || super.popGestureInProgress;
+
+  @override
+  void handleCommitBackGesture() {
+    final page = subtreeContext?.findRenderObject();
+    final overlay = navigator?.overlay?.context.findRenderObject();
+    if (!_hasArtworkFlight ||
+        !isCurrent ||
+        !super.popGestureInProgress ||
+        reverseTransitionDuration == Duration.zero ||
+        page is! RenderBox ||
+        overlay is! RenderBox ||
+        !page.attached) {
+      super.handleCommitBackGesture();
+      return;
+    }
+
+    _releasedPageTransform = page.getTransformTo(overlay);
+    // The framework skips starting a Hero when a pop is still interactive.
+    // Hand off to a full reverse animation, even after a full-width drag.
+    final nav = navigator!;
+    nav.didStopUserGesture();
+    controller!.value = controller!.upperBound;
+    nav.pop();
+  }
+
+  /// Uses the decoded list thumbnail for both legs of a detail artwork flight.
+  static Widget artworkFlightShuttle(
+    BuildContext context,
+    Animation<double> animation,
+    HeroFlightDirection direction,
+    BuildContext from,
+    BuildContext to,
+  ) {
+    final entering = direction == HeroFlightDirection.push;
+    final thumbnail = ((entering ? from : to).widget as Hero).child;
+    final route = ModalRoute.of(entering ? to : from);
+    if (route is! EchoPageRoute ||
+        Theme.of(context).platform != TargetPlatform.android) {
+      return thumbnail;
+    }
+    if (entering) {
+      route._hasArtworkFlight = true;
+      return thumbnail;
+    }
+    final transform = route._releasedPageTransform;
+    if (transform == null) return thumbnail;
+
+    // Hero measures in page coordinates. Its first frame must also include
+    // the outer translation and scale from the last painted preview frame.
+    final box = from.findRenderObject()! as RenderBox;
+    final bounds = MatrixUtils.transformRect(
+      box.getTransformTo(route.subtreeContext!.findRenderObject()),
+      Offset.zero & box.size,
+    );
+    if (bounds.isEmpty) return thumbnail;
+    final held = MatrixUtils.transformRect(transform, bounds);
+    final offset = held.topLeft - bounds.topLeft;
+    final scaleDelta = held.width / bounds.width - 1;
+    return AnimatedBuilder(
+      animation: animation,
+      child: thumbnail,
+      builder: (_, child) => Transform.translate(
+        offset: offset * animation.value,
+        child: Transform.scale(
+          alignment: Alignment.topLeft,
+          scale: 1 + scaleDelta * animation.value,
+          child: child,
+        ),
+      ),
+    );
+  }
 
   @override
   bool get popGestureEnabled {

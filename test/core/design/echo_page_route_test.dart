@@ -87,34 +87,11 @@ void main() {
   );
 
   testWidgets(
-    'Android keeps the detail cover in its page during a held predictive back gesture',
+    'Android keeps artwork on the held page and flies it only after back is committed',
     (tester) async {
       const tag = 'album-cover-test';
       final navigator = GlobalKey<NavigatorState>();
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            navigatorKey: navigator,
-            home: const Scaffold(
-              body: Align(
-                alignment: Alignment.bottomLeft,
-                child: EchoArtwork(
-                  coverArtId: null,
-                  semanticLabel: '列表封面',
-                  heroTag: tag,
-                  size: 56,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      final listCover = find.descendant(
-        of: find.byType(EchoArtwork),
-        matching: find.byType(CoverArtImage),
-      );
-      final thumbnailRect = tester.getRect(listCover);
-      final route = EchoPageRoute<void>(
+      EchoPageRoute<void> detailRoute() => EchoPageRoute<void>(
         context: navigator.currentContext!,
         builder: (_) => const Scaffold(
           body: Center(
@@ -130,17 +107,54 @@ void main() {
           ),
         ),
       );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Padding(
+              padding: const EdgeInsets.fromLTRB(56, 40, 16, 20),
+              child: HeroControllerScope(
+                controller: MaterialApp.createMaterialHeroController(),
+                child: Navigator(
+                  key: navigator,
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      body: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: GestureDetector(
+                          onTap: () =>
+                              navigator.currentState!.push(detailRoute()),
+                          child: const EchoArtwork(
+                            coverArtId: null,
+                            semanticLabel: '列表封面',
+                            heroTag: tag,
+                            size: 56,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final listCover = find.descendant(
+        of: find.byType(EchoArtwork),
+        matching: find.byType(CoverArtImage),
+      );
+      final thumbnailRect = tester.getRect(listCover);
+      final route = detailRoute();
       navigator.currentState!.push(route);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 105));
-      final flyingThumbnail = find.byElementPredicate((element) {
-        final w = element.widget;
-        return w is CoverArtImage &&
-            w.semanticLabel == '列表封面' &&
-            element.findAncestorWidgetOfExactType<EchoArtwork>() == null;
+      final flyingCover = find.byElementPredicate((element) {
+        return element.widget is CoverArtImage &&
+            element.findAncestorWidgetOfExactType<EchoArtwork>() == null &&
+            element.findAncestorWidgetOfExactType<MediaDetailArtwork>() == null;
       });
-      expect(flyingThumbnail, findsOneWidget);
-      final flyingRect = tester.getRect(flyingThumbnail);
+      expect(flyingCover, findsOneWidget);
+      final flyingRect = tester.getRect(flyingCover);
       expect(flyingRect.width, inExclusiveRange(thumbnailRect.width, 240));
       await tester.pumpAndSettle();
 
@@ -156,10 +170,11 @@ void main() {
           reason: 'The detail cover must still paint inside the detail page.',
         );
         expect(tester.getRect(detailCover), tester.getRect(slot));
-        expect(flyingThumbnail, findsNothing);
+        expect(flyingCover, findsNothing);
       }
 
       expectDetailCoverOnPage();
+      final restingRect = tester.getRect(detailCover);
       await _backEvent(tester, 'startBackGesture', 0);
       await _backEvent(tester, 'updateBackGestureProgress', 0.4);
       await tester.pump(const Duration(milliseconds: 350));
@@ -173,18 +188,57 @@ void main() {
       );
 
       await _backEvent(tester, 'cancelBackGesture');
+      expectDetailCoverOnPage();
+      await tester.pump(const Duration(milliseconds: 45));
+      expectDetailCoverOnPage();
       await tester.pumpAndSettle();
       expect(route.isCurrent, isTrue);
       expectDetailCoverOnPage();
 
-      await _backEvent(tester, 'startBackGesture', 0);
-      await _backEvent(tester, 'updateBackGestureProgress', 0.65);
-      expectDetailCoverOnPage();
-      await _backEvent(tester, 'commitBackGesture');
+      Future<void> expectConfirmedFlight(double progress) async {
+        await _backEvent(tester, 'startBackGesture', 0);
+        await _backEvent(tester, 'updateBackGestureProgress', progress);
+        expectDetailCoverOnPage();
+        final heldRect = tester.getRect(detailCover);
+        expect(heldRect.width, lessThan(restingRect.width - 1));
+        expect((heldRect.center - restingRect.center).distance, greaterThan(1));
+        await _backEvent(tester, 'commitBackGesture');
+        await tester
+            .pump(); // Lay out the first overlay frame without advancing time.
+        expect(
+          flyingCover,
+          findsOneWidget,
+          reason: 'Committing starts the return flight.',
+        );
+        final startRect = tester.getRect(flyingCover);
+        expect((startRect.topLeft - heldRect.topLeft).distance, lessThan(1));
+        expect(
+          (startRect.bottomRight - heldRect.bottomRight).distance,
+          lessThan(1),
+        );
+        await tester.pump(const Duration(milliseconds: 75));
+        final midway = tester.getRect(flyingCover);
+        expect(
+          midway.width,
+          inExclusiveRange(thumbnailRect.width, heldRect.width),
+        );
+        expect(
+          (midway.center - thumbnailRect.center).distance,
+          lessThan((heldRect.center - thumbnailRect.center).distance),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(MediaDetailArtwork), findsNothing);
+        expect(tester.getRect(listCover), thumbnailRect);
+        expect(flyingCover, findsNothing);
+        expect(navigator.currentState!.userGestureInProgress, isFalse);
+      }
+
+      await expectConfirmedFlight(0.65);
+      // Navigate again through the list, then release at the very end of the gesture.
+      await tester.tap(listCover);
       await tester.pumpAndSettle();
-      expect(find.byType(MediaDetailArtwork), findsNothing);
-      expect(tester.getRect(listCover), thumbnailRect);
-      expect(flyingThumbnail, findsNothing);
+      expectDetailCoverOnPage();
+      await expectConfirmedFlight(1);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );

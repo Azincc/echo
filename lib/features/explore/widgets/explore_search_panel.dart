@@ -427,6 +427,8 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     final showResults = widget.query.isNotEmpty && current && !loading;
     return VisibleRemoteRetryScope(
       debugLabel: 'external_search',
+      isLoading: current && remote.isLoading,
+      requestKey: (widget.query, source, type),
       shouldRetry: (_) => current && remote.error != null && !remote.isLoading,
       onRetry: (ref) =>
           ref.read(exploreRemoteSearchProvider.notifier).loadNextPage(),

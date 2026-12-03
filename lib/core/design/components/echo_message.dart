@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_icons.dart';
@@ -98,6 +99,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showEchoMessage(
   EchoMessageKind kind = EchoMessageKind.info,
   ScaffoldMessengerState? messenger,
   Duration? duration,
+  ValueListenable<bool>? dismissSignal,
 }) {
   final messengerState = messenger ?? ScaffoldMessenger.of(context);
   final animationsDisabled =
@@ -105,6 +107,12 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showEchoMessage(
   final motion = context.echoMotion;
   messengerState.hideCurrentSnackBar();
 
+  final content = EchoMessage(
+    message: message,
+    kind: kind,
+    onDismiss: messengerState.hideCurrentSnackBar,
+  );
+  var dismissalScheduled = false;
   final snackBar = SnackBar(
     showCloseIcon: false,
     clipBehavior: Clip.none,
@@ -124,11 +132,24 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showEchoMessage(
         (kind == EchoMessageKind.error
             ? const Duration(seconds: 5)
             : const Duration(seconds: 3)),
-    content: EchoMessage(
-      message: message,
-      kind: kind,
-      onDismiss: messengerState.hideCurrentSnackBar,
-    ),
+    content: dismissSignal == null
+        ? content
+        : ValueListenableBuilder<bool>(
+            valueListenable: dismissSignal,
+            child: content,
+            builder: (context, dismiss, child) {
+              if (!dismiss) return child!;
+              // A queued message can be cancelled before it first appears.
+              // Only the Scaffold currently presenting this message may close it.
+              if (!dismissalScheduled) {
+                dismissalScheduled = true;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (context.mounted) messengerState.removeCurrentSnackBar();
+                });
+              }
+              return const SizedBox.shrink();
+            },
+          ),
   );
 
   return messengerState.showSnackBar(

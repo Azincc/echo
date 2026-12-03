@@ -57,6 +57,8 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
 
     return VisibleRemoteRetryScope(
       debugLabel: 'artist_detail_page',
+      isLoading: detailAsync.isLoading || (topSongsAsync?.isLoading ?? false),
+      requestKey: widget.artistId,
       shouldRetry: (ref) =>
           loadFailed || detailAsync.hasError || topSongsLoadFailed,
       onRetry: (ref) {

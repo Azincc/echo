@@ -135,6 +135,14 @@ void main() {
               (widget.decoration as BoxDecoration).color == colors.raised,
         ),
       );
+      network.add(NetworkType.wifi);
+      await tester.pumpAndSettle();
+      expect(find.text('家用 NAS · 未连接'), findsOneWidget);
+      container.read(completedAddressProbeProvider.notifier).state = (
+        libraryId: library.id,
+        round: 1,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('家用 NAS · 内网 12ms'), findsOneWidget);
       container.read(activeAddressProvider.notifier).state = lan.copyWith(
         status: ServerAddressStatus.failed,
@@ -147,10 +155,16 @@ void main() {
       expect(find.text('家用 NAS · 当前离线'), findsOneWidget);
       expect(dotColor(), colors.muted);
       network.add(NetworkType.wifi);
+      await tester.pumpAndSettle();
       container.read(activeAddressProvider.notifier).state = remote;
+      container.read(completedAddressProbeProvider.notifier).state = (
+        libraryId: library.id,
+        round: 2,
+      );
       await tester.pumpAndSettle();
       expect(find.text('家用 NAS · 备用 12ms'), findsOneWidget);
       final connectedWidth = tester.getSize(fill).width;
+      container.read(completedAddressProbeProvider.notifier).state = null;
       container.read(activeAddressProvider.notifier).state = null;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
@@ -167,6 +181,20 @@ void main() {
       addTearDown(
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
+      container.read(completedAddressProbeProvider.notifier).state = (
+        libraryId: library.id,
+        round: 3,
+      );
+      container.read(activeAddressProvider.notifier).state = lan.copyWith(
+        isLocked: true,
+        status: ServerAddressStatus.failed,
+      );
+      container.read(probingAddressIdsProvider.notifier).state = {
+        'lan',
+        'remote',
+      };
+      await tester.pumpAndSettle();
+      expect(find.text('正在重连服务器…'), findsOneWidget);
       container.read(activeAddressProvider.notifier).state = lan.copyWith(
         status: ServerAddressStatus.failed,
       );

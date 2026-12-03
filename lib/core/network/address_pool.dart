@@ -2,6 +2,10 @@ import 'package:dio/dio.dart';
 import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/core/utils/logger.dart';
 
+extension ServerAddressRouteIdentity on ServerAddress {
+  (String, String, String) get routeIdentity => (libraryId, id, url);
+}
+
 /// 地址池：管理一个音乐库的多个地址
 class AddressPool {
   static const _tag = 'ADDR_POOL';
@@ -11,8 +15,9 @@ class AddressPool {
   ServerAddress? _activeAddress;
   Future<ServerAddress?>? _probeAllFuture;
   int _addressGeneration = 0;
-  final _probes = <String, int>{};
+  final _probes = <(String, String, String), int>{};
   final void Function(Set<String>)? onProbesChanged;
+  final void Function(String? libraryId)? onProbeRoundChanged;
 
   /// 自动回退开关：手动选择线路后，线路挂掉是否自动切换到可用线路
   bool autoFallback = true;
@@ -28,6 +33,7 @@ class AddressPool {
     this.onAddressUpdated,
     this.onActiveAddressChanged,
     this.onProbesChanged,
+    this.onProbeRoundChanged,
   });
 
   List<ServerAddress> get addresses => List.unmodifiable(_addresses);
@@ -38,22 +44,29 @@ class AddressPool {
 
   void setAddresses(List<ServerAddress> newAddresses) {
     Logger.infoWithTag(_tag, 'setAddresses count=${newAddresses.length}');
+    final libraryChanged =
+        _addresses.firstOrNull?.libraryId !=
+        newAddresses.firstOrNull?.libraryId;
     final routesChanged =
+        libraryChanged ||
         newAddresses.length != _addresses.length ||
         newAddresses.any(
           (a) => !_addresses.any((b) => b.id == a.id && b.url == a.url),
         );
+    final restartProbe = routesChanged && _probeAllFuture != null;
     if (routesChanged) {
       _addressGeneration++;
       _probeAllFuture = null;
     }
+    if (libraryChanged) onProbeRoundChanged?.call(null);
     _addresses = List.of(newAddresses)
       ..sort((a, b) => a.priority.compareTo(b.priority));
+    if (routesChanged && _probes.isNotEmpty) _publishProbes();
 
     // If active address is not in new list, reset or pick best
     if (_activeAddress != null &&
         !_addresses.any(
-          (a) => a.id == _activeAddress!.id && a.url == _activeAddress!.url,
+          (a) => a.routeIdentity == _activeAddress!.routeIdentity,
         )) {
       Logger.warnWithTag(
         _tag,
@@ -68,11 +81,18 @@ class AddressPool {
       if (locked != null) _setActiveAddress(locked);
       Logger.debugWithTag(_tag, 'no active address, probing all candidates');
       probeAll();
+    } else if (restartProbe && _addresses.isNotEmpty) {
+      probeAll();
     }
   }
 
   /// 启动时全量探测，选择最优可达地址
-  Future<ServerAddress?> probeAll() async {
+  Future<ServerAddress?> probeAll({bool networkChanged = false}) async {
+    // An in-flight ping from the old interface cannot verify the new one.
+    if (networkChanged) {
+      _addressGeneration++;
+      _probeAllFuture = null;
+    }
     final inFlight = _probeAllFuture;
     if (inFlight != null) {
       Logger.debugWithTag(_tag, 'probeAll joined: existing probe in progress');
@@ -128,33 +148,43 @@ class AddressPool {
           ' latency=${updatedActive.lastLatencyMs ?? -1}ms',
         );
       }
-      return _activeAddress;
+    } else {
+      // 自动模式：选择最优可达地址
+      final newActive = _getNextAvailable();
+      _setActiveAddress(newActive);
+      if (newActive == null) {
+        Logger.warnWithTag(_tag, 'probeAll completed but no available address');
+      }
     }
-
-    // 自动模式：选择最优可达地址
-    final newActive = _getNextAvailable();
-    _setActiveAddress(newActive);
-    if (newActive == null) {
-      Logger.warnWithTag(_tag, 'probeAll completed but no available address');
-    }
+    onProbeRoundChanged?.call(_addresses.first.libraryId);
     return _activeAddress;
   }
 
   Future<ServerAddress> probeAddress(ServerAddress address) async {
-    final id = address.id;
-    _probes[id] = (_probes[id] ?? 0) + 1;
-    if (_probes[id] == 1) onProbesChanged?.call(Set.unmodifiable(_probes.keys));
+    final route = address.routeIdentity;
+    _probes[route] = (_probes[route] ?? 0) + 1;
+    if (_probes[route] == 1) _publishProbes();
     try {
       return await _measureAddress(address);
     } finally {
-      final remaining = _probes[id]! - 1;
+      final remaining = _probes[route]! - 1;
       if (remaining == 0) {
-        _probes.remove(id);
-        onProbesChanged?.call(Set.unmodifiable(_probes.keys));
+        _probes.remove(route);
+        _publishProbes();
       } else {
-        _probes[id] = remaining;
+        _probes[route] = remaining;
       }
     }
+  }
+
+  void _publishProbes() {
+    onProbesChanged?.call(
+      Set.unmodifiable(
+        _addresses
+            .where((a) => _probes.containsKey(a.routeIdentity))
+            .map((a) => a.id),
+      ),
+    );
   }
 
   Future<ServerAddress> _measureAddress(ServerAddress address) async {
@@ -258,7 +288,7 @@ class AddressPool {
     bool allowEarlyActiveSelection = false,
   }) {
     final index = _addresses.indexWhere(
-      (a) => a.id == probed.id && a.url == probed.url,
+      (a) => a.routeIdentity == probed.routeIdentity,
     );
     if (index == -1) return;
 
@@ -324,21 +354,27 @@ class AddressPool {
     }
   }
 
-  /// 应用探测结果到内存状态并持久化（保留锁定状态）
-  void updateProbedAddress(ServerAddress probed) {
+  /// Probe one configured route for the health checker on this interface.
+  Future<ServerAddress?> refreshAddress(ServerAddress address) async {
+    final generation = _addressGeneration;
+    final probed = await probeAddress(address);
+    if (generation != _addressGeneration) return null;
     _applyProbeResult(probed);
+    return probed;
   }
 
   /// 标记某地址探测失败
   void markFailed(ServerAddress addr) {
-    final index = _addresses.indexWhere((a) => a.id == addr.id);
-    if (index != -1) {
+    final index = _addresses.indexWhere(
+      (a) => a.routeIdentity == addr.routeIdentity,
+    );
+    if (index != -1 && _addresses[index].status != ServerAddressStatus.failed) {
       Logger.warnWithTag(_tag, 'markFailed: ${addr.label}');
       _addresses[index] = _addresses[index].copyWith(
         status: ServerAddressStatus.failed,
       );
       onAddressUpdated?.call(_addresses[index]);
-      if (_activeAddress?.id == addr.id) {
+      if (_activeAddress?.routeIdentity == addr.routeIdentity) {
         _activeAddress = _addresses[index];
         onActiveAddressChanged?.call(_activeAddress);
       }
@@ -391,7 +427,7 @@ class AddressPool {
     Logger.infoWithTag(_tag, 'switching to manual mode: ${addr.label}');
     // Probe it first to update latency
     final probed = await probeAddress(addr);
-    if (!_addresses.any((a) => a.id == addr.id && a.url == addr.url)) return;
+    if (!_addresses.any((a) => a.routeIdentity == addr.routeIdentity)) return;
 
     // Update in list and lock it
     for (int i = 0; i < _addresses.length; i++) {
@@ -427,8 +463,14 @@ class AddressPool {
       return ok;
     }
 
+    final generation = _addressGeneration;
+    final previous = _activeAddress;
     final probed = await probeAddress(addr);
-    if (!_addresses.any((a) => a.id == addr.id && a.url == addr.url)) {
+    if (generation != _addressGeneration ||
+        previous?.routeIdentity != _activeAddress?.routeIdentity ||
+        previous?.isLocked != _activeAddress?.isLocked ||
+        (isManualMode && !autoFallback) ||
+        !_addresses.any((a) => a.routeIdentity == addr.routeIdentity)) {
       return false;
     }
     ServerAddress? newActive;

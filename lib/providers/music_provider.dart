@@ -81,7 +81,7 @@ Future<T> _fetchWithCacheFallback<T>({
       null,
       stackTrace,
     );
-    NetworkErrorNotifier.show(errorMessage);
+    NetworkErrorNotifier.showPassive(errorMessage);
     final cached = await cacheRead();
     if (cached != null) {
       ref.read(failedProvider.notifier).state = false;
@@ -245,7 +245,7 @@ final allSongsProvider = FutureProvider.autoDispose<List<Song>>((ref) async {
   } catch (e) {
     if (disposed) return [];
     Logger.warnWithTag(_musicLogTag, 'allSongs remote load failed', e);
-    NetworkErrorNotifier.show('网络异常，歌曲加载失败');
+    NetworkErrorNotifier.showPassive('网络异常，歌曲加载失败');
     final cached = await cache.getAllSongs(libraryId);
     if (disposed) return [];
     ref.read(allSongsLoadFailedProvider.notifier).state = cached == null;

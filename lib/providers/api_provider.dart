@@ -58,11 +58,14 @@ class _ApiLogInterceptor extends LogInterceptor {
 // State provider for UI to listen to active address changes
 final activeAddressProvider = StateProvider<ServerAddress?>((ref) => null);
 final probingAddressIdsProvider = StateProvider<Set<String>>((ref) => const {});
+final completedAddressProbeProvider =
+    StateProvider<({String libraryId, int round})?>((ref) => null);
 
 /// Ensure an active address is ready before making network requests.
 /// Waits briefly for startup synchronization to avoid transient false negatives.
 final ensureActiveAddressProvider = FutureProvider<ServerAddress>((ref) async {
-  final active = ref.read(activeAddressProvider);
+  // A failed startup lookup must be recomputed when a route becomes usable.
+  final active = ref.watch(activeAddressProvider);
   if (active != null) return active;
 
   Logger.warnWithTag('API', 'no active address, probing before request');
@@ -72,7 +75,7 @@ final ensureActiveAddressProvider = FutureProvider<ServerAddress>((ref) async {
   final start = DateTime.now();
   var ticks = 0;
   while (DateTime.now().difference(start) < const Duration(seconds: 6)) {
-    final current = ref.read(activeAddressProvider);
+    final current = pool.activeAddress;
     if (current != null) return current;
 
     if (ticks % 5 == 0 && pool.addresses.isNotEmpty) {
@@ -151,8 +154,19 @@ final addressPoolProvider = Provider<AddressPool>((ref) {
     disposed = true;
     probeDio.close(force: true);
   });
+  var probeRound = 0;
   final pool = AddressPool(
     probeDio,
+    onProbeRoundChanged: (libraryId) {
+      final result = libraryId == null
+          ? null
+          : (libraryId: libraryId, round: ++probeRound);
+      scheduleMicrotask(() {
+        if (!disposed) {
+          ref.read(completedAddressProbeProvider.notifier).state = result;
+        }
+      });
+    },
     onProbesChanged: (ids) {
       scheduleMicrotask(() {
         if (!disposed) ref.read(probingAddressIdsProvider.notifier).state = ids;

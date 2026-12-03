@@ -108,6 +108,7 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
     final loadFailed = ref.watch(allAlbumsLoadFailedProvider);
     return VisibleRemoteRetryScope(
       debugLabel: 'album_list_page',
+      isLoading: albumsAsync.isLoading,
       shouldRetry: (ref) => loadFailed || albumsAsync.hasError,
       onRetry: (ref) => ref.invalidate(allAlbumsProvider),
       child: LayoutBuilder(

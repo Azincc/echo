@@ -56,7 +56,7 @@ final playlistsProvider = FutureProvider.autoDispose<List<Playlist>>((
       null,
       stackTrace,
     );
-    NetworkErrorNotifier.show('网络异常，歌单加载失败');
+    NetworkErrorNotifier.showPassive('网络异常，歌单加载失败');
     final cached = await cache.getPlaylists(libraryId);
     if (cached != null) {
       ref.read(playlistsLoadFailedProvider.notifier).state = false;
@@ -117,7 +117,7 @@ final playlistDetailProvider = FutureProvider.autoDispose.family<Playlist?, Stri
       null,
       stackTrace,
     );
-    NetworkErrorNotifier.show('网络异常，歌单加载失败');
+    NetworkErrorNotifier.showPassive('网络异常，歌单加载失败');
     final cached = await cache.getPlaylistDetail(libraryId, playlistId);
     if (cached != null) {
       ref.read(playlistDetailLoadFailedProvider(playlistId).notifier).state =

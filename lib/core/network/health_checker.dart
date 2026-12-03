@@ -32,8 +32,11 @@ class HealthChecker {
 
     // Check if current active connection is still good
     if (active != null) {
-      final probedCurrent = await _addressPool.probeAddress(active);
-      _addressPool.updateProbedAddress(probedCurrent);
+      final probedCurrent = await _addressPool.refreshAddress(active);
+      if (probedCurrent == null ||
+          _addressPool.activeAddress?.routeIdentity != active.routeIdentity) {
+        return;
+      }
 
       if (probedCurrent.status != ServerAddressStatus.ok) {
         Logger.warnWithTag(
@@ -51,10 +54,7 @@ class HealthChecker {
 
         final next = _addressPool.getNextAvailable();
         if (next != null && next.id != probedCurrent.id) {
-          Logger.infoWithTag(
-            _tag,
-            'recovering by switching to ${next.label}',
-          );
+          Logger.infoWithTag(_tag, 'recovering by switching to ${next.label}');
           await _addressPool.switchTo(next, manual: false);
         }
       } else {
@@ -70,8 +70,12 @@ class HealthChecker {
 
         if (sorted.isNotEmpty && active.id != sorted.first.id) {
           final best = sorted.first;
-          final bestProbed = await _addressPool.probeAddress(best);
-          _addressPool.updateProbedAddress(bestProbed);
+          final bestProbed = await _addressPool.refreshAddress(best);
+          if (bestProbed == null ||
+              _addressPool.activeAddress?.routeIdentity !=
+                  active.routeIdentity) {
+            return;
+          }
 
           if (bestProbed.status == ServerAddressStatus.ok) {
             Logger.infoWithTag(

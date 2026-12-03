@@ -38,118 +38,115 @@ class DiscoverPage extends ConsumerWidget {
       ]);
     }
 
-    return VisibleRemoteRetryScope(
-      branchIndex: discoverBranchIndex,
-      debugLabel: 'discover_page',
-      shouldRetry: (ref) => sections.any((section) => _failed(section, ref)),
-      onRetry: (_) => refresh(),
-      child: Scaffold(
-        backgroundColor: context.echoColors.canvas,
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            children: <Widget>[
-              EchoPageHeader(
-                title: '音乐流',
-                primaryAction: const ServerConnectionPill(),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    EchoIconButton(
-                      icon: AppIcons.search,
-                      label: '搜索音乐库',
-                      onPressed: () => Navigator.of(context).push<void>(
-                        EchoPageRoute<void>(
-                          context: context,
-                          builder: (_) => const SearchPage(),
-                        ),
+    return Scaffold(
+      backgroundColor: context.echoColors.canvas,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: <Widget>[
+            EchoPageHeader(
+              title: '音乐流',
+              primaryAction: const ServerConnectionPill(),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  EchoIconButton(
+                    icon: AppIcons.search,
+                    label: '搜索音乐库',
+                    onPressed: () => Navigator.of(context).push<void>(
+                      EchoPageRoute<void>(
+                        context: context,
+                        builder: (_) => const SearchPage(),
                       ),
                     ),
-                    if (layout.libraryMerged) const AppSettingsButton(),
-                  ],
-                ),
+                  ),
+                  if (layout.libraryMerged) const AppSettingsButton(),
+                ],
               ),
-              Expanded(
-                child: EchoRefreshView(
-                  onRefresh: refresh,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1400),
-                      child: EchoContentReveal(
-                        loading: !ready,
-                        skeleton: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: context.echoPageHorizontalPadding,
-                          ),
-                          child: const Align(
-                            alignment: Alignment.topCenter,
-                            child: DiscoverRecentAlbumLoading(),
-                          ),
+            ),
+            Expanded(
+              child: EchoRefreshView(
+                onRefresh: refresh,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1400),
+                    child: EchoContentReveal(
+                      loading: !ready,
+                      skeleton: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.echoPageHorizontalPadding,
                         ),
-                        child: ListView(
-                          cacheExtent: 1500,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: EdgeInsets.fromLTRB(
-                            context.echoPageHorizontalPadding,
-                            context.echoSpacing.xs,
-                            context.echoPageHorizontalPadding,
-                            context.echoSpacing.xxl +
-                                context.echoShellBottomObstruction,
-                          ),
-                          children: <Widget>[
-                            if (sections.isEmpty)
-                              const EchoEmptyState(
-                                title: '首页还没有栏目',
-                                description: '在下方选择想看的内容。',
-                                icon: AppIcons.tune,
+                        child: const Align(
+                          alignment: Alignment.topCenter,
+                          child: DiscoverRecentAlbumLoading(),
+                        ),
+                      ),
+                      child: ListView(
+                        cacheExtent: 1500,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          context.echoPageHorizontalPadding,
+                          context.echoSpacing.xs,
+                          context.echoPageHorizontalPadding,
+                          context.echoSpacing.xxl +
+                              context.echoShellBottomObstruction,
+                        ),
+                        children: <Widget>[
+                          if (sections.isEmpty)
+                            const EchoEmptyState(
+                              title: '首页还没有栏目',
+                              description: '在下方选择想看的内容。',
+                              icon: AppIcons.tune,
+                            ),
+                          for (final section in sections)
+                            Padding(
+                              key: ValueKey(section),
+                              padding: EdgeInsets.only(
+                                bottom: context.echoSpacing.xl,
                               ),
-                            for (final section in sections)
-                              Padding(
-                                key: ValueKey(section),
-                                padding: EdgeInsets.only(
-                                  bottom: context.echoSpacing.xl,
+                              child: _buildSection(context, section),
+                            ),
+                          Align(
+                            alignment: Alignment.center,
+                            child: EchoButton.secondary(
+                              label: '调整首页',
+                              leadingIcon: AppIcons.tune,
+                              onPressed: () => Navigator.of(context).push<void>(
+                                EchoPageRoute<void>(
+                                  context: context,
+                                  builder: (_) => const HomeLayoutEditorPage(),
                                 ),
-                                child: _buildSection(context, section),
-                              ),
-                            Align(
-                              alignment: Alignment.center,
-                              child: EchoButton.secondary(
-                                label: '调整首页',
-                                leadingIcon: AppIcons.tune,
-                                onPressed: () =>
-                                    Navigator.of(context).push<void>(
-                                      EchoPageRoute<void>(
-                                        context: context,
-                                        builder: (_) =>
-                                            const HomeLayoutEditorPage(),
-                                      ),
-                                    ),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
+  FutureProvider<Object?>? _discoverySource(HomeSection section) =>
+      switch (section) {
+        HomeSection.recentAlbums => recentAlbumsProvider,
+        HomeSection.randomSongs => randomSongsProvider,
+        HomeSection.newestAlbums => newestAlbumsProvider,
+        HomeSection.frequentAlbums => frequentAlbumsProvider,
+        _ => null,
+      };
+
   Refreshable<Future<Object?>>? _source(HomeSection section) =>
       switch (section) {
-        HomeSection.recentAlbums => recentAlbumsProvider.future,
-        HomeSection.randomSongs => randomSongsProvider.future,
-        HomeSection.newestAlbums => newestAlbumsProvider.future,
-        HomeSection.frequentAlbums => frequentAlbumsProvider.future,
         HomeSection.favorites => starredProvider.future,
         HomeSection.playlists => playlistsProvider.future,
-        HomeSection.libraryBrowse || HomeSection.listeningAndDownloads => null,
+        _ => _discoverySource(section)?.future,
       };
 
   bool _failed(HomeSection section, WidgetRef ref) => switch (section) {
@@ -165,15 +162,28 @@ class DiscoverPage extends ConsumerWidget {
     HomeSection.frequentAlbums =>
       ref.read(frequentAlbumsLoadFailedProvider) ||
           ref.read(frequentAlbumsProvider).hasError,
-    HomeSection.favorites =>
-      ref.read(starredLoadFailedProvider) || ref.read(starredProvider).hasError,
-    HomeSection.playlists =>
-      ref.read(playlistsLoadFailedProvider) ||
-          ref.read(playlistsProvider).hasError,
-    HomeSection.libraryBrowse || HomeSection.listeningAndDownloads => false,
+    _ => false,
   };
 
   Widget _buildSection(BuildContext context, HomeSection section) {
+    final content = _sectionContent(context, section);
+    final source = _discoverySource(section);
+    // The library sections already manage their own retries.
+    if (source == null) return content;
+    return Consumer(
+      child: content,
+      builder: (_, ref, child) => VisibleRemoteRetryScope(
+        branchIndex: discoverBranchIndex,
+        debugLabel: section.name,
+        isLoading: ref.watch(source.select((value) => value.isLoading)),
+        shouldRetry: (ref) => _failed(section, ref),
+        onRetry: (ref) => ref.invalidate(source),
+        child: child!,
+      ),
+    );
+  }
+
+  Widget _sectionContent(BuildContext context, HomeSection section) {
     final Widget header;
     final Widget content;
     switch (section) {

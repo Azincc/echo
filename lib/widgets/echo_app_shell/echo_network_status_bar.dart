@@ -1,261 +1,229 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../core/design/echo_design.dart';
 
-/// The reachability states surfaced by Echo's application shell.
-///
-/// [online] is intentionally quiet. The shell only becomes visible when the
-/// connection affects remote work, then briefly confirms recovery.
-enum EchoNetworkStatus { online, weak, offline }
+enum EchoNetworkStatus { online, offline, reconnecting, unreachable, restored }
 
-enum _EchoNetworkBannerState { hidden, weak, offline, restored }
-
-/// A layout-bound network status strip that preserves already loaded content.
-///
-/// This is deliberately not a Material banner or snackbar. It uses Echo's
-/// semantic colors, typography, spacing, motion, and icon vocabulary while
-/// remaining inside the shell's normal layout flow.
-class EchoNetworkStatusBar extends StatefulWidget {
+/// The shell owns connection state, retry, and the lifetime of each notice.
+class EchoNetworkStatusBar extends StatelessWidget {
   const EchoNetworkStatusBar({
     super.key,
     required this.status,
-    this.recoveryDisplayDuration = const Duration(seconds: 3),
     this.includeBottomSafeArea = false,
+    this.addressLabel,
+    this.latencyMs,
+    this.actionLabel = '重试',
+    this.onRetry,
+    this.onDismiss,
   });
 
   final EchoNetworkStatus status;
-  final Duration recoveryDisplayDuration;
   final bool includeBottomSafeArea;
-
-  @override
-  State<EchoNetworkStatusBar> createState() => _EchoNetworkStatusBarState();
-}
-
-class _EchoNetworkStatusBarState extends State<EchoNetworkStatusBar> {
-  Timer? _recoveryTimer;
-  late _EchoNetworkBannerState _bannerState;
-
-  @override
-  void initState() {
-    super.initState();
-    _bannerState = _stateForStatus(widget.status);
-  }
-
-  @override
-  void didUpdateWidget(covariant EchoNetworkStatusBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.status == widget.status) return;
-
-    _recoveryTimer?.cancel();
-    if (widget.status == EchoNetworkStatus.online &&
-        oldWidget.status != EchoNetworkStatus.online) {
-      _showRecovery();
-      return;
-    }
-
-    setState(() {
-      _bannerState = _stateForStatus(widget.status);
-    });
-  }
-
-  @override
-  void dispose() {
-    _recoveryTimer?.cancel();
-    super.dispose();
-  }
-
-  void _showRecovery() {
-    setState(() {
-      _bannerState = _EchoNetworkBannerState.restored;
-    });
-    _recoveryTimer = Timer(widget.recoveryDisplayDuration, () {
-      if (!mounted || widget.status != EchoNetworkStatus.online) return;
-      setState(() {
-        _bannerState = _EchoNetworkBannerState.hidden;
-      });
-    });
-  }
-
-  static _EchoNetworkBannerState _stateForStatus(EchoNetworkStatus status) {
-    return switch (status) {
-      EchoNetworkStatus.online => _EchoNetworkBannerState.hidden,
-      EchoNetworkStatus.weak => _EchoNetworkBannerState.weak,
-      EchoNetworkStatus.offline => _EchoNetworkBannerState.offline,
-    };
-  }
+  final String? addressLabel;
+  final int? latencyMs;
+  final String actionLabel;
+  final VoidCallback? onRetry;
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
+    final hidden = status == EchoNetworkStatus.online;
     final motion = context.echoMotion;
     final duration = motion.resolve(context, motion.state);
-
     return SizedBox(
       key: const ValueKey<String>('echo-network-status-slot'),
       width: double.infinity,
-      child: ClipRect(
-        child: AnimatedSize(
-          alignment: Alignment.bottomCenter,
-          duration: duration,
-          curve: motion.easeOut,
-          child: _bannerState == _EchoNetworkBannerState.hidden
-              ? const SizedBox.shrink()
-              : AnimatedSwitcher(
-                  duration: duration,
-                  switchInCurve: motion.easeOut,
-                  switchOutCurve: motion.easeOut,
-                  child: _EchoNetworkStatusContent(
-                    key: ValueKey<_EchoNetworkBannerState>(_bannerState),
-                    state: _bannerState,
-                    includeBottomSafeArea: widget.includeBottomSafeArea,
+      child: IgnorePointer(
+        ignoring: hidden,
+        child: ExcludeSemantics(
+          excluding: hidden,
+          child: AnimatedSwitcher(
+            duration: duration,
+            switchInCurve: motion.easeOut,
+            switchOutCurve: motion.easeOut,
+            transitionBuilder: _reveal,
+            child: hidden
+                ? const SizedBox.shrink()
+                : SafeArea(
+                    top: false,
+                    bottom: includeBottomSafeArea,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: context.echoSpacing.sm,
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: duration,
+                        layoutBuilder: _stackNotices,
+                        child: KeyedSubtree(
+                          key: ValueKey(status),
+                          child: _notice(context, duration),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EchoNetworkStatusContent extends StatelessWidget {
-  const _EchoNetworkStatusContent({
-    super.key,
-    required this.state,
-    required this.includeBottomSafeArea,
-  });
-
-  final _EchoNetworkBannerState state;
-  final bool includeBottomSafeArea;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.echoColors;
-    final isRestored = state == _EchoNetworkBannerState.restored;
-    final statusColor = isRestored ? colors.accent : colors.warning;
-    final background = Color.alphaBlend(
-      statusColor.withValues(
-        alpha: Theme.of(context).brightness == Brightness.dark ? 0.2 : 0.12,
-      ),
-      colors.surface,
-    );
-    final iconColor = EchoColors.ensureColorContrast(
-      statusColor,
-      background: background,
-      minimumRatio: 3,
-    );
-    final titleColor = EchoColors.ensureColorContrast(
-      colors.ink,
-      background: background,
-    );
-    final descriptionColor = EchoColors.ensureColorContrast(
-      colors.muted,
-      background: background,
-    );
-    final presentation = _presentationFor(state);
-    final semanticsLabel = '${presentation.title}。${presentation.description}';
-
-    return Semantics(
-      key: ValueKey<String>('echo-network-status-${state.name}'),
-      container: true,
-      liveRegion: true,
-      label: semanticsLabel,
-      child: ExcludeSemantics(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
-          child: EchoSurface(
-            key: const ValueKey<String>('echo-network-status-surface'),
-            level: EchoSurfaceLevel.surface,
-            color: background,
-            borderRadius: context.echoRadii.surface,
-            child: SafeArea(
-              top: false,
-              bottom: includeBottomSafeArea,
-              child: Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(
-                  context.echoPageHorizontalPadding,
-                  context.echoSpacing.xs,
-                  context.echoPageHorizontalPadding,
-                  context.echoSpacing.xs,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Padding(
-                      padding: EdgeInsets.only(
-                        top: context.echoSpacing.xxs / 2,
-                      ),
-                      child: Icon(
-                        presentation.icon,
-                        size: 20,
-                        color: iconColor,
-                      ),
-                    ),
-                    SizedBox(width: context.echoSpacing.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            presentation.title,
-                            style: context.echoTypography.label.copyWith(
-                              color: titleColor,
-                            ),
-                          ),
-                          SizedBox(height: context.echoSpacing.xxs),
-                          Text(
-                            presentation.description,
-                            style: context.echoTypography.metadata.copyWith(
-                              color: descriptionColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ),
         ),
       ),
     );
   }
 
-  static _EchoNetworkPresentation _presentationFor(
-    _EchoNetworkBannerState state,
-  ) {
-    return switch (state) {
-      _EchoNetworkBannerState.weak => const _EchoNetworkPresentation(
-        title: '网络不稳定',
-        description: '正在重试可用线路，已加载内容和离线歌曲仍可使用',
-        icon: AppIcons.signal,
+  static Widget _reveal(Widget child, Animation<double> animation) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (_, notice) => Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: animation.value,
+        child: notice,
       ),
-      _EchoNetworkBannerState.offline => const _EchoNetworkPresentation(
-        title: '当前离线',
-        description: '已加载内容和离线歌曲仍可使用，在线操作将在联网后恢复',
-        icon: AppIcons.wifiOff,
+      child: FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: animation.drive(
+            Tween<Offset>(begin: const Offset(0, 0.14), end: Offset.zero),
+          ),
+          child: child,
+        ),
       ),
-      _EchoNetworkBannerState.restored => const _EchoNetworkPresentation(
-        title: '网络已恢复',
-        description: '已重新连接可用线路',
-        icon: AppIcons.checkCircle,
-      ),
-      _EchoNetworkBannerState.hidden => throw StateError(
-        'Hidden network state has no visible presentation.',
-      ),
-    };
+    );
   }
-}
 
-class _EchoNetworkPresentation {
-  const _EchoNetworkPresentation({
-    required this.title,
-    required this.description,
-    required this.icon,
-  });
+  static Widget _stackNotices(Widget? current, List<Widget> previous) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        for (final old in previous)
+          ExcludeSemantics(child: IgnorePointer(child: old)),
+        ?current,
+      ],
+    );
+  }
 
-  final String title;
-  final String description;
-  final IconData icon;
+  String get _restoredMessage {
+    final route = addressLabel?.trim();
+    final line = route != null && route.isNotEmpty ? ' · $route' : '';
+    final latency = latencyMs == null ? '' : ' (${latencyMs}ms)';
+    return '已恢复连接$line$latency';
+  }
+
+  Widget _notice(BuildContext context, Duration duration) {
+    final colors = context.echoColors;
+    final (label, icon, tone) = switch (status) {
+      EchoNetworkStatus.offline => (
+        '当前离线 · 可播放已下载歌曲',
+        AppIcons.wifiOff,
+        colors.warning,
+      ),
+      EchoNetworkStatus.reconnecting => (
+        '正在重连服务器 · 已加载内容仍可用',
+        AppIcons.refresh,
+        colors.warning,
+      ),
+      EchoNetworkStatus.unreachable => (
+        '无法连接音乐服务器',
+        AppIcons.cloudOff,
+        colors.error,
+      ),
+      EchoNetworkStatus.restored => (
+        _restoredMessage,
+        AppIcons.checkCircle,
+        colors.accent,
+      ),
+      EchoNetworkStatus.online => throw StateError('Online has no notice.'),
+    };
+    final background = Color.alphaBlend(
+      tone.withValues(
+        alpha: Theme.of(context).brightness == Brightness.dark ? 0.13 : 0.07,
+      ),
+      colors.surface,
+    );
+    final foreground = EchoColors.ensureColorContrast(
+      tone,
+      background: background,
+    );
+    final reconnecting = status == EchoNetworkStatus.reconnecting;
+    final allowRetry = status == EchoNetworkStatus.unreachable;
+    final spacing = context.echoSpacing;
+    final notice = EchoSurface(
+      key: const ValueKey<String>('echo-network-status-surface'),
+      level: EchoSurfaceLevel.floating,
+      color: background,
+      borderRadius: context.echoRadii.pill,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          start: spacing.sm,
+          end: onDismiss == null ? spacing.sm : 0,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              SizedBox.square(
+                dimension: 18,
+                child: reconnecting && duration != Duration.zero
+                    ? CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: foreground,
+                      )
+                    : Icon(icon, size: 18, color: foreground),
+              ),
+              SizedBox(width: spacing.xs),
+              Expanded(
+                child: Semantics(
+                  key: ValueKey<String>('echo-network-status-${status.name}'),
+                  liveRegion: true,
+                  label: label,
+                  excludeSemantics: true,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.echoTypography.label.copyWith(
+                      color: colors.ink,
+                    ),
+                  ),
+                ),
+              ),
+              if (allowRetry && onRetry != null)
+                EchoPressable(
+                  minimumSize: const Size(48, 44),
+                  semanticLabel: actionLabel,
+                  onPressed: onRetry,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: spacing.xs),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Text(
+                        actionLabel,
+                        style: context.echoTypography.label.copyWith(
+                          color: foreground,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (onDismiss != null)
+                EchoPressable(
+                  minimumSize: const Size(48, 44),
+                  semanticLabel: '关闭网络提示',
+                  onPressed: onDismiss,
+                  child: Icon(AppIcons.close, size: 16, color: colors.muted),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (onDismiss == null) return notice;
+    return Dismissible(
+      key: ValueKey(status),
+      direction: Directionality.of(context) == TextDirection.ltr
+          ? DismissDirection.startToEnd
+          : DismissDirection.endToStart,
+      movementDuration: duration,
+      resizeDuration: null,
+      onDismissed: (_) => onDismiss!(),
+      child: notice,
+    );
+  }
 }

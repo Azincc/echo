@@ -1,107 +1,134 @@
-import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/widgets/echo_app_shell/echo_network_status_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('online state keeps the global status slot hidden', (
-    tester,
-  ) async {
-    final status = ValueNotifier<EchoNetworkStatus>(EchoNetworkStatus.online);
-    addTearDown(status.dispose);
+  testWidgets(
+    'reveals and removes a compact notice through the same transition',
+    (tester) async {
+      final status = await _pumpStatusBar(
+        tester,
+        EchoNetworkStatus.online,
+        onRetry: () {},
+        onDismiss: () {},
+      );
+      expect(tester.getSize(_slot).height, 0);
 
-    await _pumpStatusBar(tester, status: status);
+      status.value = EchoNetworkStatus.offline;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 65));
+      expect(tester.getSize(_slot).height, inExclusiveRange(0, 44));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_slot).height, 44);
+      expect(find.textContaining('已下载歌曲'), findsOneWidget);
+      expect(find.text('重试'), findsNothing);
+      expect(find.bySemanticsLabel('关闭网络提示'), findsOneWidget);
 
-    expect(find.text('当前离线'), findsNothing);
-    expect(find.text('网络不稳定'), findsNothing);
-    expect(find.text('网络已恢复'), findsNothing);
-    expect(tester.getSize(_statusSlot).height, 0);
-  });
+      status.value = EchoNetworkStatus.online;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 65));
+      expect(tester.getSize(_slot).height, inExclusiveRange(0, 44));
+      expect(find.textContaining('已下载歌曲'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_slot).height, 0);
+      expect(find.textContaining('已下载歌曲'), findsNothing);
+    },
+  );
 
-  testWidgets('offline state explains that existing content remains usable', (
-    tester,
-  ) async {
-    final status = ValueNotifier<EchoNetworkStatus>(EchoNetworkStatus.offline);
-    addTearDown(status.dispose);
+  testWidgets(
+    'retry and dismiss are separate accessible actions on a narrow display',
+    (tester) async {
+      var retries = 0;
+      var dismissals = 0;
+      final status = await _pumpStatusBar(
+        tester,
+        EchoNetworkStatus.unreachable,
+        textScale: 2,
+        width: 320,
+        onRetry: () => retries++,
+        onDismiss: () => dismissals++,
+      );
+      expect(find.bySemanticsLabel('无法连接音乐服务器'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('重试'));
+      expect(retries, 1);
+      expect(dismissals, 0);
 
-    await _pumpStatusBar(tester, status: status, textScale: 2);
+      await tester.tap(find.bySemanticsLabel('关闭网络提示'));
+      expect(dismissals, 1);
+      await tester.fling(find.text('无法连接音乐服务器'), const Offset(-200, 0), 600);
+      await tester.pumpAndSettle();
+      expect(dismissals, 1);
+      await tester.fling(find.text('无法连接音乐服务器'), const Offset(200, 0), 600);
+      await tester.pumpAndSettle();
+      expect(dismissals, 2);
+      status.value = EchoNetworkStatus.online;
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_slot).height, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-    expect(find.text('当前离线'), findsOneWidget);
-    expect(find.text('已加载内容和离线歌曲仍可使用，在线操作将在联网后恢复'), findsOneWidget);
-    expect(tester.getSize(_statusSlot).height, greaterThan(0));
-    final statusSurface = find.byKey(
-      const ValueKey<String>('echo-network-status-surface'),
-    );
-    final surfaceContext = tester.element(statusSurface);
-    final surfaceSize = tester.getSize(statusSurface);
-    final slotSize = tester.getSize(_statusSlot);
-    expect(
-      surfaceSize.width,
-      slotSize.width - surfaceContext.echoSpacing.sm * 2,
-    );
-    expect(surfaceSize.height, slotSize.height);
-    expect(
-      tester.widget<EchoSurface>(statusSurface).borderRadius,
-      surfaceContext.echoRadii.surface,
-    );
-    expect(find.byType(MaterialBanner), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'connecting animates and recovery reports the selected server route',
+    (tester) async {
+      final status = await _pumpStatusBar(
+        tester,
+        EchoNetworkStatus.reconnecting,
+        addressLabel: '家中线路',
+        latencyMs: 25,
+        onRetry: () {},
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('重试'), findsNothing);
+      status.value = EchoNetworkStatus.restored;
+      await tester.pumpAndSettle();
+      expect(find.text('已恢复连接 · 家中线路 (25ms)'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      expect(tester.getSize(_slot).height, 44);
+    },
+  );
 
-  testWidgets('weak state reports retry without replacing cached content', (
-    tester,
-  ) async {
-    final status = ValueNotifier<EchoNetworkStatus>(EchoNetworkStatus.weak);
-    addTearDown(status.dispose);
-
-    await _pumpStatusBar(tester, status: status);
-
-    expect(find.text('网络不稳定'), findsOneWidget);
-    expect(find.textContaining('正在重试可用线路'), findsOneWidget);
-    expect(find.textContaining('已加载内容和离线歌曲仍可使用'), findsOneWidget);
-  });
-
-  testWidgets('restored state is announced briefly and then releases space', (
-    tester,
-  ) async {
-    final status = ValueNotifier<EchoNetworkStatus>(EchoNetworkStatus.offline);
-    addTearDown(status.dispose);
-
-    await _pumpStatusBar(
-      tester,
-      status: status,
-      recoveryDisplayDuration: const Duration(milliseconds: 600),
-    );
-    expect(find.text('当前离线'), findsOneWidget);
-
-    status.value = EchoNetworkStatus.online;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 220));
-
-    expect(find.text('网络已恢复'), findsOneWidget);
-    expect(find.text('已重新连接可用线路'), findsOneWidget);
-    expect(tester.getSize(_statusSlot).height, greaterThan(0));
-
-    await tester.pump(const Duration(milliseconds: 380));
-    await tester.pump(const Duration(milliseconds: 220));
-
-    expect(find.text('网络已恢复'), findsNothing);
-    expect(tester.getSize(_statusSlot).height, 0);
-  });
+  testWidgets(
+    'reduced motion keeps reconnecting static and releases space immediately',
+    (tester) async {
+      final status = await _pumpStatusBar(
+        tester,
+        EchoNetworkStatus.reconnecting,
+        reduceMotion: true,
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('正在重连服务器 · 已加载内容仍可用'), findsOneWidget);
+      status.value = EchoNetworkStatus.restored;
+      await tester.pump();
+      expect(find.text('已恢复连接'), findsOneWidget);
+      status.value = EchoNetworkStatus.online;
+      await tester.pump();
+      expect(tester.getSize(_slot).height, 0);
+    },
+  );
 }
 
-Finder get _statusSlot =>
+Finder get _slot =>
     find.byKey(const ValueKey<String>('echo-network-status-slot'));
 
-Future<void> _pumpStatusBar(
-  WidgetTester tester, {
-  required ValueNotifier<EchoNetworkStatus> status,
-  Duration recoveryDisplayDuration = const Duration(seconds: 3),
+Future<ValueNotifier<EchoNetworkStatus>> _pumpStatusBar(
+  WidgetTester tester,
+  EchoNetworkStatus initial, {
+  double width = 390,
   double textScale = 1,
+  bool reduceMotion = false,
+  String? addressLabel,
+  int? latencyMs,
+  VoidCallback? onRetry,
+  VoidCallback? onDismiss,
 }) async {
+  final status = ValueNotifier(initial);
+  addTearDown(status.dispose);
+  final size = Size(width, 800);
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(390, 800);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
@@ -109,23 +136,25 @@ Future<void> _pumpStatusBar(
       theme: AppTheme.light(),
       home: MediaQuery(
         data: MediaQueryData(
-          size: const Size(390, 800),
+          size: size,
           textScaler: TextScaler.linear(textScale),
+          disableAnimations: reduceMotion,
         ),
         child: Align(
           alignment: Alignment.bottomCenter,
           child: ValueListenableBuilder<EchoNetworkStatus>(
             valueListenable: status,
-            builder: (context, value, child) {
-              return EchoNetworkStatusBar(
-                status: value,
-                recoveryDisplayDuration: recoveryDisplayDuration,
-              );
-            },
+            builder: (_, value, _) => EchoNetworkStatusBar(
+              status: value,
+              onRetry: onRetry,
+              onDismiss: onDismiss,
+              addressLabel: addressLabel,
+              latencyMs: latencyMs,
+            ),
           ),
         ),
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  return status;
 }

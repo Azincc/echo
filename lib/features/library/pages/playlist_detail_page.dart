@@ -140,6 +140,8 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       },
       child: VisibleRemoteRetryScope(
         debugLabel: 'playlist_detail_page',
+        isLoading: playlistAsync.isLoading,
+        requestKey: widget.playlistId,
         shouldRetry: (ref) => loadFailed || playlistAsync.hasError,
         onRetry: (ref) =>
             ref.invalidate(playlistDetailProvider(widget.playlistId)),

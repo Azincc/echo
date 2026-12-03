@@ -81,6 +81,7 @@ class LibraryFavoritesSection extends ConsumerWidget {
     final starredAsync = ref.watch(starredProvider);
     return VisibleRemoteRetryScope(
       debugLabel: 'library_favorites',
+      isLoading: starredAsync.isLoading,
       shouldRetry: (ref) =>
           ref.read(starredLoadFailedProvider) || starredAsync.hasError,
       onRetry: (ref) => ref.invalidate(starredProvider),
@@ -413,6 +414,7 @@ class _LibraryPlaylistsSectionState
     );
     return VisibleRemoteRetryScope(
       debugLabel: 'library_playlists',
+      isLoading: playlistsAsync.isLoading,
       shouldRetry: (ref) => playlistsLoadFailed || playlistsAsync.hasError,
       onRetry: (ref) => ref.invalidate(playlistsProvider),
       child: Column(

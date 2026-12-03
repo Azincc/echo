@@ -87,6 +87,7 @@ class _ArtistListPageState extends ConsumerState<ArtistListPage> {
 
     return VisibleRemoteRetryScope(
       debugLabel: 'artist_list_page',
+      isLoading: artistsAsync.isLoading,
       shouldRetry: (ref) => loadFailed || artistsAsync.hasError,
       onRetry: (ref) => ref.invalidate(allArtistsProvider),
       child: EchoScaffold(

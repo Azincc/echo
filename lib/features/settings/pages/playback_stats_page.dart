@@ -29,6 +29,7 @@ class PlaybackStatsPage extends ConsumerWidget {
 
     return VisibleRemoteRetryScope(
       debugLabel: 'playback_stats_page',
+      isLoading: statsAsync.isLoading,
       shouldRetry: (ref) => hasRemoteLoadFailed || statsAsync.hasError,
       onRetry: _invalidateStats,
       child: EchoScaffold(

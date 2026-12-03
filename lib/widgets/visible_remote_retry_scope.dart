@@ -3,10 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/network/connectivity_monitor.dart';
 import '../core/utils/logger.dart';
-import '../providers/api_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/server_availability_provider.dart';
 
 typedef VisibleRemoteRetryCondition = bool Function(WidgetRef ref);
 typedef VisibleRemoteRetryAction = FutureOr<void> Function(WidgetRef ref);
@@ -19,6 +18,8 @@ class VisibleRemoteRetryScope extends ConsumerStatefulWidget {
     required this.onRetry,
     required this.debugLabel,
     this.branchIndex,
+    this.isLoading = false,
+    this.requestKey,
   });
 
   final Widget child;
@@ -26,6 +27,8 @@ class VisibleRemoteRetryScope extends ConsumerStatefulWidget {
   final VisibleRemoteRetryAction onRetry;
   final String debugLabel;
   final int? branchIndex;
+  final bool isLoading;
+  final Object? requestKey;
 
   @override
   ConsumerState<VisibleRemoteRetryScope> createState() =>
@@ -34,75 +37,76 @@ class VisibleRemoteRetryScope extends ConsumerStatefulWidget {
 
 class _VisibleRemoteRetryScopeState
     extends ConsumerState<VisibleRemoteRetryScope> {
-  StreamSubscription<NetworkType>? _networkTypeSubscription;
-  NetworkType _lastObservedNetworkType = NetworkType.none;
+  String? _pendingRetryLibrary;
+  bool _checkScheduled = false;
   bool _retryInProgress = false;
 
   @override
   void initState() {
     super.initState();
-    final connectivityMonitor = ref.read(connectivityMonitorProvider);
-    _lastObservedNetworkType = connectivityMonitor.currentNetworkType;
-    _networkTypeSubscription = connectivityMonitor.networkTypeStream.listen(
-      _handleNetworkTypeChanged,
-      onError: (Object error, StackTrace stackTrace) {
-        Logger.warnWithTag(
-          'PAGE_RETRY',
-          'network listener failed for ${widget.debugLabel}',
-          error,
-        );
-      },
-    );
+    ref.listenManual(serverAvailabilityProvider, (previous, current) {
+      final libraryId = current.libraryId;
+      if (libraryId == null ||
+          previous?.libraryId != libraryId ||
+          current.status != ServerAvailability.healthy) {
+        _pendingRetryLibrary = null;
+        return;
+      }
+      if (previous!.status == ServerAvailability.healthy || !_isPageVisible()) {
+        return;
+      }
+      _pendingRetryLibrary = libraryId;
+      _scheduleCheck();
+    });
   }
 
   @override
-  void dispose() {
-    _networkTypeSubscription?.cancel();
-    super.dispose();
+  void didUpdateWidget(VisibleRemoteRetryScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.requestKey != widget.requestKey) _pendingRetryLibrary = null;
+    if (_pendingRetryLibrary != null && !widget.isLoading) _scheduleCheck();
   }
 
-  void _handleNetworkTypeChanged(NetworkType networkType) {
-    final previousType = _lastObservedNetworkType;
-    _lastObservedNetworkType = networkType;
-    if (networkType == NetworkType.none || previousType == networkType) {
-      return;
-    }
-    unawaited(_retryIfNeeded(previousType, networkType));
+  void _scheduleCheck() {
+    if (_checkScheduled) return;
+    _checkScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkScheduled = false;
+      final libraryId = _pendingRetryLibrary;
+      if (!mounted || libraryId == null) return;
+      if (ref.read(serverAvailabilityProvider).libraryId != libraryId ||
+          !_isPageVisible()) {
+        _pendingRetryLibrary = null;
+        return;
+      }
+      // The request started before recovery may finish after the health probe.
+      if (widget.isLoading || _retryInProgress) return;
+      _pendingRetryLibrary = null;
+      if (widget.shouldRetry(ref)) unawaited(_retry());
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  Future<void> _retryIfNeeded(
-    NetworkType previousType,
-    NetworkType currentType,
-  ) async {
-    if (!mounted || _retryInProgress || !_isPageVisible()) {
-      return;
-    }
-    if (!widget.shouldRetry(ref)) {
-      return;
-    }
-
+  Future<void> _retry() async {
     _retryInProgress = true;
+    final label = widget.debugLabel;
     Logger.infoWithTag(
       'PAGE_RETRY',
-      'retry visible page ${widget.debugLabel} '
-          'on connectivity change $previousType->$currentType',
+      'retry visible page $label after server recovery',
     );
     try {
       await widget.onRetry(ref);
     } catch (e, stackTrace) {
-      Logger.warnWithTag(
-        'PAGE_RETRY',
-        'retry visible page failed: ${widget.debugLabel}',
-        e,
-      );
+      Logger.warnWithTag('PAGE_RETRY', 'retry visible page failed: $label', e);
       Logger.debugWithTag(
         'PAGE_RETRY',
-        'retry visible page stackTrace: ${widget.debugLabel}',
+        'retry visible page stackTrace: $label',
         null,
         stackTrace,
       );
     } finally {
       _retryInProgress = false;
+      if (mounted && _pendingRetryLibrary != null) _scheduleCheck();
     }
   }
 

@@ -616,6 +616,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         index: retryIndex,
         autoPlay: retryAutoPlay,
         startPosition: state.position,
+        onNetworkFailure: NetworkErrorNotifier.showPassive,
       );
     } catch (e) {
       Logger.warnWithTag(
@@ -638,6 +639,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     bool clearShuffleForwardHistory = false,
     bool autoPlay = true,
     Duration startPosition = Duration.zero,
+    void Function(String) onNetworkFailure = NetworkErrorNotifier.show,
   }) async {
     if (_sessionLibraryId == null) return;
     _playRequested = autoPlay;
@@ -669,6 +671,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         startPosition: startPosition,
         debugSession: debugSession,
         albumQueue: fromAlbum,
+        onNetworkFailure: onNetworkFailure,
       );
       return;
     }
@@ -902,7 +905,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           isPreview: false,
           autoPlay: autoPlay,
         );
-        NetworkErrorNotifier.show('网络异常，当前无可用线路');
+        onNetworkFailure('网络异常，当前无可用线路');
         return;
       }
 
@@ -1243,7 +1246,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           isPreview: false,
           autoPlay: autoPlay,
         );
-        NetworkErrorNotifier.show('网络异常，当前无可用线路');
+        onNetworkFailure('网络异常，当前无可用线路');
         return;
       }
 
@@ -1265,6 +1268,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           index: index,
           debugSession: debugSession,
           autoPlay: autoPlay,
+          onNetworkFailure: onNetworkFailure,
         );
       }
     }
@@ -1277,6 +1281,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     int? index,
     int? debugSession,
     bool autoPlay = true,
+    required void Function(String) onNetworkFailure,
   }) async {
     // 会话已被更新的 playSong 取代，放弃本次转码重试
     final sid = debugSession ?? _playDebugSession;
@@ -1448,7 +1453,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           isPreview: false,
           autoPlay: autoPlay,
         );
-        NetworkErrorNotifier.show('网络异常，当前无可用线路');
+        onNetworkFailure('网络异常，当前无可用线路');
       }
     }
   }
@@ -1951,6 +1956,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     required bool albumQueue,
     required Duration startPosition,
     bool autoPlay = true,
+    required void Function(String) onNetworkFailure,
   }) async {
     _transportRequestGeneration += 1;
     bool isCurrentSession() =>
@@ -2097,7 +2103,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           isPreview: true,
           autoPlay: autoPlay,
         );
-        NetworkErrorNotifier.show('试听播放失败，当前无可用线路');
+        onNetworkFailure('试听播放失败，当前无可用线路');
         return;
       }
       NetworkErrorNotifier.show('试听播放失败');

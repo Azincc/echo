@@ -5,15 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/design/echo_design.dart';
-import '../core/network/connectivity_monitor.dart';
 import '../core/network/server_route_scope.dart';
 import '../data/models/music_library.dart';
 import '../data/models/server_address.dart';
 import '../features/settings/widgets/echo_settings_components.dart';
 import '../providers/api_provider.dart';
-import '../providers/audio_quality_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/library_provider.dart';
+import '../providers/server_availability_provider.dart';
 
 class ServerConnectionPill extends ConsumerStatefulWidget {
   const ServerConnectionPill({super.key});
@@ -110,48 +109,40 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
 
   @override
   Widget build(BuildContext context) {
-    // The home layout can contain only local sections.
-    ref.watch(activeLibrarySynchronizerProvider);
-    ref.watch(networkManagerProvider);
+    final availability = ref.watch(serverAvailabilityProvider).status;
     final library = ref.watch(activeLibraryProvider);
     final active = ref.watch(activeAddressProvider);
     final address = active?.libraryId == library?.id ? active : null;
-    final network = ref.watch(currentNetworkTypeProvider).valueOrNull;
     final probes = ref.watch(probingAddressIdsProvider);
-    final poolRoutes = ref
-        .watch(addressPoolProvider)
-        .addresses
-        .where((a) => a.libraryId == library?.id);
-    final allFailed =
-        poolRoutes.isNotEmpty &&
-        poolRoutes.every((a) => a.status == ServerAddressStatus.failed);
     final testing =
         library?.addresses.any((a) => probes.contains(a.id)) == true;
-    final alternative =
-        library?.addresses.any(
-          (a) => a.id != address?.id && probes.contains(a.id),
-        ) ==
-        true;
+    final probingAlternative =
+        address != null &&
+        (!address.isLocked || ref.watch(autoFallbackProvider)) &&
+        library!.addresses.any(
+          (a) => a.id != address.id && probes.contains(a.id),
+        );
     final colors = context.echoColors;
     final name = library?.name ?? '音乐库';
-    final healthy = address?.status == ServerAddressStatus.ok;
+    final connected =
+        availability == ServerAvailability.healthy && address != null;
     final scope = address == null ? null : serverRouteScope(address.url);
-    final hasRouteLabel = address?.label.trim().isNotEmpty == true;
-    final reconnecting =
-        address?.status == ServerAddressStatus.failed && alternative;
-    final failed = address?.status == ServerAddressStatus.failed || allFailed;
-    final (detail, dotColor, busy) = switch ((library, network)) {
-      (null, _) => ('未选择音乐库', colors.muted, false),
-      (_, NetworkType.none) => ('当前离线', colors.muted, false),
-      _ when reconnecting => ('正在重连备用线路…', colors.warning, true),
-      _ when failed => ('连接失败', colors.error, false),
-      _ when healthy => (
+    final (detail, dotColor, busy) = switch (availability) {
+      _ when library == null => ('未选择音乐库', colors.muted, false),
+      ServerAvailability.offline => ('当前离线', colors.muted, false),
+      ServerAvailability.reconnecting => (
+        probingAlternative ? '正在重连备用线路…' : '正在重连服务器…',
+        colors.warning,
+        true,
+      ),
+      ServerAvailability.unreachable => ('连接失败', colors.error, false),
+      ServerAvailability.healthy when connected => (
         [
-          if (scope == '网络类型未知' && hasRouteLabel)
-            address!.label.trim()
+          if (scope == '网络类型未知' && address.label.trim().isNotEmpty)
+            address.label.trim()
           else
             scope!,
-          if (address!.lastLatencyMs != null) '${address.lastLatencyMs}ms',
+          if (address.lastLatencyMs != null) '${address.lastLatencyMs}ms',
         ].join(' '),
         colors.accent,
         false,
@@ -159,8 +150,6 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
       _ when testing => ('正在探测线路…', colors.warning, true),
       _ => ('未连接', colors.muted, false),
     };
-    final connected =
-        healthy && !failed && network != NetworkType.none && library != null;
     final label = library != null && !busy ? '$name · $detail' : detail;
     return Align(
       alignment: AlignmentDirectional.centerStart,

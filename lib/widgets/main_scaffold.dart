@@ -1,24 +1,25 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/design/echo_design.dart';
-import '../core/network/connectivity_monitor.dart';
+import '../core/network/server_route_scope.dart';
 import '../core/utils/logger.dart';
+import '../core/utils/network_error_notifier.dart';
 import '../data/models/server_address.dart';
 import '../features/player/widgets/mini_player.dart';
 import '../providers/api_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/home_layout_provider.dart';
+import '../providers/library_provider.dart';
 import '../providers/offline_download_provider.dart';
 import '../providers/player_provider.dart';
 import 'echo_app_shell/echo_app_shell.dart';
 import 'echo_app_shell/echo_network_status_bar.dart';
 import 'echo_app_shell/echo_shell_navigation.dart';
+import 'echo_app_shell/network_banner_provider.dart';
 
 enum EchoBackAction {
   popRootNavigator,
@@ -89,72 +90,36 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   );
   int? _lastSyncedBranchIndex;
   bool _branchFallbackScheduled = false;
-  StreamSubscription<NetworkType>? _networkTypeSubscription;
-  Timer? _initialNetworkStateTimer;
-  NetworkType? _observedNetworkType;
 
   @override
   void initState() {
     super.initState();
     _scheduleVisibleBranchSync();
-    if (widget.networkStatusOverride == null) {
-      _startNetworkObservation();
-    }
   }
 
   @override
   void didUpdateWidget(covariant MainScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
     _scheduleVisibleBranchSync();
-    if (oldWidget.networkStatusOverride != widget.networkStatusOverride) {
-      if (widget.networkStatusOverride == null) {
-        _startNetworkObservation();
-      } else {
-        _stopNetworkObservation();
-      }
-    }
   }
 
   @override
   void dispose() {
-    _stopNetworkObservation();
+    NetworkErrorNotifier.setFaultBannerVisible(false);
     super.dispose();
   }
 
-  void _startNetworkObservation() {
-    _stopNetworkObservation();
-    final monitor = ref.read(connectivityMonitorProvider);
-    _networkTypeSubscription = monitor.networkTypeStream.listen((networkType) {
-      _initialNetworkStateTimer?.cancel();
-      if (!mounted || _observedNetworkType == networkType) return;
-      setState(() {
-        _observedNetworkType = networkType;
-      });
-    });
-    _initialNetworkStateTimer = Timer(const Duration(milliseconds: 450), () {
-      if (!mounted || _observedNetworkType != null) return;
-      setState(() {
-        _observedNetworkType = monitor.currentNetworkType;
-      });
-    });
-  }
-
-  void _stopNetworkObservation() {
-    _initialNetworkStateTimer?.cancel();
-    _initialNetworkStateTimer = null;
-    _networkTypeSubscription?.cancel();
-    _networkTypeSubscription = null;
-    _observedNetworkType = null;
-  }
-
-  EchoNetworkStatus _resolveNetworkStatus({
-    required bool activeAddressIsHealthy,
-  }) {
-    final networkType = _observedNetworkType;
-    if (networkType == null) return EchoNetworkStatus.online;
-    if (networkType == NetworkType.none) return EchoNetworkStatus.offline;
-    if (!activeAddressIsHealthy) return EchoNetworkStatus.weak;
-    return EchoNetworkStatus.online;
+  Future<void> _retryNetwork() async {
+    final library = ref.read(activeLibraryProvider);
+    if (library == null) {
+      await context.push<void>('/login?add=true');
+    } else if (library.addresses.isEmpty) {
+      await context.push<void>(
+        '/library/edit/${Uri.encodeComponent(library.id)}',
+      );
+    } else {
+      await ref.read(addressPoolProvider).probeAll();
+    }
   }
 
   void _scheduleVisibleBranchSync() {
@@ -279,14 +244,43 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         ref.watch(homeLayoutReadyProvider).hasValue && !libraryMerged;
     final hasDownloads =
         showNavigation && ref.watch(_downloadsInProgressProvider);
-    final activeAddressIsHealthy = ref.watch(
-      activeAddressProvider.select((address) {
-        return address?.status == ServerAddressStatus.ok;
-      }),
+    final EchoNetworkStatus networkStatus =
+        widget.networkStatusOverride ?? ref.watch(networkBannerProvider);
+    final faultVisible = switch (networkStatus) {
+      EchoNetworkStatus.offline ||
+      EchoNetworkStatus.reconnecting ||
+      EchoNetworkStatus.unreachable => true,
+      _ => false,
+    };
+    NetworkErrorNotifier.setFaultBannerVisible(
+      faultVisible &&
+          (ModalRoute.isCurrentOf(context) ?? true) &&
+          TickerMode.of(context),
     );
-    final networkStatus =
-        widget.networkStatusOverride ??
-        _resolveNetworkStatus(activeAddressIsHealthy: activeAddressIsHealthy);
+
+    final liveStatus = widget.networkStatusOverride == null;
+    final library = liveStatus && networkStatus != EchoNetworkStatus.online
+        ? ref.watch(activeLibraryProvider)
+        : null;
+    final active = liveStatus && networkStatus == EchoNetworkStatus.restored
+        ? ref.watch(activeAddressProvider)
+        : null;
+    final restored =
+        active != null &&
+            active.status == ServerAddressStatus.ok &&
+            library != null &&
+            active.libraryId == library.id &&
+            library.addresses.any(
+              (a) => a.id == active.id && a.url == active.url,
+            )
+        ? active
+        : null;
+    final restoredLabel = restored?.label.trim();
+    final actionLabel = switch (library) {
+      null => '设置音乐库',
+      _ when library.addresses.isEmpty => '配置线路',
+      _ => '重试',
+    };
     final currentBranchIndex = widget.navigationShell.currentIndex;
     if (libraryMerged && currentBranchIndex == libraryBranchIndex) {
       _scheduleHiddenBranchFallback();
@@ -329,6 +323,15 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
           miniPlayer: widget.miniPlayerOverride ?? const MiniPlayer(),
           showMiniPlayer: hasMiniPlayer,
           networkStatus: networkStatus,
+          networkAddressLabel: restoredLabel == ''
+              ? serverRouteScope(restored!.url)
+              : restoredLabel,
+          networkLatencyMs: restored?.lastLatencyMs,
+          networkActionLabel: actionLabel,
+          onNetworkRetry: liveStatus ? _retryNetwork : null,
+          onNetworkDismiss: liveStatus
+              ? () => ref.read(networkBannerProvider.notifier).dismiss()
+              : null,
         ),
       ),
     );

@@ -11,13 +11,13 @@ enum NetworkType { wifi, mobile, none }
 class ConnectivityMonitor {
   static const _tag = 'CONNECTIVITY';
   final AddressPool _addressPool;
-  List<ConnectivityResult> _lastResults = [ConnectivityResult.none];
+  List<ConnectivityResult>? _lastResults;
 
   /// 当前网络类型的 StreamController
   final _networkTypeController = StreamController<NetworkType>.broadcast();
 
   /// 当前网络类型
-  NetworkType _currentNetworkType = NetworkType.none;
+  NetworkType? _currentNetworkType;
 
   ConnectivityMonitor(this._addressPool);
 
@@ -27,37 +27,54 @@ class ConnectivityMonitor {
   Stream<NetworkType> get networkTypeStream => _networkTypeController.stream;
 
   /// 当前网络类型
-  NetworkType get currentNetworkType => _currentNetworkType;
+  NetworkType get currentNetworkType => _currentNetworkType ?? NetworkType.none;
+
+  /// Null until the platform reports its first connectivity observation.
+  NetworkType? get observedNetworkType => _currentNetworkType;
 
   void start() {
     _subscription?.cancel();
     Logger.infoWithTag(_tag, 'connectivity monitor started');
 
     // 初始检测
-    Connectivity().checkConnectivity().then((results) {
-      _updateNetworkType(results);
-    }).catchError((e) {
-      Logger.warnWithTag(_tag, 'initial connectivity check failed', e);
-    });
+    Connectivity()
+        .checkConnectivity()
+        .then((results) {
+          if (_lastResults == null && !_networkTypeController.isClosed) {
+            _updateNetworkType(results);
+          }
+        })
+        .catchError((e) {
+          Logger.warnWithTag(_tag, 'initial connectivity check failed', e);
+        });
 
-    _subscription = Connectivity().onConnectivityChanged.listen((results) {
-      if (!listEquals(results, _lastResults)) {
-        _lastResults = results;
-        Logger.infoWithTag(_tag, 'connectivity changed: $results');
-        _updateNetworkType(results);
+    _subscription = Connectivity().onConnectivityChanged.listen(
+      (results) {
+        if (!listEquals(results, _lastResults)) {
+          _lastResults = results;
+          Logger.infoWithTag(_tag, 'connectivity changed: $results');
+          final previousType = _currentNetworkType;
+          _updateNetworkType(results);
 
-        final hasConnection = results.any((r) => r != ConnectivityResult.none);
-        if (hasConnection) {
-          Logger.infoWithTag(
-            _tag,
-            'connection available, probing address pool',
+          final hasConnection = results.any(
+            (r) => r != ConnectivityResult.none,
           );
-          _addressPool.probeAll();
+          if (hasConnection) {
+            Logger.infoWithTag(
+              _tag,
+              'connection available, probing address pool',
+            );
+            _addressPool.probeAll(
+              networkChanged:
+                  previousType != null && previousType != _currentNetworkType,
+            );
+          }
         }
-      }
-    }, onError: (e) {
-      Logger.warnWithTag(_tag, 'connectivity stream error', e);
-    });
+      },
+      onError: (e) {
+        Logger.warnWithTag(_tag, 'connectivity stream error', e);
+      },
+    );
   }
 
   void _updateNetworkType(List<ConnectivityResult> results) {

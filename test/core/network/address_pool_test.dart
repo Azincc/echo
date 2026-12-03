@@ -42,6 +42,53 @@ void main() {
   // -------------------------------------------------------------------------
 
   group('setAddresses', () {
+    test(
+      'a late probe cannot change the new library or finish its round',
+      () async {
+        final client = Dio();
+        addTearDown(client.close);
+        final oldStarted = Completer<void>();
+        final finishOld = Completer<void>();
+        var first = true;
+        client.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) async {
+              final old = first;
+              if (old) {
+                first = false;
+                oldStarted.complete();
+                await finishOld.future;
+              }
+              handler.resolve(
+                Response(requestOptions: request, statusCode: old ? 503 : 200),
+              );
+            },
+          ),
+        );
+        final rounds = <String?>[];
+        Set<String> probing = {};
+        final routes = AddressPool(
+          client,
+          onProbeRoundChanged: rounds.add,
+          onProbesChanged: (ids) => probing = ids,
+        );
+        final original = addr();
+        routes.setAddresses([original]);
+        final oldRound = routes.probeAll();
+        await oldStarted.future;
+        final replacement = original.copyWith(libraryId: 'new-library');
+        routes.setAddresses([replacement]);
+        await routes.probeAll();
+        expect(probing, isEmpty);
+        expect(rounds.whereType<String>(), [replacement.libraryId]);
+        finishOld.complete();
+        await oldRound;
+        expect(rounds.whereType<String>(), [replacement.libraryId]);
+        expect(routes.activeAddress?.libraryId, replacement.libraryId);
+        expect(routes.activeAddress?.status, ServerAddressStatus.ok);
+      },
+    );
+
     test('sorts addresses by priority', () {
       pool.setAddresses([
         addr(id: 'low', priority: 2),

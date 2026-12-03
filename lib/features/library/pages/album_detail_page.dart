@@ -49,6 +49,8 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
 
     return VisibleRemoteRetryScope(
       debugLabel: 'album_detail_page',
+      isLoading: detailAsync.isLoading,
+      requestKey: widget.albumId,
       shouldRetry: (ref) => loadFailed || detailAsync.hasError,
       onRetry: (ref) => ref.invalidate(albumDetailProvider(widget.albumId)),
       child: MediaDetailScaffold(

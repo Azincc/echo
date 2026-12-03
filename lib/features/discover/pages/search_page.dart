@@ -111,6 +111,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
     return VisibleRemoteRetryScope(
       debugLabel: 'search_page',
+      isLoading: searchResultAsync?.isLoading ?? false,
+      requestKey: (committedQueryIsVisible, _query),
       shouldRetry: (ref) =>
           committedQueryIsVisible &&
           (searchLoadFailed || ref.read(searchProvider(_query)).hasError),

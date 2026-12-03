@@ -1,14 +1,16 @@
 import 'package:dio/dio.dart';
 import 'package:echoes/core/network/address_pool.dart';
 import 'package:echoes/core/utils/logger.dart';
-import 'package:echoes/core/utils/toast_notifier.dart';
 
 class FallbackInterceptor extends Interceptor {
   static const _tag = 'FALLBACK';
   static const allowRetryExtraKey = 'echo.allowFallbackRetry';
+  static const _requestRouteKey = 'echo.requestRoute';
+  static const _retryRouteKey = 'echo.retryRoute';
   final AddressPool _addressPool;
-  final Dio _dio; // The customized Dio instance (with this interceptor)
+  final Dio _dio;
 
+  (String, String, String)? _failureRoute;
   int _consecutiveFailures = 0;
 
   FallbackInterceptor(this._addressPool, this._dio);
@@ -16,8 +18,24 @@ class FallbackInterceptor extends Interceptor {
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     final active = _addressPool.activeAddress;
-    if (active != null) {
-      options.baseUrl = active.url;
+    final route = active?.routeIdentity;
+    final expectedRetryRoute = options.extra[_retryRouteKey];
+    if (expectedRetryRoute != null && route != expectedRetryRoute) {
+      handler.reject(
+        DioException.requestCancelled(
+          requestOptions: options,
+          reason: 'Active music library or address changed before retry',
+        ),
+      );
+      return;
+    }
+    if (active != null) options.baseUrl = active.url;
+    // Absolute requests bypass Dio's baseUrl and do not describe this route.
+    options.extra[_requestRouteKey] =
+        options.path.startsWith(RegExp(r'https?://')) ? null : route;
+    if (_failureRoute != route) {
+      _failureRoute = route;
+      _consecutiveFailures = 0;
     }
     Logger.debugWithTag(
       _tag,
@@ -29,103 +47,68 @@ class FallbackInterceptor extends Interceptor {
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
-    if (_consecutiveFailures != 0) {
-      Logger.debugWithTag(_tag, 'reset consecutive failure counter');
-      _consecutiveFailures = 0;
-    }
+    if (_isCurrentRoute(response.requestOptions)) _consecutiveFailures = 0;
     super.onResponse(response, handler);
+  }
+
+  bool _isCurrentRoute(RequestOptions options) {
+    final route = options.extra[_requestRouteKey];
+    return route != null &&
+        route == _failureRoute &&
+        route == _addressPool.activeAddress?.routeIdentity;
   }
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
-    if (_isConnectionError(err)) {
-      if (err.requestOptions.extra[allowRetryExtraKey] == false) {
-        Logger.warnWithTag(
-          _tag,
-          'skip automatic replay for non-idempotent request '
-          'path=${err.requestOptions.path}',
-          err,
-        );
-        super.onError(err, handler);
-        return;
-      }
-      _consecutiveFailures++;
-      Logger.warnWithTag(
-        _tag,
-        'connection error, consecutiveFailures=$_consecutiveFailures '
-        'path=${err.requestOptions.path}',
-        err,
-      );
-
-      // 手动模式 + 自动回退关闭时，不自动切换线路
-      if (_addressPool.isManualMode && !_addressPool.autoFallback) {
-        Logger.warnWithTag(
-          _tag,
-          'manual mode with autoFallback disabled, skip switch',
-        );
-        super.onError(err, handler);
-        return;
-      }
-
-      if (_consecutiveFailures >= 2) {
-        final currentAddress = _addressPool.activeAddress;
-        if (currentAddress != null) {
-          _addressPool.markFailed(currentAddress);
-
-          final next = _addressPool.getNextAvailable();
-          if (next != null && next.id != currentAddress.id) {
-            // Try probing/switching to next
-            Logger.infoWithTag(
-              _tag,
-              'trying switch: ${currentAddress.label} -> ${next.label}',
-            );
-            final success = await _addressPool.switchTo(next, manual: false);
-            if (success) {
-              _consecutiveFailures = 0;
-              ToastNotifier.show('已切换线路：${next.label}');
-
-              // Retry with new address
-              final opts = err.requestOptions;
-              opts.baseUrl = next.url;
-
-              try {
-                final response = await _dio.fetch(opts);
-                Logger.infoWithTag(
-                  _tag,
-                  'retry succeeded on ${next.label} path=${opts.path}',
-                );
-                return handler.resolve(response);
-              } catch (e) {
-                // If retry fails, it might trigger onError again via the interceptor chain
-                // So we just return here, letting the next error propagate if it wasn't resolved
-                Logger.warnWithTag(
-                  _tag,
-                  'retry failed on ${next.label} path=${opts.path}',
-                  e,
-                );
-                if (e is DioException) {
-                  return handler.next(e);
-                }
-              }
-            } else {
-              Logger.warnWithTag(
-                _tag,
-                'switch rejected by address pool: ${next.label}',
-              );
-            }
-          } else {
-            Logger.warnWithTag(_tag, 'no next address available for fallback');
-          }
-        }
-      }
-    } else {
-      if (_consecutiveFailures != 0) {
-        Logger.debugWithTag(_tag, 'reset consecutive failure counter');
-      }
-      _consecutiveFailures = 0;
+    final options = err.requestOptions;
+    if (!_isCurrentRoute(options)) return handler.next(err);
+    if (!_isConnectionError(err)) {
+      if (err.response != null) _consecutiveFailures = 0;
+      return handler.next(err);
     }
 
-    super.onError(err, handler);
+    _consecutiveFailures++;
+    Logger.warnWithTag(
+      _tag,
+      'connection error, consecutiveFailures=$_consecutiveFailures '
+      'path=${options.path}',
+      err,
+    );
+    if (_consecutiveFailures < 2) return handler.next(err);
+
+    final current = _addressPool.activeAddress!;
+    _addressPool.markFailed(current);
+    if (options.extra[allowRetryExtraKey] == false ||
+        (_addressPool.isManualMode && !_addressPool.autoFallback)) {
+      return handler.next(err);
+    }
+
+    final next = _addressPool.getNextAvailable();
+    if (next == null || next.id == current.id) return handler.next(err);
+    Logger.infoWithTag(
+      _tag,
+      'trying switch: ${current.label} -> ${next.label}',
+    );
+    final switched = await _addressPool.switchTo(next, manual: false);
+    if (!switched ||
+        _addressPool.activeAddress?.routeIdentity != next.routeIdentity) {
+      return handler.next(err);
+    }
+
+    options.extra[_retryRouteKey] = next.routeIdentity;
+    try {
+      final response = await _dio.fetch(options);
+      Logger.infoWithTag(
+        _tag,
+        'retry succeeded on ${next.label} path=${options.path}',
+      );
+      return handler.resolve(response);
+    } on DioException catch (retryError) {
+      return handler.next(retryError);
+    } catch (error) {
+      Logger.warnWithTag(_tag, 'retry failed on ${next.label}', error);
+      return handler.next(err);
+    }
   }
 
   bool _isConnectionError(DioException err) {

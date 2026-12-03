@@ -37,6 +37,7 @@ class StarredPage extends ConsumerWidget {
 
     return VisibleRemoteRetryScope(
       debugLabel: 'starred_page',
+      isLoading: starredAsync.isLoading,
       shouldRetry: (ref) => loadFailed || starredAsync.hasError,
       onRetry: (ref) => ref.invalidate(starredProvider),
       child: DefaultTabController(

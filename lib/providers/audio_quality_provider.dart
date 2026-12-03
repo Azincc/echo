@@ -36,11 +36,18 @@ class AudioQualitySettingsNotifier extends StateNotifier<AudioQualitySettings> {
 }
 
 /// 当前网络类型 Provider（基于 api_provider 中共享的 ConnectivityMonitor）
-final currentNetworkTypeProvider = StreamProvider<NetworkType>((ref) async* {
+final currentNetworkTypeProvider = StreamProvider<NetworkType>((ref) {
   final monitor = ref.watch(connectivityMonitorProvider);
-  // 先同步发出当前值，避免首次订阅时拿到 null（被误判为 none）。
-  yield monitor.currentNetworkType;
-  yield* monitor.networkTypeStream;
+  return Stream<NetworkType>.multi((events) {
+    final observed = monitor.observedNetworkType;
+    if (observed != null) events.add(observed);
+    final subscription = monitor.networkTypeStream.listen(
+      events.add,
+      onError: events.addError,
+      onDone: events.close,
+    );
+    events.onCancel = subscription.cancel;
+  });
 });
 
 /// 当前生效音质 Provider（结合网络类型和设置计算）

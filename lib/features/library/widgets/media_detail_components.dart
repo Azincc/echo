@@ -156,6 +156,7 @@ class MediaDetailArtwork extends StatelessWidget {
       requestSize: requestSize,
       fit: BoxFit.cover,
       semanticLabel: semanticLabel,
+      heroTag: heroTag,
     );
     artwork = circular
         ? ClipOval(child: artwork)

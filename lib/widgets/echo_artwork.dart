@@ -46,6 +46,7 @@ class EchoArtwork extends StatelessWidget {
       requestSize: requestSize,
       fit: fit,
       semanticLabel: semanticLabel,
+      heroTag: heroTag,
     );
 
     artwork = switch (shape) {

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,12 +23,44 @@ final _coverUrlProvider = Provider.autoDispose.family<String, (String, int)>((
   return api.getCoverArtUrl(request.$1, size: request.$2);
 });
 
+// The two Hero endpoints and their shuttle share the first displayed frame.
+// Drop its image handle when the last endpoint leaves the tree.
+final _heroPreviewProvider = Provider.autoDispose
+    .family<_HeroCoverPreview, (Object, String)>((ref, key) {
+      // Server cover IDs are only meaningful within the current API client.
+      if (isSafeServerCoverArtId(key.$2)) ref.watch(subsonicApiClientProvider);
+      final preview = _HeroCoverPreview();
+      ref.onDispose(preview.dispose);
+      return preview;
+    });
+
+class _HeroCoverPreview {
+  final ready = Completer<void>();
+  ImageProvider? source;
+  ui.Image? image;
+
+  void remember(ImageProvider rendition, Widget frame) {
+    if (ready.isCompleted) return;
+    source = rendition;
+    if (frame is RawImage) image = frame.image?.clone();
+    ready.complete();
+  }
+
+  void dispose() {
+    image?.dispose();
+    image = null;
+    source = null;
+    if (!ready.isCompleted) ready.complete();
+  }
+}
+
 class CoverArtImage extends ConsumerWidget {
   final String? coverArtId;
   final double? size;
   final int? requestSize;
   final BoxFit fit;
   final String? semanticLabel;
+  final Object? heroTag;
 
   const CoverArtImage({
     super.key,
@@ -34,6 +69,7 @@ class CoverArtImage extends ConsumerWidget {
     this.requestSize,
     this.fit = BoxFit.cover,
     this.semanticLabel,
+    this.heroTag,
   });
 
   @override
@@ -43,9 +79,12 @@ class CoverArtImage extends ConsumerWidget {
       return _buildPlaceholder(context);
     }
 
+    final preview = heroTag == null
+        ? null
+        : ref.watch(_heroPreviewProvider((heroTag!, raw)));
     final trustedCoverUrl = extractTrustedCoverUrl(raw);
     if (trustedCoverUrl != null) {
-      return _buildNetworkImage(context, trustedCoverUrl);
+      return _buildNetworkImage(context, trustedCoverUrl, preview: preview);
     }
 
     final safeCoverArtId = sanitizeServerCoverArtId(raw);
@@ -58,13 +97,14 @@ class CoverArtImage extends ConsumerWidget {
       _coverUrlProvider((safeCoverArtId, resolvedCoverSize)),
     );
     if (coverUrl.isEmpty) {
-      return _buildPlaceholder(context);
+      return _thumbnailOr(preview, _buildPlaceholder(context));
     }
 
     return _buildNetworkImage(
       context,
       coverUrl,
       cacheKey: '${safeCoverArtId}_$resolvedCoverSize',
+      preview: preview,
     );
   }
 
@@ -80,46 +120,96 @@ class CoverArtImage extends ConsumerWidget {
     return 500;
   }
 
+  Widget _thumbnailOr(
+    _HeroCoverPreview? preview,
+    Widget fallback, {
+    ImageProvider? rendition,
+  }) {
+    if (preview == null) return fallback;
+    final label = semanticLabel ?? '专辑封面';
+    Widget showPreview() {
+      final source = preview.source;
+      final frame = preview.image;
+      if (source == null) return fallback;
+      // HTML-backed web images have no raster handle. Reuse their provider.
+      if (frame == null) {
+        if (source == rendition) return fallback;
+        return Image(
+          image: source,
+          width: size,
+          height: size,
+          fit: fit,
+          semanticLabel: label,
+          errorBuilder: (_, _, _) => fallback,
+        );
+      }
+      return Semantics(
+        image: true,
+        label: label,
+        child: RawImage(image: frame, width: size, height: size, fit: fit),
+      );
+    }
+
+    if (preview.ready.isCompleted) return showPreview();
+    return FutureBuilder<void>(
+      future: preview.ready.future,
+      builder: (_, _) => showPreview(),
+    );
+  }
+
   Widget _buildNetworkImage(
     BuildContext context,
     String imageUrl, {
     String? cacheKey,
+    _HeroCoverPreview? preview,
   }) {
-    final loadedLabel = semanticLabel ?? '专辑封面';
+    final rendition = CachedNetworkImageProvider(imageUrl, cacheKey: cacheKey);
     return RepaintBoundary(
       child: Image(
         key: ValueKey(imageUrl),
-        image: CachedNetworkImageProvider(imageUrl, cacheKey: cacheKey),
+        image: rendition,
         width: size,
         height: size,
         fit: fit,
         excludeFromSemantics: true,
         frameBuilder: (context, image, frame, synchronous) {
           final loading = frame == null && !synchronous;
+          if (!loading) preview?.remember(rendition, image);
+          final upgrading =
+              !loading && preview != null && preview.source != rendition;
           return Semantics(
             image: true,
-            label: loadedLabel,
-            child: synchronous
+            label: semanticLabel ?? '专辑封面',
+            excludeSemantics: true,
+            child: synchronous || upgrading
                 ? image
                 : EchoContentReveal(
                     fadeOnly: true,
                     loading: loading,
                     skeleton: loading
-                        ? _buildPlaceholder(
-                            context,
-                            isLoading: true,
-                            semantic: false,
+                        ? _thumbnailOr(
+                            preview,
+                            _buildPlaceholder(
+                              context,
+                              isLoading: true,
+                              semantic: false,
+                            ),
+                            rendition: rendition,
                           )
                         : const SizedBox.shrink(),
                     child: image,
                   ),
           );
         },
-        errorBuilder: (context, error, stack) => _buildPlaceholder(
-          context,
-          accessibilityLabel: semanticLabel == null
-              ? '暂无封面'
-              : '$semanticLabel，不可用',
+        errorBuilder: (context, error, stack) => _thumbnailOr(
+          preview,
+          _buildPlaceholder(
+            context,
+            accessibilityLabel: semanticLabel == null
+                ? '暂无封面'
+                : '$semanticLabel，不可用',
+          ),
+          rendition: rendition,
         ),
       ),
     );

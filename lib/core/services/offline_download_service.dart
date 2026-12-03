@@ -12,6 +12,7 @@ class OfflineDownloadService {
 
   /// 当前任务列表（从服务端获取）
   List<EmbedJobStatus> _jobs = [];
+  Map<String, int>? _statusCounts;
   final _jobsController = StreamController<List<EmbedJobStatus>>.broadcast();
 
   Timer? _pollTimer;
@@ -28,6 +29,7 @@ class OfflineDownloadService {
   }
 
   List<EmbedJobStatus> get jobs => List.unmodifiable(_jobs);
+  Map<String, int>? get statusCounts => _statusCounts;
 
   /// 测试连接
   Future<void> testConnection(EmbedServiceConfig config) async {
@@ -97,10 +99,14 @@ class OfflineDownloadService {
     _lastConfig = cfg;
     final request = ++_refreshSequence;
     try {
-      final jobs = await _embedClient.listJobs(config: cfg);
+      final page = await _embedClient.listJobsPage(
+        config: cfg,
+        includeCounts: true,
+      );
       if (_jobsController.isClosed || request < _lastAppliedRefresh) return;
       _lastAppliedRefresh = request;
-      _jobs = jobs;
+      _jobs = page.jobs;
+      _statusCounts = page.statusCounts;
       _emit();
 
       Logger.debugWithTag(
@@ -108,7 +114,13 @@ class OfflineDownloadService {
         'refreshed ${_jobs.length} jobs from server',
       );
 
-      if (_jobs.any((job) => job.isActive)) {
+      final counts = _statusCounts;
+      final hasActive = counts == null
+          ? _jobs.any((job) => job.isActive)
+          : EmbedJobStatus.activeStatuses.any(
+              (state) => (counts[state] ?? 0) > 0,
+            );
+      if (hasActive) {
         _startPolling();
       } else {
         _pollTimer?.cancel();

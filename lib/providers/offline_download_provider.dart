@@ -27,6 +27,18 @@ final offlineDownloadJobsProvider = StreamProvider<List<EmbedJobStatus>>((ref) {
 /// 任务摘要统计
 final offlineDownloadSummaryProvider = Provider<OfflineDownloadSummary>((ref) {
   final jobs = ref.watch(offlineDownloadJobsProvider).valueOrNull ?? const [];
+  final counts = ref.watch(offlineDownloadServiceProvider).statusCounts;
+  if (counts != null) {
+    return OfflineDownloadSummary(
+      active: EmbedJobStatus.activeStatuses.fold<int>(
+        0,
+        (sum, key) => sum + (counts[key] ?? 0),
+      ),
+      completed: counts['done'] ?? 0,
+      failed: counts['failed'] ?? 0,
+      total: counts.values.fold<int>(0, (sum, value) => sum + value),
+    );
+  }
 
   var active = 0;
   var completed = 0;

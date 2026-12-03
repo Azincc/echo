@@ -62,13 +62,16 @@ class EmbedJobStatus {
     );
   }
 
-  bool get isActive =>
-      status == 'queued' ||
-      status == 'resolving' ||
-      status == 'downloading' ||
-      status == 'tagging' ||
-      status == 'moving' ||
-      status == 'scanning';
+  static const activeStatuses = {
+    'queued',
+    'resolving',
+    'downloading',
+    'tagging',
+    'moving',
+    'scanning',
+  };
+
+  bool get isActive => activeStatuses.contains(status);
 
   bool get isFailed => status == 'failed';
   bool get isDone => status == 'done';
@@ -86,6 +89,7 @@ class EmbedJobStatus {
     'queued' => '等待中',
     'resolving' => '解析中',
     'downloading' => '下载中',
+    'paused' => '已暂停',
     'tagging' => '写入标签',
     'moving' => '移动文件',
     'scanning' => '扫描中',
@@ -106,6 +110,20 @@ class EmbedJobStatus {
     }
     return DateTime.now();
   }
+}
+
+class EmbedJobPage {
+  const EmbedJobPage({
+    required this.jobs,
+    required this.hasMore,
+    this.total,
+    this.statusCounts,
+  });
+
+  final List<EmbedJobStatus> jobs;
+  final bool hasMore;
+  final int? total;
+  final Map<String, int>? statusCounts;
 }
 
 class EditableSongMetadata {
@@ -455,22 +473,31 @@ class EmbedServiceClient {
     }
   }
 
-  /// 获取所有任务列表
+  /// 供后台摘要轮询使用的最近任务。
   Future<List<EmbedJobStatus>> listJobs({
     required EmbedServiceConfig config,
     String? status,
+  }) async => (await listJobsPage(config: config, status: status)).jobs;
+
+  Future<EmbedJobPage> listJobsPage({
+    required EmbedServiceConfig config,
+    String? status,
+    int limit = 50,
+    int offset = 0,
+    bool includeCounts = false,
   }) async {
     if (!config.isConfigured) {
       throw Exception('Embed Service 未配置');
     }
 
     try {
-      final queryParams = <String, dynamic>{};
+      final queryParams = <String, dynamic>{'limit': limit, 'offset': offset};
+      if (includeCounts) queryParams['include_counts'] = true;
       if (status != null) queryParams['status'] = status;
 
       final response = await _dio.get(
         '${config.baseUrl}/v1/jobs',
-        queryParameters: queryParams.isNotEmpty ? queryParams : null,
+        queryParameters: queryParams,
         options: Options(headers: {'X-API-Key': config.apiKey}),
       );
 
@@ -480,7 +507,12 @@ class EmbedServiceClient {
 
       final data = _asMap(response.data);
       final jobs = data?['jobs'] as List<dynamic>? ?? [];
-      return jobs
+      final total = data?['total'] as int?;
+      final hasMore = data?['has_more'] as bool?;
+      // 旧版忽略 limit/offset 并返回同一批任务，对它实际提供的记录做本地分页。
+      final legacy = total == null && hasMore == null;
+      final rows = legacy ? jobs.skip(offset).take(limit) : jobs;
+      final items = rows
           .map(
             (j) => EmbedJobStatus.fromJson(
               j is Map<String, dynamic>
@@ -489,6 +521,14 @@ class EmbedServiceClient {
             ),
           )
           .toList();
+      final available = legacy ? jobs.length : total;
+      final counts = _asMap(data?['status_counts']);
+      return EmbedJobPage(
+        jobs: items,
+        total: available,
+        hasMore: hasMore ?? offset + items.length < (available ?? 0),
+        statusCounts: counts?.cast<String, int>(),
+      );
     } on DioException catch (e) {
       throw Exception(_formatDioError(e, config.baseUrl, '/v1/jobs'));
     }

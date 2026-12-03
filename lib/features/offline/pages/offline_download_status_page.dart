@@ -1,31 +1,149 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../core/utils/toast_notifier.dart';
+import '../../../data/models/embed_service_config.dart';
 import '../../../data/sources/remote/embed_service_client.dart';
+import '../../../providers/library_provider.dart';
 import '../../../providers/offline_download_provider.dart';
 
-class OfflineDownloadStatusPage extends ConsumerStatefulWidget {
+class OfflineDownloadStatusPage extends ConsumerWidget {
   const OfflineDownloadStatusPage({super.key});
 
   @override
-  ConsumerState<OfflineDownloadStatusPage> createState() =>
-      _OfflineDownloadStatusPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(
+      activeLibraryProvider.select((value) => value?.id),
+    );
+    final config = ref.watch(activeEmbedServiceConfigProvider);
+    final scope = jsonEncode([library, config.baseUrl, config.libraryId]);
+    return _OfflineHistory(
+      key: ValueKey(scope),
+      preferenceKey: 'offline.downloads.page.$scope',
+      config: config,
+    );
+  }
 }
 
-class _OfflineDownloadStatusPageState
-    extends ConsumerState<OfflineDownloadStatusPage> {
+class _OfflineHistory extends ConsumerStatefulWidget {
+  const _OfflineHistory({
+    required super.key,
+    required this.preferenceKey,
+    required this.config,
+  });
+
+  final String preferenceKey;
+  final EmbedServiceConfig config;
+
+  @override
+  ConsumerState<_OfflineHistory> createState() => _OfflineHistoryState();
+}
+
+class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
+  static const _pageSize = 20;
+  SharedPreferences? _preferences;
+  AsyncValue<EmbedJobPage> _result = const AsyncLoading();
+  int _page = 0;
+  int _request = 0;
+  bool _loading = true;
+  Timer? _poll;
   bool _selectMode = false;
   final Set<String> _selected = <String>{};
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final config = ref.read(activeEmbedServiceConfigProvider);
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    final config = widget.config;
+    if (!config.enabled && config.isConfigured) {
       ref.read(offlineDownloadServiceProvider).setConfig(config);
+    }
+    final preferenceKey = widget.preferenceKey;
+    int saved = 0;
+    try {
+      _preferences = await SharedPreferences.getInstance();
+      saved = _preferences?.getInt(preferenceKey) ?? 0;
+    } on Exception {
+      // The history remains available when local preferences are inaccessible.
+    }
+    if (!mounted) return;
+    await _loadPage(math.max(0, saved));
+  }
+
+  @override
+  void didUpdateWidget(covariant _OfflineHistory oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.config.apiKey != widget.config.apiKey) {
+      _loadPage(_page);
+    }
+  }
+
+  Future<void> _loadPage(int page) async {
+    final request = ++_request;
+    _poll?.cancel();
+    setState(() {
+      _loading = true;
+      if (page != _page) {
+        _selected.clear();
+        _result = const AsyncLoading();
+      }
+      _page = page;
     });
+    try {
+      final config = widget.config;
+      final client = ref.read(embedServiceClientProvider);
+      final result = config.isConfigured
+          ? await client.listJobsPage(
+              config: config,
+              limit: _pageSize,
+              offset: page * _pageSize,
+            )
+          : const EmbedJobPage(jobs: [], total: 0, hasMore: false);
+      if (!mounted || request != _request) return;
+      if (page > 0 && result.jobs.isEmpty) {
+        final total = result.total ?? 0;
+        final lastPage = math.max(0, total - 1) ~/ _pageSize;
+        return _loadPage(math.min(lastPage, page - 1));
+      }
+      setState(() {
+        _result = AsyncData(result);
+        _selected.retainAll(result.jobs.map((job) => job.jobId).toSet());
+        _loading = false;
+      });
+      if (result.jobs.any((job) => job.isActive)) {
+        _poll = Timer(const Duration(seconds: 3), () => _loadPage(page));
+      }
+    } catch (error, stack) {
+      if (!mounted || request != _request) return;
+      setState(() {
+        _result = AsyncError(error, stack);
+        _loading = false;
+      });
+      return;
+    }
+    final prefs = _preferences;
+    if (prefs != null && prefs.getInt(widget.preferenceKey) != page) {
+      try {
+        await prefs.setInt(widget.preferenceKey, page);
+      } on Exception {
+        // Keep this session's page when the preference store is unavailable.
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
   }
 
   void _toggleSelectMode() {
@@ -42,11 +160,9 @@ class _OfflineDownloadStatusPageState
   }
 
   void _toggleSelectAll() {
-    final jobs =
-        ref.read(offlineDownloadJobsProvider).valueOrNull ??
-        const <EmbedJobStatus>[];
+    final jobs = _result.valueOrNull?.jobs ?? const <EmbedJobStatus>[];
     setState(() {
-      if (_selected.length == jobs.length) {
+      if (jobs.every((job) => _selected.contains(job.jobId))) {
         _selected.clear();
       } else {
         _selected
@@ -57,13 +173,14 @@ class _OfflineDownloadStatusPageState
   }
 
   void _refresh() {
-    final config = ref.read(activeEmbedServiceConfigProvider);
-    ref.read(offlineDownloadServiceProvider).refreshNow(config: config);
+    ref.read(offlineDownloadServiceProvider).refreshNow(config: widget.config);
+    _loadPage(_page);
   }
 
   Future<void> _batchDelete() async {
     if (_selected.isEmpty) return;
-    final count = _selected.length;
+    final selectedIds = _selected.toList();
+    final count = selectedIds.length;
     final confirmed = await _confirmDelete(
       context: context,
       title: '删除离线任务',
@@ -74,13 +191,14 @@ class _OfflineDownloadStatusPageState
     try {
       await ref
           .read(offlineDownloadServiceProvider)
-          .batchDeleteTasks(_selected.toList());
+          .batchDeleteTasks(selectedIds);
       ToastNotifier.show('已删除 $count 个任务');
       if (!mounted) return;
       setState(() {
         _selected.clear();
         _selectMode = false;
       });
+      _loadPage(_page);
     } catch (_) {
       ToastNotifier.show('批量删除失败', kind: EchoMessageKind.error);
     }
@@ -88,7 +206,10 @@ class _OfflineDownloadStatusPageState
 
   @override
   Widget build(BuildContext context) {
-    final jobsAsync = ref.watch(offlineDownloadJobsProvider);
+    ref.listen(offlineDownloadJobsProvider, (_, next) {
+      if (!_loading && next.hasValue) _loadPage(_page);
+    });
+    final result = _result.valueOrNull;
 
     return EchoScaffold(
       topBar: EchoTopBar(
@@ -104,7 +225,7 @@ class _OfflineDownloadStatusPageState
             ? <Widget>[
                 EchoIconButton(
                   icon: AppIcons.selectAll,
-                  label: '全选或取消全选',
+                  label: '全选或取消全选本页任务',
                   onPressed: _toggleSelectAll,
                 ),
                 EchoIconButton(
@@ -131,8 +252,9 @@ class _OfflineDownloadStatusPageState
         children: <Widget>[
           const _OfflineSummaryBar(),
           Expanded(
-            child: jobsAsync.whenEchoContent(
-              data: (jobs) {
+            child: _result.whenEchoContent(
+              data: (result) {
+                final jobs = result.jobs;
                 if (jobs.isEmpty) {
                   return const EchoEmptyState(
                     title: '暂无离线任务',
@@ -145,6 +267,7 @@ class _OfflineDownloadStatusPageState
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 840),
                     child: ListView.builder(
+                      key: ValueKey(_page),
                       padding: EdgeInsets.fromLTRB(
                         context.echoSpacing.md,
                         context.echoSpacing.sm,
@@ -177,6 +300,38 @@ class _OfflineDownloadStatusPageState
           ),
         ],
       ),
+      bottomBar: result != null && (_page > 0 || result.hasMore)
+          ? SafeArea(
+              top: false,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  EchoIconButton(
+                    label: '上一页',
+                    icon: AppIcons.back,
+                    onPressed: _page == 0 ? null : () => _loadPage(_page - 1),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.echoSpacing.md,
+                    ),
+                    child: Text(
+                      result.total == null
+                          ? '第 ${_page + 1} 页'
+                          : '第 ${_page + 1} / ${(result.total! + _pageSize - 1) ~/ _pageSize} 页',
+                    ),
+                  ),
+                  EchoIconButton(
+                    label: '下一页',
+                    icon: AppIcons.forward,
+                    onPressed: result.hasMore
+                        ? () => _loadPage(_page + 1)
+                        : null,
+                  ),
+                ],
+              ),
+            )
+          : null,
     );
   }
 }

@@ -4,9 +4,11 @@ import 'package:echoes/data/models/music_library.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/repositories/library_repository.dart';
 import 'package:echoes/features/player/widgets/song_options_sheet.dart';
+import 'package:echoes/providers/explore_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -142,6 +144,79 @@ void main() {
     expect(find.text('专辑：Album name'), findsOneWidget);
     expect(hostContext.mounted, isTrue);
   });
+
+  testWidgets(
+    'explore metadata actions copy one artist and search the album by name',
+    (tester) async {
+      final preview = Song(
+        id: 'preview',
+        title: 'Preview song',
+        artist: 'Guest / AC/DC / 未知歌手',
+        album: 'Live',
+        isPreview: true,
+      );
+      final notifier = TestPlayerNotifier(PlayerState(currentSong: preview));
+      String? copiedText;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copiedText = call.arguments['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final searches = <(String, ExploreSearchType)>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            libraryRepositoryProvider.overrideWithValue(libraryRepository),
+            playerProvider.overrideWith((_) => notifier),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showSongOptionsSheet(
+                    context: context,
+                    song: preview,
+                    onExploreMetadataSearch: (name, type) =>
+                        searches.add((name, type)),
+                  ),
+                  child: const Text('更多'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('歌手：未知歌手'), findsNothing);
+      expect(find.textContaining('AC/DC'), findsOneWidget);
+      expect(find.textContaining('Live'), findsOneWidget);
+      expect(find.bySemanticsLabel('Preview song，长按复制歌曲名'), findsOneWidget);
+      await tester.longPress(find.text('Preview song'));
+      expect(copiedText, 'Preview song');
+      await tester.longPress(find.text('歌手：AC/DC'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('复制到剪贴板'));
+      await tester.pumpAndSettle();
+      expect(copiedText, 'AC/DC');
+      expect(searches, isEmpty);
+
+      await tester.tap(find.text('更多'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('专辑：Live'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('搜索专辑'));
+      await tester.pumpAndSettle();
+      expect(searches, [('Live', ExploreSearchType.album)]);
+    },
+  );
 
   testWidgets(
     'preview mode keeps queue actions but hides library-only actions',

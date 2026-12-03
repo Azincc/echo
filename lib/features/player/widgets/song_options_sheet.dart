@@ -9,6 +9,7 @@ import '../../../core/utils/logger.dart';
 import '../../../core/utils/network_error_notifier.dart';
 import '../../../core/utils/toast_notifier.dart';
 import '../../../data/models/song.dart';
+import '../../../providers/explore_provider.dart';
 import '../../../providers/api_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
@@ -16,6 +17,7 @@ import '../../../providers/offline_download_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
 import '../../../widgets/echo_artwork.dart';
+import '../../explore/widgets/explore_metadata_actions.dart';
 import '../../library/pages/album_detail_page.dart';
 import '../../library/pages/artist_detail_page.dart';
 import '../../library/pages/song_metadata_edit_page.dart';
@@ -43,6 +45,7 @@ Future<void> showSongOptionsSheet({
   List<SongOptionsExtraAction> extraActions = const <SongOptionsExtraAction>[],
   SongOptionsSheetMode mode = SongOptionsSheetMode.full,
   EchoMediaVisuals? mediaVisuals,
+  ExploreMetadataSearch? onExploreMetadataSearch,
 }) async {
   await showEchoBottomSheet<void>(
     context: context,
@@ -54,6 +57,7 @@ Future<void> showSongOptionsSheet({
         song: song,
         extraActions: extraActions,
         mode: mode,
+        onExploreMetadataSearch: onExploreMetadataSearch,
       );
       if (mediaVisuals == null) return sheet;
       return EchoMediaColorScope(
@@ -71,6 +75,7 @@ class _SongOptionsSheet extends ConsumerWidget {
     required this.song,
     required this.extraActions,
     required this.mode,
+    required this.onExploreMetadataSearch,
   });
 
   static const _logTag = 'METADATA_EDIT';
@@ -79,6 +84,7 @@ class _SongOptionsSheet extends ConsumerWidget {
   final Song song;
   final List<SongOptionsExtraAction> extraActions;
   final SongOptionsSheetMode mode;
+  final ExploreMetadataSearch? onExploreMetadataSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -106,6 +112,9 @@ class _SongOptionsSheet extends ConsumerWidget {
         !song.isPreview &&
         (song.path?.trim().isNotEmpty ?? false);
 
+    final searchMetadata = song.isPreview && mode == SongOptionsSheetMode.full
+        ? onExploreMetadataSearch
+        : null;
     final actions = <Widget>[];
     if (mode == SongOptionsSheetMode.offlineOnly) {
       for (final action in extraActions) {
@@ -132,6 +141,22 @@ class _SongOptionsSheet extends ConsumerWidget {
     } else if (song.isPreview) {
       final previewSource = song.previewSource?.trim();
       actions.addAll(<Widget>[
+        if (searchMetadata != null) ...[
+          for (final name in exploreArtistNames(song))
+            _exploreMetadataRow(
+              context,
+              name,
+              ExploreSearchType.artist,
+              searchMetadata,
+            ),
+          if (exploreAlbumName(song) case final name?)
+            _exploreMetadataRow(
+              context,
+              name,
+              ExploreSearchType.album,
+              searchMetadata,
+            ),
+        ],
         if (!isCurrentSong)
           _SongOptionRow(
             icon: AppIcons.queueAdd,
@@ -350,6 +375,7 @@ class _SongOptionsSheet extends ConsumerWidget {
                 song: song,
                 artistName: artistName,
                 albumName: albumName,
+                showMetadata: searchMetadata == null,
                 onCopyTitle: () {
                   Clipboard.setData(ClipboardData(text: song.title));
                   ToastNotifier.show('已复制歌曲名: ${song.title}');
@@ -364,6 +390,35 @@ class _SongOptionsSheet extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _exploreMetadataRow(
+    BuildContext sheetContext,
+    String name,
+    ExploreSearchType type,
+    ExploreMetadataSearch onSearch,
+  ) {
+    final isArtist = type == ExploreSearchType.artist;
+    void openActions() {
+      unawaited(
+        _closeAndRun(
+          sheetContext,
+          () => showExploreMetadataActions(
+            hostContext,
+            name: name,
+            type: type,
+            onSearch: onSearch,
+          ),
+        ),
+      );
+    }
+
+    return _SongOptionRow(
+      icon: isArtist ? AppIcons.profile : AppIcons.albumOutline,
+      title: isArtist ? '歌手：$name' : '专辑：$name',
+      onPressed: openActions,
+      onLongPress: openActions,
     );
   }
 
@@ -388,18 +443,24 @@ class _SongSummary extends StatelessWidget {
     required this.song,
     required this.artistName,
     required this.albumName,
+    required this.showMetadata,
     required this.onCopyTitle,
   });
 
   final Song song;
   final String artistName;
   final String albumName;
+  final bool showMetadata;
   final VoidCallback onCopyTitle;
 
   @override
   Widget build(BuildContext context) {
     return EchoPressable(
-      semanticLabel: '${song.title}，$artistName，$albumName，长按复制歌曲名',
+      semanticLabel: [
+        song.title,
+        if (showMetadata) ...[artistName, albumName],
+        '长按复制歌曲名',
+      ].join('，'),
       onLongPress: onCopyTitle,
       minimumSize: Size(
         double.infinity,
@@ -432,13 +493,15 @@ class _SongSummary extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: context.echoTypography.title,
                   ),
-                  SizedBox(height: context.echoSpacing.xxs),
-                  Text(
-                    '$artistName · $albumName',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.echoTypography.metadata,
-                  ),
+                  if (showMetadata) ...[
+                    SizedBox(height: context.echoSpacing.xxs),
+                    Text(
+                      '$artistName · $albumName',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.echoTypography.metadata,
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/song.dart';
+import '../../../providers/explore_provider.dart';
 import '../../../widgets/cover_art_image.dart';
+import 'explore_metadata_actions.dart';
 
 class ExploreFilterOption<T> extends StatelessWidget {
   const ExploreFilterOption({
@@ -81,6 +83,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
     required this.onToggleSelected,
     required this.onMorePressed,
     required this.onDownload,
+    this.onMetadataLongPress,
   });
 
   final Song song;
@@ -93,6 +96,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
   final VoidCallback onToggleSelected;
   final VoidCallback onMorePressed;
   final VoidCallback onDownload;
+  final ExploreMetadataSearch? onMetadataLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -138,11 +142,9 @@ class ExploreRemoteSongRow extends StatelessWidget {
                     children: <Widget>[
                       Text(song.title, style: context.echoTypography.title),
                       SizedBox(height: context.echoSpacing.xxs),
-                      Text(
-                        metadata,
-                        style: context.echoTypography.body.copyWith(
-                          color: colors.muted,
-                        ),
+                      _RemoteSongMetadata(
+                        song: song,
+                        onLongPress: selectionMode ? null : onMetadataLongPress,
                       ),
                       SizedBox(height: context.echoSpacing.xxs),
                       const _InlineMetadata(
@@ -204,6 +206,40 @@ class ExploreRemoteSongRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _RemoteSongMetadata extends StatelessWidget {
+  const _RemoteSongMetadata({required this.song, required this.onLongPress});
+
+  final Song song;
+  final ExploreMetadataSearch? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final artists = exploreArtistNames(song);
+    final album = exploreAlbumName(song);
+    final style = context.echoTypography.body.copyWith(
+      color: context.echoColors.muted,
+    );
+    Widget name(String value, ExploreSearchType type) => GestureDetector(
+      onLongPress: onLongPress == null ? null : () => onLongPress!(value, type),
+      child: Text(value, style: style),
+    );
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (artists.isEmpty) Text('未知歌手', style: style),
+        for (var index = 0; index < artists.length; index++) ...[
+          if (index > 0) Text(' / ', style: style),
+          name(artists[index], ExploreSearchType.artist),
+        ],
+        if (album != null) ...[
+          Text(' · ', style: style),
+          name(album, ExploreSearchType.album),
+        ],
+      ],
     );
   }
 }

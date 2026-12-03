@@ -15,16 +15,24 @@ import '../../../providers/offline_download_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../player/widgets/song_options_sheet.dart';
+import 'explore_charts_sliver.dart';
+import 'explore_metadata_actions.dart';
 import 'explore_widgets.dart';
 
 class ExploreSearchPanel extends ConsumerStatefulWidget {
   const ExploreSearchPanel({
     super.key,
     required this.query,
+    required this.source,
+    required this.searchType,
+    required this.onSearchRequested,
     this.libraryMatch,
     this.drafting = false,
   });
   final String query;
+  final String source;
+  final ExploreSearchType searchType;
+  final ExploreMetadataSearch onSearchRequested;
   final Widget? libraryMatch;
   final bool drafting;
 
@@ -41,6 +49,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     'bilibili': '哔哩哔哩',
   };
   final _scrollController = ScrollController();
+  bool _searchScheduled = false;
   String? _resolvingSongId;
   bool _isBatchDownloading = false;
   final Set<String> _submittingDownloadKeys = <String>{};
@@ -60,17 +69,20 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
   @override
   void didUpdateWidget(ExploreSearchPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.query != oldWidget.query) {
+    if (widget.query != oldWidget.query ||
+        widget.searchType != oldWidget.searchType ||
+        widget.source != oldWidget.source) {
       _selectedSongIds.clear();
       _scheduleSearch();
     }
   }
 
   void _scheduleSearch() {
-    final query = widget.query;
+    if (_searchScheduled) return;
+    _searchScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || widget.query != query) return;
-      _search();
+      _searchScheduled = false;
+      if (mounted) _search();
     });
   }
 
@@ -81,8 +93,9 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 200) {
+    if (widget.query.isNotEmpty &&
+        _scrollController.position.pixels >=
+            _scrollController.position.maxScrollExtent - 200) {
       ref.read(exploreRemoteSearchProvider.notifier).loadNextPage();
     }
   }
@@ -91,22 +104,22 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     final notifier = ref.read(exploreRemoteSearchProvider.notifier);
     if (widget.query.isEmpty) {
       notifier.reset();
-      return;
+    } else {
+      unawaited(
+        notifier.search(
+          keyword: widget.query,
+          source: widget.source,
+          type: widget.searchType,
+        ),
+      );
     }
-    unawaited(
-      notifier.search(
-        keyword: widget.query,
-        source: ref.read(exploreRemoteSourceProvider),
-        type: ref.read(exploreSearchTypeProvider),
-      ),
-    );
     if (_scrollController.hasClients && _scrollController.offset > 0) {
       _scrollController.jumpTo(0);
     }
   }
 
   String _searchTypeLabel(ExploreSearchType type) => switch (type) {
-    ExploreSearchType.song => '关键词',
+    ExploreSearchType.song => '歌曲',
     ExploreSearchType.artist => '歌手',
     ExploreSearchType.album => '专辑',
     ExploreSearchType.playlist => '歌单 ID',
@@ -176,7 +189,24 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
   }
 
   void _showPreviewActions(Song song) {
-    unawaited(showSongOptionsSheet(context: context, song: song));
+    unawaited(
+      showSongOptionsSheet(
+        context: context,
+        song: song,
+        onExploreMetadataSearch: widget.onSearchRequested,
+      ),
+    );
+  }
+
+  void _showMetadataActions(String name, ExploreSearchType type) {
+    unawaited(
+      showExploreMetadataActions(
+        context,
+        name: name,
+        type: type,
+        onSearch: widget.onSearchRequested,
+      ),
+    );
   }
 
   Future<void> _enqueuePreview(Song song, {bool force = false}) async {
@@ -415,8 +445,8 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
   @override
   Widget build(BuildContext context) {
     final remote = ref.watch(exploreRemoteSearchProvider);
-    final source = ref.watch(exploreRemoteSourceProvider);
-    final type = ref.watch(exploreSearchTypeProvider);
+    final source = widget.source;
+    final type = widget.searchType;
     final current =
         remote.query == widget.query &&
         remote.source == source &&
@@ -425,6 +455,12 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
         widget.query.isNotEmpty &&
         (!current || (remote.songs.isEmpty && remote.isLoading));
     final showResults = widget.query.isNotEmpty && current && !loading;
+    final canLoadMoreMatches =
+        showResults &&
+        (type == ExploreSearchType.artist || type == ExploreSearchType.album) &&
+        remote.hasMore &&
+        !remote.isLoading &&
+        remote.error == null;
     return VisibleRemoteRetryScope(
       debugLabel: 'external_search',
       isLoading: current && remote.isLoading,
@@ -469,24 +505,32 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
                           SliverToBoxAdapter(
                             child: _sourceControls(source, type),
                           ),
+                          if (widget.query.isEmpty && !widget.drafting)
+                            ExploreChartsSliver(
+                              onSongSelected: (title, artist) =>
+                                  widget.onSearchRequested(
+                                    '$title $artist',
+                                    ExploreSearchType.song,
+                                  ),
+                              onArtistLongPress: (name) => _showMetadataActions(
+                                name,
+                                ExploreSearchType.artist,
+                              ),
+                            ),
                           SliverToBoxAdapter(
                             child: EchoContentReveal(
-                              loading: loading,
+                              loading: loading || widget.drafting,
                               skeleton: const ExploreResultsLoading(),
                               child: widget.query.isEmpty
-                                  ? EchoEmptyState(
-                                      title: widget.drafting
-                                          ? '准备搜索'
-                                          : '探索外部音乐',
-                                      description:
-                                          type == ExploreSearchType.playlist
-                                          ? '输入网易云歌单 ID，查看歌单中的歌曲。'
-                                          : '输入关键词，从${_sources[source] ?? source}查找可试听的歌曲。',
-                                      icon: AppIcons.discover,
-                                    )
+                                  ? const SizedBox.shrink()
                                   : remote.songs.isNotEmpty && current
                                   ? EchoSectionHeader(
-                                      title: '外部结果',
+                                      title: switch (type) {
+                                        ExploreSearchType.artist => '歌手的歌曲',
+                                        ExploreSearchType.album => '专辑曲目',
+                                        ExploreSearchType.playlist => '歌单曲目',
+                                        ExploreSearchType.song => '外部结果',
+                                      },
                                       description:
                                           '${remote.songs.length} 首 · ${_sources[source] ?? source}',
                                       actionLabel: '下载本页',
@@ -498,9 +542,13 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
                                             ),
                                     )
                                   : current && remote.error == null && !loading
-                                  ? const EchoEmptyState(
-                                      title: '远程源暂无匹配歌曲',
-                                      description: '尝试更换关键词、搜索类型或远程来源。',
+                                  ? EchoEmptyState(
+                                      title: canLoadMoreMatches
+                                          ? '本页暂无匹配歌曲'
+                                          : '远程源暂无匹配歌曲',
+                                      description: canLoadMoreMatches
+                                          ? '可以继续查看当前来源的下一页。'
+                                          : '尝试更换关键词、搜索类型或远程来源。',
                                       icon: AppIcons.cloudOff,
                                     )
                                   : const SizedBox.shrink(),
@@ -531,6 +579,19 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
                                 onRetry: () => ref
                                     .read(exploreRemoteSearchProvider.notifier)
                                     .loadNextPage(),
+                              ),
+                            ),
+                          if (canLoadMoreMatches)
+                            SliverToBoxAdapter(
+                              child: Center(
+                                child: EchoButton.ghost(
+                                  label: '加载更多',
+                                  onPressed: () => ref
+                                      .read(
+                                        exploreRemoteSearchProvider.notifier,
+                                      )
+                                      .loadNextPage(),
+                                ),
                               ),
                             ),
                         ],
@@ -566,13 +627,13 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     );
   }
 
-  Future<void> _showOptions(String source, ExploreSearchType type) async {
-    await showEchoBottomSheet<void>(
+  Future<void> _chooseSource() async {
+    final source = await showEchoBottomSheet<String>(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
       builder: (sheetContext) => EchoBottomSheet(
-        title: '外部探索',
+        title: '音乐来源',
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.64,
@@ -581,80 +642,69 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const EchoSectionHeader(title: '音乐来源'),
                 for (final item in _sources.entries)
                   EchoActionRow(
                     icon: AppIcons.headphones,
                     title: item.value,
-                    selected: item.key == source,
-                    onPressed: () {
-                      Navigator.of(sheetContext).pop();
-                      ref.read(exploreRemoteSourceProvider.notifier).state =
-                          item.key;
-                      if (type == ExploreSearchType.playlist &&
-                          item.key != 'netease') {
-                        ref.read(exploreSearchTypeProvider.notifier).state =
-                            ExploreSearchType.song;
-                      }
-                      setState(_selectedSongIds.clear);
-                      _search();
-                    },
+                    selected: item.key == widget.source,
+                    onPressed: () => Navigator.of(sheetContext).pop(item.key),
                   ),
-                SizedBox(height: context.echoSpacing.md),
-                const EchoSectionHeader(title: '搜索类型'),
-                SizedBox(height: context.echoSpacing.xs),
-                Wrap(
-                  spacing: context.echoSpacing.xs,
-                  runSpacing: context.echoSpacing.xs,
-                  children: [
-                    for (final option in ExploreSearchType.values)
-                      if (option != ExploreSearchType.playlist ||
-                          source == 'netease')
-                        ExploreFilterOption(
-                          label: _searchTypeLabel(option),
-                          value: option,
-                          selected: option == type,
-                          onSelected: (value) {
-                            Navigator.of(sheetContext).pop();
-                            ref.read(exploreSearchTypeProvider.notifier).state =
-                                value;
-                            setState(_selectedSongIds.clear);
-                            _search();
-                          },
-                        ),
-                  ],
-                ),
               ],
             ),
           ),
         ),
       ),
     );
+    if (!mounted || source == null || source == widget.source) return;
+    ref.read(exploreRemoteSourceProvider.notifier).state = source;
+    if (widget.searchType == ExploreSearchType.playlist &&
+        source != 'netease') {
+      ref.read(exploreSearchTypeProvider.notifier).state =
+          ExploreSearchType.song;
+    }
   }
 
-  Widget _sourceControls(String source, ExploreSearchType type) => Row(
+  Widget _sourceControls(String source, ExploreSearchType type) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Expanded(
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: EchoButton.ghost(
-            label: '${_sources[source] ?? source} · ${_searchTypeLabel(type)}',
-            semanticLabel:
-                '选择外部来源和搜索类型，${_sources[source] ?? source}，${_searchTypeLabel(type)}',
-            trailingIcon: AppIcons.chevronDown,
-            onPressed: () => _showOptions(source, type),
+      Row(
+        children: [
+          Flexible(
+            child: EchoButton.ghost(
+              label: _sources[source] ?? source,
+              semanticLabel: '选择音乐来源，${_sources[source] ?? source}',
+              trailingIcon: AppIcons.chevronDown,
+              onPressed: _chooseSource,
+            ),
           ),
-        ),
+          if (widget.query.isNotEmpty) ...[
+            const Spacer(),
+            EchoIconButton(
+              icon: AppIcons.refresh,
+              label: '刷新探索结果',
+              onPressed: () {
+                setState(_selectedSongIds.clear);
+                _search();
+              },
+            ),
+          ],
+        ],
       ),
-      if (widget.query.isNotEmpty)
-        EchoIconButton(
-          icon: AppIcons.refresh,
-          label: '刷新探索结果',
-          onPressed: () {
-            setState(_selectedSongIds.clear);
-            _search();
-          },
-        ),
+      Wrap(
+        spacing: context.echoSpacing.xs,
+        runSpacing: context.echoSpacing.xxs,
+        children: [
+          for (final option in ExploreSearchType.values)
+            if (option != ExploreSearchType.playlist || source == 'netease')
+              ExploreFilterOption(
+                label: _searchTypeLabel(option),
+                selected: option == type,
+                value: option,
+                onSelected: (value) =>
+                    ref.read(exploreSearchTypeProvider.notifier).state = value,
+              ),
+        ],
+      ),
     ],
   );
 
@@ -680,6 +730,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
       },
       onToggleSelected: () => _toggleSelection(song.id),
       onMorePressed: () => _showPreviewActions(song),
+      onMetadataLongPress: _showMetadataActions,
       onDownload: () => _enqueuePreview(song),
     );
   }

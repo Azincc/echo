@@ -86,6 +86,7 @@ abstract final class AppIcons {
   static const radioSelected = Remix.radio_button_fill;
   static const selectAll = Remix.list_check_3;
   static const edit = Remix.edit_line;
+  static const copy = Remix.file_copy_line;
   static const editNote = Remix.file_edit_fill;
   static const delete = Remix.delete_bin_6_line;
   static const clearAll = Remix.eraser_line;

@@ -12,6 +12,167 @@ import 'package:mocktail/mocktail.dart';
 class _MockGdMusicApiClient extends Mock implements GdMusicApiClient {}
 
 void main() {
+  test(
+    'artist search filters credits and paginates using the raw page',
+    () async {
+      final client = _MockGdMusicApiClient();
+      when(
+        () => client.searchSongs(
+          keyword: 'Adele',
+          source: 'joox',
+          count: 30,
+          page: 1,
+        ),
+      ).thenAnswer(
+        (_) async => [
+          for (var i = 0; i < exploreRemotePageSize; i++)
+            Song(
+              id: '$i',
+              title: 'Adele',
+              artist: 'Other',
+              previewSource: 'joox',
+            ),
+        ],
+      );
+      when(
+        () => client.searchSongs(
+          keyword: 'Adele',
+          source: 'joox',
+          count: 30,
+          page: 2,
+        ),
+      ).thenAnswer(
+        (_) async => [
+          Song(
+            id: 'duet',
+            title: 'Duet',
+            artist: 'Guest / ADELE',
+            previewSource: 'joox',
+          ),
+          Song(
+            id: 'foreign',
+            title: 'Track',
+            artist: 'Adele',
+            previewSource: 'netease',
+          ),
+        ],
+      );
+      final container = _container(client: client);
+      addTearDown(container.dispose);
+      final notifier = container.read(exploreRemoteSearchProvider.notifier);
+
+      await notifier.search(
+        keyword: ' Adele ',
+        source: 'joox',
+        type: ExploreSearchType.artist,
+      );
+      expect(container.read(exploreRemoteSearchProvider).songs, isEmpty);
+      expect(container.read(exploreRemoteSearchProvider).hasMore, isTrue);
+      expect(container.read(exploreRemoteSearchProvider).error, isNull);
+      await notifier.loadNextPage();
+      final state = container.read(exploreRemoteSearchProvider);
+      expect(state.songs.single.id, 'duet');
+      expect(state.hasMore, isFalse);
+    },
+  );
+
+  test(
+    'native album lookup returns its complete tracklist in the selected source',
+    () async {
+      final client = _MockGdMusicApiClient();
+      when(
+        () => client.searchSongs(
+          keyword: '19',
+          source: 'netease_album',
+          count: 30,
+          page: 1,
+        ),
+      ).thenAnswer(
+        (_) async => [
+          for (var i = 0; i <= exploreRemotePageSize; i++)
+            Song(
+              id: '$i',
+              title: 'Track $i',
+              album: '19',
+              previewSource: 'netease',
+            ),
+        ],
+      );
+      final container = _container(client: client);
+      addTearDown(container.dispose);
+      await container
+          .read(exploreRemoteSearchProvider.notifier)
+          .search(
+            keyword: '19',
+            source: 'netease',
+            type: ExploreSearchType.album,
+          );
+      final state = container.read(exploreRemoteSearchProvider);
+      expect(state.songs.length, exploreRemotePageSize + 1);
+      expect(state.source, 'netease');
+      expect(state.hasMore, isFalse);
+    },
+  );
+
+  test(
+    'album lookup falls back to matching catalog metadata on the same source',
+    () async {
+      final client = _MockGdMusicApiClient();
+      when(
+        () => client.searchSongs(
+          keyword: 'Blue',
+          source: 'kuwo_album',
+          count: 30,
+          page: 1,
+        ),
+      ).thenAnswer(
+        (_) async => [
+          Song(
+            id: 'wrong',
+            title: 'Blue',
+            album: 'Blue',
+            previewSource: 'netease',
+          ),
+        ],
+      );
+      when(
+        () => client.searchSongs(
+          keyword: 'Blue',
+          source: 'kuwo',
+          count: 30,
+          page: 1,
+        ),
+      ).thenAnswer(
+        (_) async => [
+          Song(
+            id: 'album',
+            title: 'A Case of You',
+            album: 'Blue',
+            previewSource: 'kuwo',
+          ),
+          Song(
+            id: 'name',
+            title: 'Blue',
+            album: 'Other',
+            previewSource: 'kuwo',
+          ),
+        ],
+      );
+      final container = _container(client: client);
+      addTearDown(container.dispose);
+      await container
+          .read(exploreRemoteSearchProvider.notifier)
+          .search(
+            keyword: 'Blue',
+            source: 'kuwo',
+            type: ExploreSearchType.album,
+          );
+      final state = container.read(exploreRemoteSearchProvider);
+      expect(state.songs.single.id, 'album');
+      expect(state.hasMore, isFalse);
+    },
+  );
+
   test('late external responses cannot replace a newer query', () async {
     final client = _MockGdMusicApiClient();
     final previous = Completer<List<Song>>();
@@ -123,8 +284,8 @@ void main() {
 
 ProviderContainer _container({
   required GdMusicApiClient client,
-  required Duration retryTimeout,
-  required Duration retryDelay,
+  Duration retryTimeout = const Duration(seconds: 1),
+  Duration retryDelay = const Duration(milliseconds: 5),
 }) {
   final container = ProviderContainer(
     overrides: <Override>[

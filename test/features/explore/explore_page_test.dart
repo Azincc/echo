@@ -13,6 +13,7 @@ import 'package:echoes/data/sources/remote/embed_service_client.dart';
 import 'package:echoes/features/discover/pages/search_page.dart';
 import 'package:echoes/features/explore/widgets/explore_widgets.dart';
 import 'package:echoes/providers/api_provider.dart';
+import 'package:echoes/providers/explore_charts_provider.dart';
 import 'package:echoes/providers/explore_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
@@ -31,6 +32,87 @@ const _configuredEmbed = EmbedServiceConfig(
 );
 
 void main() {
+  testWidgets('chart and metadata shortcuts search the selected source', (
+    tester,
+  ) async {
+    final song = Song(
+      id: 'preview',
+      title: '榜单歌曲',
+      artist: '甲 / 乙',
+      album: '乙',
+      isPreview: true,
+    );
+    final connectivity = ConnectivityMonitor(AddressPool(Dio()));
+    addTearDown(connectivity.stop);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          connectivityMonitorProvider.overrideWithValue(connectivity),
+          activeEmbedServiceConfigProvider.overrideWithValue(_configuredEmbed),
+          musicRepositoryProvider.overrideWithValue(null),
+          playerProvider.overrideWith((_) => TestPlayerNotifier(PlayerState())),
+          exploreRemoteSourceProvider.overrideWith((_) => 'joox'),
+          exploreSearchTypeProvider.overrideWith(
+            (_) => ExploreSearchType.album,
+          ),
+          exploreChartSongsProvider.overrideWith(
+            (_, chart) async => [
+              (rank: 1, title: '${chart.label}榜首', artist: '甲'),
+            ],
+          ),
+          exploreRemoteSearchProvider.overrideWith(
+            (ref) => _StaticExploreRemoteSearchNotifier(
+              ref,
+              ExploreRemoteState(songs: [song], hasMore: false),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SearchPage(explore: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SearchPage)),
+    );
+    void expectSearch(String query, ExploreSearchType type) {
+      final result = container.read(exploreRemoteSearchProvider);
+      expect(result.query, query);
+      expect(result.searchType, type);
+      expect(result.source, 'joox');
+      expect(container.read(exploreRemoteSourceProvider), 'joox');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        query,
+      );
+    }
+
+    await tester.tap(find.text('日本'));
+    await tester.pumpAndSettle();
+    expect(find.text('香港榜首'), findsNothing);
+    await tester.tap(find.text('日本榜首'));
+    await tester.pumpAndSettle();
+    expectSearch('日本榜首 甲', ExploreSearchType.song);
+
+    final row = find.byType(ExploreRemoteSongRow);
+    final names = find.descendant(of: row, matching: find.text('乙'));
+    await tester.longPress(names.first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索歌手'));
+    await tester.pumpAndSettle();
+    expectSearch('乙', ExploreSearchType.artist);
+
+    // The album has the same name as the artist. A category change alone
+    // still submits a new remote search.
+    await tester.longPress(names.last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索专辑'));
+    await tester.pumpAndSettle();
+    expectSearch('乙', ExploreSearchType.album);
+  });
+
   testWidgets('selection actions stay above the compact shell obstruction', (
     tester,
   ) async {

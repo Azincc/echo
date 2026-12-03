@@ -80,7 +80,7 @@ class GdMusicApiClient {
         _logTag,
         'search unexpected response type=${data.runtimeType}',
       );
-      return const [];
+      throw const FormatException('远程搜索接口未返回歌曲列表');
     }
 
     final songs = data

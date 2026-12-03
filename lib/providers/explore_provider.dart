@@ -130,20 +130,21 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
       if (!mounted || generation != _generation) return;
       final remaining = retryTimeout - stopwatch.elapsed;
       try {
-        final results = await _requestPage(page).timeout(remaining);
+        final result = await _requestPage(page, generation).timeout(remaining);
 
         if (!mounted || generation != _generation) return;
-        if (page == 1 && results.isEmpty) {
+        if (page == 1 &&
+            result.songs.isEmpty &&
+            (state.searchType == ExploreSearchType.song ||
+                state.searchType == ExploreSearchType.playlist)) {
           throw const _EmptyGdStudioResponse();
         }
 
-        final isPlaylist = state.searchType == ExploreSearchType.playlist;
         state = state.copyWith(
-          songs: page == 1 ? results : [...state.songs, ...results],
+          songs: page == 1 ? result.songs : [...state.songs, ...result.songs],
           page: page,
           isLoading: false,
-          // Playlist always returns all songs in one go
-          hasMore: isPlaylist ? false : results.length >= exploreRemotePageSize,
+          hasMore: result.hasMore,
           clearError: true,
           retryCount: 0,
         );
@@ -174,26 +175,59 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
       isLoading: false,
       error: lastError is _EmptyGdStudioResponse
           ? '加载失败：远程接口持续返回空结果'
-          : '加载失败：远程接口请求超时',
+          : '加载失败：远程接口请求失败，请重试',
       retryCount: attempt,
     );
   }
 
-  Future<List<Song>> _requestPage(int page) {
+  Future<({List<Song> songs, bool hasMore})> _requestPage(
+    int page,
+    int generation,
+  ) async {
+    final request = state;
     final client = _ref.read(gdMusicApiClientProvider);
-    if (state.searchType == ExploreSearchType.playlist) {
-      return client.searchPlaylist(playlistId: state.query);
+    if (request.searchType == ExploreSearchType.playlist) {
+      return (
+        songs: await client.searchPlaylist(playlistId: request.query),
+        hasMore: false,
+      );
     }
 
-    final requestSource = state.searchType == ExploreSearchType.album
-        ? '${state.source}_album'
-        : state.source;
-    return client.searchSongs(
-      keyword: state.query,
-      source: requestSource,
+    final query = request.query.toLowerCase();
+    bool matchesField(Song song) {
+      if (song.previewSource != request.source) return false;
+      final field = request.searchType == ExploreSearchType.album
+          ? song.album
+          : song.artist;
+      return field?.toLowerCase().contains(query) ?? false;
+    }
+
+    if (request.searchType == ExploreSearchType.album && page == 1) {
+      // GD's "_album" lookup returns the tracks of its first matching album.
+      final album = await client.searchSongs(
+        keyword: request.query,
+        source: '${request.source}_album',
+        count: exploreRemotePageSize,
+        page: page,
+      );
+      final tracks = album.where(matchesField).toList();
+      if (tracks.isNotEmpty || !mounted || generation != _generation) {
+        return (songs: tracks, hasMore: false);
+      }
+      // Some sources return no album, or resolve a different album. Search
+      // the selected source's ordinary catalog and check its album metadata.
+    }
+
+    final candidates = await client.searchSongs(
+      keyword: request.query,
+      source: request.source,
       count: exploreRemotePageSize,
       page: page,
     );
+    final tracks = request.searchType == ExploreSearchType.song
+        ? candidates
+        : candidates.where(matchesField).toList();
+    return (songs: tracks, hasMore: candidates.length >= exploreRemotePageSize);
   }
 
   Duration _retryDelay(int attempt, Duration remaining) {

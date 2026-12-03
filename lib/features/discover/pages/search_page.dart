@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/repositories/music_repository.dart';
+import '../../../providers/explore_provider.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/offline_download_provider.dart';
 import '../../../providers/player_provider.dart';
@@ -77,6 +78,17 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _commitSearch(value);
   }
 
+  void _submitExploreSearch(String name, ExploreSearchType type) {
+    final query = name.trim();
+    if (query.isEmpty) return;
+    ref.read(exploreSearchTypeProvider.notifier).state = type;
+    _searchController.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+    _submitSearch(query);
+  }
+
   void _commitSearch(String value) {
     final query = value.trim();
     if (_query == query && _draftQuery == query) return;
@@ -101,6 +113,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       if (!available && _explore) setState(() => _explore = false);
     });
     final showExplore = canExplore && _explore;
+    final exploreType = canExplore
+        ? ref.watch(exploreSearchTypeProvider)
+        : ExploreSearchType.song;
     final committedQueryIsVisible = _query.isNotEmpty && _draftQuery == _query;
     final searchResultAsync = !committedQueryIsVisible
         ? null
@@ -159,7 +174,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     final draftQuery = value.text.trim();
                     late final String helperText;
                     if (showExplore) {
-                      helperText = '搜索所选外部来源中的音乐。';
+                      helperText = draftQuery.isEmpty
+                          ? '输入后会自动搜索，也可以按搜索键立即开始。'
+                          : '长按歌手或专辑名，可以复制或继续搜索。';
                     } else if (draftQuery.isEmpty) {
                       helperText = '输入后会自动搜索，也可以按搜索键立即开始。';
                     } else if (draftQuery != _query) {
@@ -175,11 +192,18 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     return EchoTextField(
                       controller: _searchController,
                       focusNode: _searchFocusNode,
-                      label: showExplore ? '探索关键词' : '搜索音乐库',
-                      hintText: showExplore ? '输入关键词或歌单 ID' : '歌曲、专辑或歌手',
+                      label: showExplore ? '外部搜索' : '搜索音乐库',
+                      hintText: showExplore
+                          ? switch (exploreType) {
+                              ExploreSearchType.song => '输入歌名，可加上歌手名',
+                              ExploreSearchType.artist => '输入歌手名',
+                              ExploreSearchType.album => '输入专辑名',
+                              ExploreSearchType.playlist => '输入网易云歌单 ID',
+                            }
+                          : '歌曲、专辑或歌手',
                       helperText: helperText,
                       leadingIcon: AppIcons.search,
-                      autofocus: true,
+                      autofocus: !showExplore,
                       textInputAction: TextInputAction.search,
                       onChanged: _scheduleSearch,
                       onSubmitted: _submitSearch,
@@ -232,9 +256,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   second: canExplore
                       ? ExploreSearchPanel(
                           query: committedQueryIsVisible ? _query : '',
-                          libraryMatch: _libraryMatch(
-                            searchResultAsync?.asData?.value,
-                          ),
+                          source: ref.watch(exploreRemoteSourceProvider),
+                          searchType: exploreType,
+                          onSearchRequested: _submitExploreSearch,
+                          libraryMatch: exploreType == ExploreSearchType.song
+                              ? _libraryMatch(searchResultAsync?.asData?.value)
+                              : null,
                           drafting:
                               _draftQuery.isNotEmpty &&
                               !committedQueryIsVisible,

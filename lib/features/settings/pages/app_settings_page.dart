@@ -201,19 +201,20 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                 spacing: sheetContext.echoSpacing.xs,
                 runSpacing: sheetContext.echoSpacing.xs,
                 children: <Widget>[
+                  EchoButton.primary(
+                    label: '去官网下载',
+                    leadingIcon: AppIcons.download,
+                    onPressed: () =>
+                        _openUrl(UpdateChecker.officialDownloadsUrl),
+                  ),
+                  EchoButton.secondary(
+                    label: '去GitHub下载',
+                    onPressed: () => _openUrl(result.githubReleaseUrl),
+                  ),
                   EchoButton.ghost(
                     label: '稍后再说',
                     onPressed: () => Navigator.of(sheetContext).pop(),
                   ),
-                  if (result.releaseUrl != null)
-                    EchoButton.primary(
-                      label: '前往发布页',
-                      leadingIcon: AppIcons.download,
-                      onPressed: () {
-                        Navigator.of(sheetContext).pop();
-                        _openUrl(result.releaseUrl!);
-                      },
-                    ),
                 ],
               ),
             ],

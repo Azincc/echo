@@ -16,8 +16,8 @@ class UpdateCheckResult {
   /// Latest release version string from GitHub (e.g. "0.4.0").
   final String latestVersion;
 
-  /// HTML URL for viewing this release.
-  final String? releaseUrl;
+  /// GitHub page for the exact tag offered by the update check.
+  final String githubReleaseUrl;
 
   /// Release notes body (markdown).
   final String? releaseNotes;
@@ -29,7 +29,7 @@ class UpdateCheckResult {
     required this.hasUpdate,
     required this.currentVersion,
     required this.latestVersion,
-    this.releaseUrl,
+    required this.githubReleaseUrl,
     this.releaseNotes,
     this.assets = const [],
   });
@@ -52,6 +52,7 @@ class ReleaseAsset {
 class UpdateChecker {
   static const _logTag = 'UPDATE';
   static const _mirrorHost = 'echoesmusic.app';
+  static const officialDownloadsUrl = 'https://$_mirrorHost/releases/';
   static const _mirrorUrl = 'https://$_mirrorHost/api/releases/latest';
   static const _githubUrl =
       'https://api.github.com/repos/Azincc/echo/releases/latest';
@@ -91,9 +92,8 @@ class UpdateChecker {
         data['assets'] is! List) {
       throw const FormatException('Invalid release response');
     }
-    final version = _releaseTag
-        .firstMatch(data['tag_name'] as String)
-        ?.group(1);
+    final tag = data['tag_name'] as String;
+    final version = _releaseTag.firstMatch(tag)?.group(1);
     if (version == null) throw const FormatException('Invalid release tag');
     final assets = <ReleaseAsset>[];
     for (final asset in data['assets'] as List) {
@@ -116,7 +116,7 @@ class UpdateChecker {
       hasUpdate: _compareVersions(currentVersion, version) < 0,
       currentVersion: currentVersion,
       latestVersion: version,
-      releaseUrl: _releaseLink(data['html_url']),
+      githubReleaseUrl: 'https://github.com/Azincc/echo/releases/tag/$tag',
       releaseNotes: data['body'] as String?,
       assets: assets,
     );

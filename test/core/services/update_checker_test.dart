@@ -52,11 +52,21 @@ void main() {
 
   test('prefers the official mirror and preserves its download URLs', () async {
     final result = await UpdateChecker.check(
-      client: clientFor({mirror: release(mirroredAsset)}),
+      client: clientFor({
+        mirror: {
+          ...release(mirroredAsset),
+          'html_url': 'https://echoesmusic.app/releases/',
+        },
+      }),
     );
     expect(requests, [mirror]);
     expect(result.hasUpdate, isTrue);
     expect(result.latestVersion, '1.2.0');
+    expect(
+      UpdateChecker.officialDownloadsUrl,
+      'https://echoesmusic.app/releases/',
+    );
+    expect(result.githubReleaseUrl, page);
     expect(result.releaseNotes, 'Release notes');
     expect(result.assets.single.downloadUrl, mirroredAsset);
   });
@@ -73,6 +83,7 @@ void main() {
           client: clientFor({mirror: invalid, github: release(githubAsset)}),
         );
         expect(requests, [mirror, github]);
+        expect(result.githubReleaseUrl, page);
         expect(result.assets.single.downloadUrl, githubAsset);
       }
     },

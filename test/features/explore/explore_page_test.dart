@@ -32,6 +32,122 @@ const _configuredEmbed = EmbedServiceConfig(
 );
 
 void main() {
+  testWidgets(
+    'searches NetEase playlists and submits individual and full downloads',
+    (tester) async {
+      const playlist = {
+        'id': '456',
+        'name': '游戏原声歌单',
+        'creator': '测试用户',
+        'track_count': 2,
+      };
+      final albumTracks = [
+        {'id': '101', 'title': '曲目甲', 'artist': '乐手甲', 'album': '游戏原声'},
+        {'id': '102', 'title': '曲目乙', 'artist': '乐手乙', 'album': '游戏原声'},
+      ];
+      final submissions = <Map<String, dynamic>>[];
+      var statusChecks = 0;
+      var importing = false;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              Object body;
+              switch (request.uri.path) {
+                case '/v1/external-playlists':
+                  expect(request.queryParameters['query'], '游戏原声');
+                  body = {
+                    'playlists': [playlist],
+                    'has_more': false,
+                  };
+                case '/v1/external-playlists/456':
+                  body = {...playlist, 'tracks': albumTracks};
+                case '/v1/playlist-imports/456':
+                  if (request.method == 'POST') {
+                    submissions.add(Map<String, dynamic>.from(request.data));
+                    importing = true;
+                  } else {
+                    statusChecks++;
+                  }
+                  body = {
+                    'import': importing
+                        ? {'status': 'running', 'total': 2, 'added': 0}
+                        : null,
+                  };
+                case '/v1/jobs':
+                  if (request.method == 'POST') {
+                    submissions.add(Map<String, dynamic>.from(request.data));
+                    body = {'job_id': 'download-101'};
+                  } else {
+                    body = {'jobs': [], 'total': 0, 'has_more': false};
+                  }
+                default:
+                  throw StateError('Unexpected request ${request.uri}');
+              }
+              handler.resolve(
+                Response(requestOptions: request, data: body, statusCode: 200),
+              );
+            },
+          ),
+        );
+      addTearDown(dio.close);
+      final connectivity = ConnectivityMonitor(AddressPool(Dio()));
+      addTearDown(connectivity.stop);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            activeEmbedServiceConfigProvider.overrideWithValue(
+              _configuredEmbed,
+            ),
+            embedServiceClientProvider.overrideWithValue(
+              EmbedServiceClient(dio),
+            ),
+            musicRepositoryProvider.overrideWithValue(null),
+            playerProvider.overrideWith(
+              (_) => TestPlayerNotifier(PlayerState()),
+            ),
+            exploreRemoteSourceProvider.overrideWith((_) => 'netease'),
+            exploreSearchTypeProvider.overrideWith(
+              (_) => ExploreSearchType.playlist,
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const SearchPage(explore: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '游戏原声');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('游戏原声歌单'));
+      await tester.pumpAndSettle();
+      expect(find.text('曲目甲'), findsOneWidget);
+      expect(find.text('曲目乙'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('离线下载 曲目甲'));
+      await tester.pumpAndSettle();
+      expect(submissions.single['idempotency_key'], 'netease:101:default');
+
+      await tester.tap(find.text('整单离线并加入歌单'));
+      await tester.pumpAndSettle();
+      expect(submissions.last, {
+        'library_id': 'default',
+        'retry_failed': false,
+      });
+      expect(find.text('已加入 0 / 2 首 · 正在导入'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(statusChecks, 2);
+      Navigator.of(tester.element(find.text('曲目甲'))).pop();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      expect(statusChecks, 2);
+    },
+  );
+
   testWidgets('chart and metadata shortcuts search the selected source', (
     tester,
   ) async {

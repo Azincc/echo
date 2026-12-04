@@ -198,7 +198,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               ExploreSearchType.song => '输入歌名，可加上歌手名',
                               ExploreSearchType.artist => '输入歌手名',
                               ExploreSearchType.album => '输入专辑名',
-                              ExploreSearchType.playlist => '输入网易云歌单 ID',
+                              ExploreSearchType.playlist => '输入网易云歌单名称、链接或 ID',
                             }
                           : '歌曲、专辑或歌手',
                       helperText: helperText,

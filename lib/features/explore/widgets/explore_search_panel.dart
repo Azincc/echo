@@ -17,6 +17,7 @@ import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import 'explore_charts_sliver.dart';
 import 'explore_metadata_actions.dart';
+import 'explore_playlist_search.dart';
 import 'explore_widgets.dart';
 
 class ExploreSearchPanel extends ConsumerStatefulWidget {
@@ -52,6 +53,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
   bool _searchScheduled = false;
   String? _resolvingSongId;
   bool _isBatchDownloading = false;
+  int _playlistRefresh = 0;
   final Set<String> _submittingDownloadKeys = <String>{};
   final Set<String> _queuedDownloadKeys = <String>{};
 
@@ -102,7 +104,8 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
 
   void _search() {
     final notifier = ref.read(exploreRemoteSearchProvider.notifier);
-    if (widget.query.isEmpty) {
+    if (widget.query.isEmpty ||
+        widget.searchType == ExploreSearchType.playlist) {
       notifier.reset();
     } else {
       unawaited(
@@ -122,7 +125,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     ExploreSearchType.song => '歌曲',
     ExploreSearchType.artist => '歌手',
     ExploreSearchType.album => '专辑',
-    ExploreSearchType.playlist => '歌单 ID',
+    ExploreSearchType.playlist => '歌单',
   };
 
   Future<void> _playPreview(Song song) async {
@@ -447,6 +450,33 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     final remote = ref.watch(exploreRemoteSearchProvider);
     final source = widget.source;
     final type = widget.searchType;
+    if (type == ExploreSearchType.playlist) {
+      final config = ref.watch(activeEmbedServiceConfigProvider);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: context.echoPageHorizontalPadding,
+            ),
+            child: _sourceControls(source, type),
+          ),
+          Expanded(
+            child: ExplorePlaylistSearch(
+              key: ValueKey((
+                widget.query,
+                config.baseUrl,
+                config.apiKey,
+                config.libraryId,
+                _playlistRefresh,
+              )),
+              query: widget.query,
+              config: config,
+            ),
+          ),
+        ],
+      );
+    }
     final current =
         remote.query == widget.query &&
         remote.source == source &&
@@ -683,7 +713,10 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
               icon: AppIcons.refresh,
               label: '刷新探索结果',
               onPressed: () {
-                setState(_selectedSongIds.clear);
+                setState(() {
+                  _selectedSongIds.clear();
+                  if (type == ExploreSearchType.playlist) _playlistRefresh++;
+                });
                 _search();
               },
             ),

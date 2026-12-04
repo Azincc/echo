@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../../models/embed_service_config.dart';
+import '../../models/external_playlist.dart';
 import '../../models/song.dart';
 
 /// Embed Service 任务状态
@@ -470,6 +471,91 @@ class EmbedServiceClient {
       }
     } on DioException catch (e) {
       throw Exception(_formatDioError(e, config.baseUrl, '/v1/jobs'));
+    }
+  }
+
+  Future<({List<ExternalPlaylist> items, bool hasMore})> searchPlaylists({
+    required EmbedServiceConfig config,
+    required String query,
+    required int offset,
+  }) async {
+    final json = await _playlistRequest(
+      config,
+      '/v1/external-playlists',
+      query: {'query': query, 'offset': offset},
+    );
+    return (
+      items: (json['playlists'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(ExternalPlaylist.fromJson)
+          .toList(growable: false),
+      hasMore: json['has_more'] == true,
+    );
+  }
+
+  Future<ExternalPlaylistDetail> getExternalPlaylist({
+    required EmbedServiceConfig config,
+    required String id,
+  }) async => ExternalPlaylistDetail.fromJson(
+    await _playlistRequest(
+      config,
+      '/v1/external-playlists/${Uri.encodeComponent(id)}',
+    ),
+  );
+
+  Future<ExternalPlaylistImport?> getPlaylistImport({
+    required EmbedServiceConfig config,
+    required String id,
+  }) async {
+    final data = await _playlistRequest(
+      config,
+      '/v1/playlist-imports/${Uri.encodeComponent(id)}',
+      query: {'library_id': config.libraryId},
+    );
+    final state = _asMap(data['import']);
+    return state == null ? null : ExternalPlaylistImport.fromJson(state);
+  }
+
+  Future<ExternalPlaylistImport> importPlaylist({
+    required EmbedServiceConfig config,
+    required String id,
+    bool retryFailed = false,
+  }) async {
+    final data = await _playlistRequest(
+      config,
+      '/v1/playlist-imports/${Uri.encodeComponent(id)}',
+      body: {'library_id': config.libraryId, 'retry_failed': retryFailed},
+    );
+    return ExternalPlaylistImport.fromJson(_asMap(data['import'])!);
+  }
+
+  Future<Map<String, dynamic>> _playlistRequest(
+    EmbedServiceConfig config,
+    String path, {
+    Map<String, dynamic>? query,
+    Map<String, dynamic>? body,
+  }) async {
+    if (!config.isConfigured) throw Exception('请先配置 Embed Service');
+    try {
+      final result = await _dio.request(
+        '${config.baseUrl}$path',
+        queryParameters: query,
+        data: body,
+        options: Options(
+          method: body == null ? 'GET' : 'POST',
+          headers: {'X-API-Key': config.apiKey},
+          receiveTimeout: const Duration(seconds: 45),
+        ),
+      );
+      return _asMap(result.data) ?? (throw const FormatException('无法读取歌单数据'));
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) {
+        throw Exception('请升级 Embed Service 后使用歌单功能');
+      }
+      final data = _asMap(error.response?.data);
+      throw Exception(
+        data?['error'] ?? _formatDioError(error, config.baseUrl, path),
+      );
     }
   }
 

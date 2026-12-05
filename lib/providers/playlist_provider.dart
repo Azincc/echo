@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/logger.dart';
-import '../core/utils/network_error_notifier.dart';
 import '../data/models/playlist.dart';
 import '../data/repositories/playlist_repository.dart';
 
@@ -56,7 +55,6 @@ final playlistsProvider = FutureProvider.autoDispose<List<Playlist>>((
       null,
       stackTrace,
     );
-    NetworkErrorNotifier.showPassive('网络异常，歌单加载失败');
     final cached = await cache.getPlaylists(libraryId);
     if (cached != null) {
       ref.read(playlistsLoadFailedProvider.notifier).state = false;
@@ -117,7 +115,6 @@ final playlistDetailProvider = FutureProvider.autoDispose.family<Playlist?, Stri
       null,
       stackTrace,
     );
-    NetworkErrorNotifier.showPassive('网络异常，歌单加载失败');
     final cached = await cache.getPlaylistDetail(libraryId, playlistId);
     if (cached != null) {
       ref.read(playlistDetailLoadFailedProvider(playlistId).notifier).state =

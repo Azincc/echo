@@ -7,6 +7,8 @@ import 'package:echoes/core/network/fallback_interceptor.dart';
 import 'package:echoes/data/models/server_address.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _pingOk = '{"subsonic-response":{"status":"ok"}}';
+
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.fetchResponse);
 
@@ -25,11 +27,79 @@ class _Adapter implements HttpClientAdapter {
 
 void main() {
   test(
+    'cold startup requests share the verified fallback before slower probes finish',
+    () async {
+      final homeReply = Completer<ResponseBody>();
+      final slowReply = Completer<ResponseBody>();
+      final probes = <String>[];
+      final probe = Dio()
+        ..httpClientAdapter = _Adapter((options) async {
+          final host = options.uri.host;
+          probes.add(host);
+          if (host == 'home.test') return homeReply.future;
+          if (host == 'slow.test') return slowReply.future;
+          return ResponseBody.fromString(_pingOk, 200);
+        });
+      addTearDown(probe.close);
+      const home = ServerAddress(
+        id: 'home',
+        libraryId: 'music',
+        label: 'Home',
+        url: 'https://home.test',
+        priority: 0,
+        isLocked: true,
+        status: ServerAddressStatus.ok,
+      );
+      final pool = AddressPool(probe)
+        ..setAddresses([
+          home,
+          home.copyWith(
+            id: 'public',
+            url: 'https://public.test',
+            priority: 1,
+            isLocked: false,
+          ),
+          home.copyWith(
+            id: 'slow',
+            url: 'https://slow.test',
+            priority: 2,
+            isLocked: false,
+          ),
+        ]);
+      final completedRound = pool.probeAll();
+      final sent = <String>[];
+      final requests = Dio()
+        ..httpClientAdapter = _Adapter((options) async {
+          sent.add(options.uri.host);
+          return ResponseBody.fromString('music', 200);
+        });
+      addTearDown(requests.close);
+      requests.interceptors.add(FallbackInterceptor(pool, requests));
+      final pending = Future.wait(
+        List.generate(6, (i) => requests.get('/page/$i')),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(sent, isEmpty);
+      expect(pool.readyAddress, isNull);
+      homeReply.complete(ResponseBody.fromString('offline', 503));
+      await pending;
+      expect(sent, List.filled(6, 'public.test'));
+      expect(
+        probes,
+        unorderedEquals(['home.test', 'public.test', 'slow.test']),
+      );
+      expect(pool.isProbingAll, isTrue);
+      slowReply.complete(ResponseBody.fromString('offline', 503));
+      await completedRound;
+    },
+  );
+
+  test(
     'a locked route requires consecutive failures from the current library',
     () async {
       final probe = Dio()
         ..httpClientAdapter = _Adapter(
-          (_) async => ResponseBody.fromString('', 200),
+          (_) async => ResponseBody.fromString(_pingOk, 200),
         );
       addTearDown(probe.close);
       final pool = AddressPool(probe)..autoFallback = false;

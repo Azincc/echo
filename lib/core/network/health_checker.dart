@@ -1,95 +1,147 @@
 import 'dart:async';
+
 import 'package:echoes/core/network/address_pool.dart';
 import 'package:echoes/core/utils/logger.dart';
 import 'package:echoes/data/models/server_address.dart';
 
 class HealthChecker {
-  static const _tag = 'HEALTH';
-  final AddressPool _addressPool;
-  Timer? _timer;
+  static const _idleInterval = Duration(minutes: 1);
 
-  HealthChecker(this._addressPool);
+  final AddressPool _addressPool;
+  final DateTime Function() _now;
+  Timer? _timer;
+  DateTime? _lastContact;
+  bool _running = false;
+  int _revision = 0;
+  (String, String, String)? _failedRoute;
+  int _failures = 0;
+
+  HealthChecker(this._addressPool, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   void start() {
-    stop();
-    Logger.infoWithTag(_tag, 'health checker started');
-    _check(); // initial check
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _check());
+    if (_running) return;
+    _running = true;
+    // AddressPool already checks routes during startup.
+    _lastContact ??= _now();
+    _schedule(_idleInterval - _now().difference(_lastContact!));
   }
 
   void stop() {
+    _running = false;
+    _revision++;
     _timer?.cancel();
     _timer = null;
-    Logger.infoWithTag(_tag, 'health checker stopped');
+    _failures = 0;
   }
 
-  Future<void> _check() async {
-    final active = _addressPool.activeAddress;
-    Logger.debugWithTag(
-      _tag,
-      'health check tick, active=${active?.label ?? 'none'}',
-    );
+  void recordRequestSuccess() {
+    _lastContact = _now();
+    _failures = 0;
+    _revision++;
+    _addressPool.recordRequestSuccess();
+    if (_running) _schedule(_idleInterval);
+  }
 
-    // Check if current active connection is still good
-    if (active != null) {
-      final probedCurrent = await _addressPool.refreshAddress(active);
-      if (probedCurrent == null ||
-          _addressPool.activeAddress?.routeIdentity != active.routeIdentity) {
+  void _schedule(Duration delay) {
+    _timer?.cancel();
+    _timer = Timer(delay, () => unawaited(_run()));
+  }
+
+  Future<void> _run() async {
+    final revision = _revision;
+    try {
+      if (!_addressPool.isProbingAll) await _check(revision);
+    } catch (error) {
+      Logger.warnWithTag('HEALTH', 'health check failed', error);
+    } finally {
+      if (_running && revision == _revision) _schedule(_idleInterval);
+    }
+  }
+
+  Future<void> _check(int revision) async {
+    final active = _addressPool.activeAddress;
+    bool stillCurrent() =>
+        _revision == revision &&
+        _addressPool.activeAddress?.routeIdentity == active?.routeIdentity;
+
+    final addresses = _addressPool.addresses;
+    if (active == null || active.status == ServerAddressStatus.failed) {
+      final locked = _addressPool.isManualMode && !_addressPool.autoFallback;
+      await _tryCandidates(locked ? [active!] : addresses, stillCurrent);
+      return;
+    }
+
+    final current = await _addressPool.refreshAddress(
+      active,
+      shouldApply: (result) {
+        if (!stillCurrent()) return false;
+        if (result.status == ServerAddressStatus.ok) {
+          _lastContact = _now();
+          _failures = 0;
+          return true;
+        }
+        if (_failedRoute != active.routeIdentity) {
+          _failedRoute = active.routeIdentity;
+          _failures = 0;
+        }
+        _failures++;
+        return _failures >= 2;
+      },
+    );
+    if (current == null || !stillCurrent()) return;
+    if (current.status != ServerAddressStatus.ok) {
+      if (_addressPool.isManualMode && !_addressPool.autoFallback) return;
+      final alternatives = addresses.where((a) => a.id != active.id);
+      await _tryCandidates(
+        [
+          ...alternatives.where((a) => a.status == ServerAddressStatus.ok),
+          ...alternatives.where((a) => a.status != ServerAddressStatus.ok),
+        ],
+        stillCurrent,
+        // Loss of service warrants one immediate try even for a route
+        // cooling down from a previous, optional priority upgrade.
+        retryNow: true,
+      );
+      return;
+    }
+    if (_addressPool.isManualMode) return;
+
+    await _tryCandidates(
+      addresses.where((a) => a.priority < active.priority),
+      stillCurrent,
+    );
+  }
+
+  Future<void> _tryCandidates(
+    Iterable<ServerAddress> candidates,
+    bool Function() stillCurrent, {
+    bool retryNow = false,
+  }) async {
+    for (final candidate in candidates) {
+      if (!stillCurrent()) return;
+      if (!retryNow && !_addressPool.isProbeDue(candidate)) continue;
+      // Rechecking the current route preserves a manual lock on recovery.
+      final bool reachable;
+      if (candidate.routeIdentity ==
+          _addressPool.activeAddress?.routeIdentity) {
+        final result = await _addressPool.refreshAddress(
+          candidate,
+          shouldApply: (_) => stillCurrent(),
+        );
+        reachable = result?.status == ServerAddressStatus.ok;
+      } else {
+        reachable = await _addressPool.switchTo(
+          candidate,
+          manual: false,
+          stillCurrent: stillCurrent,
+        );
+      }
+      if (reachable) {
+        _lastContact = _now();
+        _failures = 0;
         return;
       }
-
-      if (probedCurrent.status != ServerAddressStatus.ok) {
-        Logger.warnWithTag(
-          _tag,
-          'active address unhealthy: ${probedCurrent.label}',
-        );
-        // 手动模式 + 自动回退关闭时，不自动切换
-        if (_addressPool.isManualMode && !_addressPool.autoFallback) {
-          Logger.warnWithTag(
-            _tag,
-            'manual mode with autoFallback disabled, skip recovery',
-          );
-          return;
-        }
-
-        final next = _addressPool.getNextAvailable();
-        if (next != null && next.id != probedCurrent.id) {
-          Logger.infoWithTag(_tag, 'recovering by switching to ${next.label}');
-          await _addressPool.switchTo(next, manual: false);
-        }
-      } else {
-        // Current is OK.
-        // 手动模式下不自动回退到更高优先级
-        if (_addressPool.isManualMode) {
-          return;
-        }
-
-        // Check if we are using suboptimal connection (fallback).
-        // Try to recover to higher priority address if available.
-        final sorted = _addressPool.addresses;
-
-        if (sorted.isNotEmpty && active.id != sorted.first.id) {
-          final best = sorted.first;
-          final bestProbed = await _addressPool.refreshAddress(best);
-          if (bestProbed == null ||
-              _addressPool.activeAddress?.routeIdentity !=
-                  active.routeIdentity) {
-            return;
-          }
-
-          if (bestProbed.status == ServerAddressStatus.ok) {
-            Logger.infoWithTag(
-              _tag,
-              'promoting higher-priority address: ${bestProbed.label}',
-            );
-            await _addressPool.switchTo(bestProbed, manual: false);
-          }
-        }
-      }
-    } else {
-      // No active address. Maybe try to find one?
-      Logger.warnWithTag(_tag, 'no active address, triggering probeAll');
-      _addressPool.probeAll();
     }
   }
 }

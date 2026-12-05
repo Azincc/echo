@@ -6,9 +6,39 @@ import 'package:mocktail/mocktail.dart';
 import 'package:echoes/core/network/address_pool.dart';
 import 'package:echoes/data/models/server_address.dart';
 
+const _pingOk = '{"subsonic-response":{"status":"ok"}}';
+
 class MockDio extends Mock implements Dio {
   @override
   BaseOptions get options => BaseOptions();
+}
+
+class _MeasuredPool extends AddressPool {
+  _MeasuredPool(
+    super.dio, {
+    super.onActiveAddressChanged,
+    super.onAddressUpdated,
+  });
+
+  int latency = 20;
+
+  @override
+  Future<ServerAddress> probeAddress(ServerAddress address) async =>
+      address.copyWith(status: ServerAddressStatus.ok, lastLatencyMs: latency);
+}
+
+class _ControlledPool extends AddressPool {
+  _ControlledPool(super.dio, {super.onProbeRoundChanged});
+
+  final responses = <String, Completer<ServerAddressStatus>>{};
+
+  @override
+  Future<ServerAddress> probeAddress(ServerAddress address) async {
+    final reply = Completer<ServerAddressStatus>();
+    expect(responses.containsKey(address.id), isFalse);
+    responses[address.id] = reply;
+    return address.copyWith(status: await reply.future);
+  }
 }
 
 void main() {
@@ -41,7 +71,141 @@ void main() {
   // setAddresses
   // -------------------------------------------------------------------------
 
+  test('ping validates the authenticated Subsonic JSON response', () async {
+    final client = Dio();
+    addTearDown(client.close);
+    var reply = (200, _pingOk);
+    client.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          expect(request.queryParameters, containsPair('f', 'json'));
+          expect(request.queryParameters, containsPair('apiKey', 'test-key'));
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              statusCode: reply.$1,
+              data: reply.$2,
+            ),
+          );
+        },
+      ),
+    );
+    final routes = AddressPool(
+      client,
+      probeParameters: (_) => {'apiKey': 'test-key'},
+    );
+    expect((await routes.probeAddress(addr())).status, ServerAddressStatus.ok);
+    for (final invalid in [
+      (200, '<html>Sign in to Wi-Fi</html>'),
+      (200, '{"subsonic-response":{"status":"failed","error":{"code":40}}}'),
+      (200, '{"status":"ok"}'),
+      (200, ''),
+      (204, ''),
+      (503, _pingOk),
+    ]) {
+      reply = invalid;
+      expect(
+        (await routes.probeAddress(addr())).status,
+        ServerAddressStatus.failed,
+      );
+    }
+  });
+
   group('setAddresses', () {
+    test(
+      'small latency samples stay live without repeated writes or broadcasts',
+      () async {
+        final writes = <ServerAddress>[];
+        final active = <ServerAddress?>[];
+        final routes = _MeasuredPool(
+          mockDio,
+          onAddressUpdated: writes.add,
+          onActiveAddressChanged: active.add,
+        );
+        routes.setAddresses([addr()]);
+        await routes.probeAll();
+        for (final ms in [21, 34, 44]) {
+          routes.latency = ms;
+          await routes.probeAll();
+          expect(routes.addresses.single.lastLatencyMs, ms);
+          expect(routes.activeAddress?.lastLatencyMs, ms);
+        }
+        expect(writes.map((a) => a.lastLatencyMs), [20]);
+        expect(active.map((a) => a?.lastLatencyMs), [20]);
+        routes.latency = 45;
+        await routes.probeAll();
+        expect(writes.last.lastLatencyMs, 45);
+        expect(active.last?.lastLatencyMs, 45);
+        routes.markFailed(routes.activeAddress!);
+        expect(writes.last.status, ServerAddressStatus.failed);
+        expect(active.last?.status, ServerAddressStatus.failed);
+      },
+    );
+
+    test(
+      'a verified route settles availability before slower probes on startup and network changes',
+      () async {
+        final primary = addr(status: ServerAddressStatus.ok);
+        final backup = addr(
+          id: 'backup',
+          priority: 1,
+          url: 'https://backup.test',
+        );
+        var primaryResponse = Completer<int>();
+        var backupMeasured = Completer<void>();
+        final client = Dio();
+        addTearDown(client.close);
+        client.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) async {
+              final status = request.uri.host == 'backup.test'
+                  ? 200
+                  : await primaryResponse.future;
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  statusCode: status,
+                  data: _pingOk,
+                ),
+              );
+            },
+          ),
+        );
+        final rounds = <String?>[];
+        Set<String> probing = {};
+        final routes = AddressPool(
+          client,
+          onProbesChanged: (ids) => probing = ids,
+          onProbeRoundChanged: (libraryId) {
+            rounds.add(libraryId);
+            if (libraryId != null) backupMeasured.complete();
+          },
+        );
+        routes.setAddresses([primary, backup]);
+        final startup = routes.probeAll();
+        await backupMeasured.future;
+        expect(probing, {primary.id});
+        expect(routes.activeAddress?.id, backup.id);
+        expect(rounds.whereType<String>(), [primary.libraryId]);
+        primaryResponse.complete(200);
+        await startup;
+        expect(routes.activeAddress?.id, primary.id);
+        expect(rounds.whereType<String>(), hasLength(1));
+
+        primaryResponse = Completer<int>();
+        backupMeasured = Completer<void>();
+        final switched = routes.probeAll(networkChanged: true);
+        await backupMeasured.future;
+        expect(probing, {primary.id});
+        expect(routes.activeAddress?.id, backup.id);
+        expect(rounds.whereType<String>(), hasLength(2));
+        primaryResponse.complete(503);
+        await switched;
+        expect(routes.activeAddress?.id, backup.id);
+        expect(rounds.whereType<String>(), hasLength(2));
+      },
+    );
+
     test(
       'a late probe cannot change the new library or finish its round',
       () async {
@@ -60,7 +224,11 @@ void main() {
                 await finishOld.future;
               }
               handler.resolve(
-                Response(requestOptions: request, statusCode: old ? 503 : 200),
+                Response(
+                  requestOptions: request,
+                  statusCode: old ? 503 : 200,
+                  data: _pingOk,
+                ),
               );
             },
           ),
@@ -75,9 +243,11 @@ void main() {
         final original = addr();
         routes.setAddresses([original]);
         final oldRound = routes.probeAll();
+        final oldReady = routes.waitForReadyAddress();
         await oldStarted.future;
         final replacement = original.copyWith(libraryId: 'new-library');
         routes.setAddresses([replacement]);
+        expect(await oldReady, isNull);
         await routes.probeAll();
         expect(probing, isEmpty);
         expect(rounds.whereType<String>(), [replacement.libraryId]);
@@ -121,6 +291,101 @@ void main() {
     test('returns false when no active address', () {
       expect(pool.isManualMode, false);
     });
+
+    test(
+      'playback recovery reuses its confirmed failure and releases a verified fallback',
+      () async {
+        final home = addr(isLocked: true);
+        final backup = addr(id: 'backup', priority: 1);
+        final slow = addr(id: 'slow', priority: 2);
+        final routes = _ControlledPool(mockDio)
+          ..setAddresses([home, backup, slow]);
+        final startup = routes.probeAll();
+        for (final reply in routes.responses.values) {
+          reply.complete(ServerAddressStatus.ok);
+        }
+        await startup;
+        routes.markFailed(home);
+        routes.responses.clear();
+        routes.autoFallback = false;
+        expect(
+          await routes.waitForReadyAddress(refresh: true, failedAddress: home),
+          isNull,
+        );
+        expect(routes.responses, isEmpty);
+        routes.autoFallback = true;
+        final recovered = routes.waitForReadyAddress(
+          refresh: true,
+          failedAddress: home,
+        );
+        expect(routes.responses.keys, unorderedEquals([backup.id, slow.id]));
+        routes.responses[backup.id]!.complete(ServerAddressStatus.ok);
+        expect((await recovered)?.id, backup.id);
+        final finished = routes.probeAll();
+        routes.responses[slow.id]!.complete(ServerAddressStatus.failed);
+        await finished;
+      },
+    );
+
+    for (final (fallback, backupFirst) in [
+      (true, true),
+      (true, false),
+      (false, true),
+    ]) {
+      test(
+        'locked route failure with fallback=$fallback, backupFirst=$backupFirst',
+        () async {
+          final locked = addr(
+            id: 'home',
+            url: 'https://home.test',
+            isLocked: true,
+            status: ServerAddressStatus.failed,
+          );
+          final backup = addr(
+            id: 'backup',
+            url: 'https://backup.test',
+            priority: 1,
+          );
+          final slow = addr(id: 'slow', url: 'https://slow.test', priority: 2);
+          final rounds = <String?>[];
+          final routes = _ControlledPool(
+            mockDio,
+            onProbeRoundChanged: rounds.add,
+          )..autoFallback = fallback;
+          routes.setAddresses([locked, backup, slow]);
+          final round = routes.probeAll();
+          final first = backupFirst ? backup : locked;
+          final second = backupFirst ? locked : backup;
+          void complete(ServerAddress address) {
+            routes.responses[address.id]!.complete(
+              address == backup
+                  ? ServerAddressStatus.ok
+                  : ServerAddressStatus.failed,
+            );
+          }
+
+          complete(first);
+          await Future<void>.delayed(Duration.zero);
+          expect(routes.activeAddress?.id, locked.id);
+          expect(rounds.whereType<String>(), isEmpty);
+          complete(second);
+          await Future<void>.delayed(Duration.zero);
+          expect(routes.activeAddress?.id, fallback ? backup.id : locked.id);
+          expect(routes.addresses.first.isLocked, !fallback);
+          expect(
+            rounds.whereType<String>(),
+            fallback ? [locked.libraryId] : isEmpty,
+          );
+          complete(slow);
+          await round;
+          expect(
+            routes.responses.keys,
+            unorderedEquals([locked.id, backup.id, slow.id]),
+          );
+          expect(rounds.whereType<String>(), [locked.libraryId]);
+        },
+      );
+    }
   });
 
   test(
@@ -150,6 +415,7 @@ void main() {
               Response(
                 requestOptions: options,
                 statusCode: isPrimary && !primaryAvailable ? 503 : 200,
+                data: _pingOk,
               ),
             );
           },

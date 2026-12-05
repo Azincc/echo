@@ -15,8 +15,6 @@ class EchoAppShell extends StatelessWidget {
     required this.showMiniPlayer,
     this.showNavigation = true,
     this.networkStatus = EchoNetworkStatus.online,
-    this.networkAddressLabel,
-    this.networkLatencyMs,
     this.networkActionLabel = '重试',
     this.onNetworkRetry,
     this.onNetworkDismiss,
@@ -30,8 +28,6 @@ class EchoAppShell extends StatelessWidget {
   final bool showMiniPlayer;
   final bool showNavigation;
   final EchoNetworkStatus networkStatus;
-  final String? networkAddressLabel;
-  final int? networkLatencyMs;
   final String networkActionLabel;
   final VoidCallback? onNetworkRetry;
   final VoidCallback? onNetworkDismiss;
@@ -43,8 +39,6 @@ class EchoAppShell extends StatelessWidget {
     final colors = context.echoColors;
     final networkStatusBar = EchoNetworkStatusBar(
       status: networkStatus,
-      addressLabel: networkAddressLabel,
-      latencyMs: networkLatencyMs,
       actionLabel: networkActionLabel,
       onRetry: onNetworkRetry,
       onDismiss: onNetworkDismiss,

@@ -232,6 +232,10 @@ void main() {
       );
       addTearDown(container.dispose);
 
+      final errors = <String>[];
+      container.listen(exploreRemoteSearchProvider, (_, state) {
+        if (state.error case final message?) errors.add(message);
+      });
       await container
           .read(exploreRemoteSearchProvider.notifier)
           .search(
@@ -242,6 +246,7 @@ void main() {
 
       final state = container.read(exploreRemoteSearchProvider);
       expect(client.searchCalls, 3);
+      expect(errors, isEmpty);
       expect(state.songs, hasLength(1));
       expect(state.error, isNull);
       expect(state.isLoading, isFalse);

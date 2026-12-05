@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/network/address_pool.dart';
@@ -15,6 +17,7 @@ import 'package:echoes/features/library/pages/artist_list_page.dart';
 import 'package:echoes/features/library/pages/playlist_detail_page.dart';
 import 'package:echoes/features/library/pages/song_list_page.dart';
 import 'package:echoes/features/library/widgets/library_alphabet_index.dart';
+import 'package:echoes/features/library/widgets/library_collection_components.dart';
 import 'package:echoes/providers/api_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
@@ -102,6 +105,46 @@ void _expectListPadding(WidgetTester tester, String key) {
 }
 
 void main() {
+  testWidgets('song retry shows loading until the catalog has usable rows', (
+    tester,
+  ) async {
+    var loaded = false;
+    var pending = Completer<List<Song>>();
+    await _pumpPage(
+      tester,
+      page: const SongListPage(),
+      overrides: [
+        allSongsLoadFailedProvider.overrideWith((_) => true),
+        allSongsProvider.overrideWith((_) {
+          if (loaded) return pending.future;
+          loaded = true;
+          return Future.value(<Song>[]);
+        }),
+        playerProvider.overrideWith((_) => _CollectionPlayer()),
+      ],
+    );
+
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    expect(find.byType(EchoMediaListSkeleton), findsOneWidget);
+    expect(find.text('歌曲加载失败'), findsNothing);
+    pending.complete([_song]);
+    await tester.pumpAndSettle();
+    expect(find.text(_song.title), findsOneWidget);
+
+    pending = Completer<List<Song>>();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SongListPage)),
+      listen: false,
+    );
+    container.invalidate(allSongsProvider);
+    await tester.pump();
+    expect(find.text(_song.title), findsOneWidget);
+    expect(find.byType(EchoMediaListSkeleton), findsNothing);
+    pending.complete([_song]);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('album detail keeps its base spacer above shell chrome', (
     tester,
   ) async {

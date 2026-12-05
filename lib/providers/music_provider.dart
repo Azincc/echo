@@ -5,7 +5,6 @@ import '../data/models/album.dart';
 import '../data/models/artist.dart';
 import '../data/models/song.dart';
 import '../data/repositories/music_repository.dart';
-import '../core/utils/network_error_notifier.dart';
 import '../core/utils/logger.dart';
 import 'package:echoes/providers/library_provider.dart';
 
@@ -53,8 +52,7 @@ final searchLoadFailedProvider = StateProvider.autoDispose.family<bool, String>(
 /// [fetch] 执行远程 API 调用。
 /// [cacheWrite] 将远程结果写入缓存。
 /// [cacheRead] 在远程失败时从缓存读取。
-/// [failedNotifier] 用于更新加载失败状态的 StateProvider notifier。
-/// [errorMessage] 网络异常时的用户提示。
+/// [failedProvider] 在无可用缓存时让当前页面显示重试入口。
 /// [emptyValue] 远程和缓存都不可用时的默认空值。
 Future<T> _fetchWithCacheFallback<T>({
   required Ref ref,
@@ -63,7 +61,6 @@ Future<T> _fetchWithCacheFallback<T>({
   required Future<void> Function(T data) cacheWrite,
   required Future<T?> Function() cacheRead,
   required StateProvider<bool> failedProvider,
-  required String errorMessage,
   required T emptyValue,
 }) async {
   try {
@@ -81,7 +78,6 @@ Future<T> _fetchWithCacheFallback<T>({
       null,
       stackTrace,
     );
-    NetworkErrorNotifier.showPassive(errorMessage);
     final cached = await cacheRead();
     if (cached != null) {
       ref.read(failedProvider.notifier).state = false;
@@ -112,7 +108,6 @@ final randomSongsProvider = FutureProvider<List<Song>>((ref) async {
     cacheWrite: (songs) => cache.cacheRandomSongs(libraryId, songs),
     cacheRead: () => cache.getRandomSongs(libraryId),
     failedProvider: randomSongsLoadFailedProvider,
-    errorMessage: '网络异常',
     emptyValue: [],
   );
 });
@@ -131,7 +126,6 @@ final recentAlbumsProvider = FutureProvider<List<Album>>((ref) async {
     cacheWrite: (albums) => cache.cacheRecentAlbums(libraryId, albums),
     cacheRead: () => cache.getRecentAlbums(libraryId),
     failedProvider: recentAlbumsLoadFailedProvider,
-    errorMessage: '网络异常',
     emptyValue: [],
   );
 });
@@ -150,7 +144,6 @@ final frequentAlbumsProvider = FutureProvider<List<Album>>((ref) async {
     cacheWrite: (albums) => cache.cacheFrequentAlbums(libraryId, albums),
     cacheRead: () => cache.getFrequentAlbums(libraryId),
     failedProvider: frequentAlbumsLoadFailedProvider,
-    errorMessage: '网络异常',
     emptyValue: [],
   );
 });
@@ -169,7 +162,6 @@ final newestAlbumsProvider = FutureProvider<List<Album>>((ref) async {
     cacheWrite: (albums) => cache.cacheNewestAlbums(libraryId, albums),
     cacheRead: () => cache.getNewestAlbums(libraryId),
     failedProvider: newestAlbumsLoadFailedProvider,
-    errorMessage: '网络异常',
     emptyValue: [],
   );
 });
@@ -189,7 +181,6 @@ final allAlbumsProvider = FutureProvider.autoDispose<List<Album>>((ref) async {
     cacheWrite: (albums) => cache.cacheAllAlbums(libraryId, albums),
     cacheRead: () => cache.getAllAlbums(libraryId),
     failedProvider: allAlbumsLoadFailedProvider,
-    errorMessage: '网络异常，专辑加载失败',
     emptyValue: [],
   );
 });
@@ -213,7 +204,6 @@ final albumDetailProvider = FutureProvider.autoDispose
         },
         cacheRead: () => cache.getAlbumDetail(libraryId, albumId),
         failedProvider: albumDetailLoadFailedProvider(albumId),
-        errorMessage: '网络异常，专辑加载失败',
         emptyValue: null,
       );
     });
@@ -245,7 +235,6 @@ final allSongsProvider = FutureProvider.autoDispose<List<Song>>((ref) async {
   } catch (e) {
     if (disposed) return [];
     Logger.warnWithTag(_musicLogTag, 'allSongs remote load failed', e);
-    NetworkErrorNotifier.showPassive('网络异常，歌曲加载失败');
     final cached = await cache.getAllSongs(libraryId);
     if (disposed) return [];
     ref.read(allSongsLoadFailedProvider.notifier).state = cached == null;
@@ -269,7 +258,6 @@ final allArtistsProvider = FutureProvider.autoDispose<List<Artist>>((
     cacheWrite: (artists) => cache.cacheAllArtists(libraryId, artists),
     cacheRead: () => cache.getAllArtists(libraryId),
     failedProvider: allArtistsLoadFailedProvider,
-    errorMessage: '网络异常，歌手列表加载失败',
     emptyValue: [],
   );
 });
@@ -308,7 +296,6 @@ final artistDetailProvider = FutureProvider.autoDispose
           );
         },
         failedProvider: artistDetailLoadFailedProvider(artistId),
-        errorMessage: '网络异常，歌手详情加载失败',
         emptyValue: null,
       );
     });
@@ -406,7 +393,6 @@ final starredProvider = FutureProvider.autoDispose<StarredResult>((ref) async {
       );
     },
     failedProvider: starredLoadFailedProvider,
-    errorMessage: '网络异常，收藏加载失败',
     emptyValue: StarredResult(artists: [], albums: [], songs: []),
   );
 });

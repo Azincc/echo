@@ -16,6 +16,7 @@ import '../core/network/connectivity_monitor.dart';
 import '../core/platform/platform_file_bridge.dart';
 import '../core/utils/logger.dart';
 import '../core/utils/network_error_notifier.dart';
+import '../core/utils/toast_notifier.dart';
 import '../core/services/audio_handler_service.dart';
 
 import 'library_provider.dart';
@@ -36,6 +37,7 @@ export 'player/sleep_timer_state.dart';
 export 'player/favorite_scrobble_handler.dart';
 export 'player/cache_manager_handler.dart';
 import 'player/player_state.dart';
+import 'player/playback_connection_error.dart';
 import 'player/playback_volume.dart';
 import 'player/sleep_timer_state.dart';
 import 'player/favorite_scrobble_handler.dart';
@@ -207,12 +209,19 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       fireImmediately: true,
     );
     _ref.listen(activeAddressProvider, (previous, address) {
-      if (_restoredSourcePending &&
-          address != null &&
-          address.libraryId == _sessionLibraryId &&
-          address.status == ServerAddressStatus.ok &&
-          (previous?.id != address.id || previous?.status != address.status)) {
+      if (address == null ||
+          address.libraryId != _sessionLibraryId ||
+          address.status != ServerAddressStatus.ok ||
+          (previous?.url == address.url &&
+              previous?.libraryId == address.libraryId &&
+              previous?.status == address.status)) {
+        return;
+      }
+      if (_restoredSourcePending) {
         unawaited(_updateMediaItemArtwork());
+      }
+      if (!_pendingRetryIsPreview && _retryCurrentPlaybackOnReconnect) {
+        unawaited(_retryCurrentPlaybackIfNeeded('server route recovered'));
       }
     });
   }
@@ -514,12 +523,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         if (networkType == NetworkType.none || previousType == networkType) {
           return;
         }
-        unawaited(
-          _retryCurrentPlaybackIfNeeded(
-            networkType: networkType,
-            previousType: previousType,
-          ),
-        );
+        unawaited(_retryCurrentPlaybackIfNeeded('$previousType->$networkType'));
       },
       onError: (Object error, StackTrace stackTrace) {
         Logger.warnWithTag(
@@ -569,10 +573,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
-  Future<void> _retryCurrentPlaybackIfNeeded({
-    required NetworkType networkType,
-    required NetworkType previousType,
-  }) async {
+  Future<void> _retryCurrentPlaybackIfNeeded(String reason) async {
     if (!_retryCurrentPlaybackOnReconnect || _retryingCurrentPlayback) {
       return;
     }
@@ -592,8 +593,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final retryAutoPlay = _pendingRetryAutoPlay && _playRequested;
     final retryPreview = _pendingRetryIsPreview || song.isPreview;
     _playDbg(
-      'retry current playback on connectivity change '
-      '$previousType->$networkType song=${song.id} preview=$retryPreview',
+      'retry current playback: $reason song=${song.id} preview=$retryPreview',
     );
 
     try {
@@ -616,7 +616,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         index: retryIndex,
         autoPlay: retryAutoPlay,
         startPosition: state.position,
-        onNetworkFailure: NetworkErrorNotifier.showPassive,
       );
     } catch (e) {
       Logger.warnWithTag(
@@ -639,7 +638,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     bool clearShuffleForwardHistory = false,
     bool autoPlay = true,
     Duration startPosition = Duration.zero,
-    void Function(String) onNetworkFailure = NetworkErrorNotifier.show,
+    void Function(String) onNetworkFailure = NetworkErrorNotifier.showPassive,
   }) async {
     if (_sessionLibraryId == null) return;
     _playRequested = autoPlay;
@@ -868,593 +867,209 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
 
       // 3. 流式播放（边播边缓存）
-      final String? transcodeFormat = _needsTranscoding(song.suffix);
-      final int? maxBitRate;
-      if (transcodeFormat != null) {
-        // 需要转码时：原始音质不限制码率，其它音质使用对应 maxBitRate。
-        maxBitRate = effectiveQuality == AudioQualityLevel.original
-            ? null
-            : (effectiveQuality.maxBitRate ?? 320);
-      } else if (effectiveQuality == AudioQualityLevel.original) {
-        // 原始无损 — 不传 maxBitRate
-        maxBitRate = null;
-      } else {
-        maxBitRate = effectiveQuality.maxBitRate;
-      }
-      final useServerTimeOffsetSeek = shouldUseServerTimeOffsetSeek(
-        requestedFormat: transcodeFormat,
-        requestedMaxBitRate: maxBitRate,
-        sourceFormat: song.suffix,
-        sourceBitRate: song.bitRate,
-      );
-
-      final activeAddress = await _ensureActiveAddressForPlayback(
+      final format = _needsTranscoding(song.suffix);
+      final maxBitRate = effectiveQuality == AudioQualityLevel.original
+          ? null
+          : effectiveQuality.maxBitRate ?? (format == null ? null : 320);
+      await _playLibraryStream(
+        song,
         session: debugSession,
-        reason: 'stream_playback',
-      );
-      if (_playDebugSession != debugSession) {
-        _playDbg(
-          'sid=$debugSession abandoned while waiting for active address '
-          '(current=$_playDebugSession)',
-        );
-        return;
-      }
-      if (activeAddress == null) {
-        _scheduleCurrentPlaybackRetry(
-          song: song,
-          isPreview: false,
-          autoPlay: autoPlay,
-        );
-        onNetworkFailure('网络异常，当前无可用线路');
-        return;
-      }
-
-      final streamUrl = _buildStreamUrlOrThrow(
-        song.id,
-        session: debugSession,
-        source: 'primary_stream',
-        format: transcodeFormat,
+        quality: effectiveQuality,
+        format: format,
         maxBitRate: maxBitRate,
+        autoPlay: autoPlay,
       );
-      final isAppleHttpStream =
-          _isApplePlatform && streamUrl.startsWith('http://');
-      _playDbg(
-        'sid=$debugSession stream_resolved '
-        'quality=${effectiveQuality.name} transcode=${transcodeFormat ?? 'none'} '
-        'maxBitRate=${maxBitRate ?? 'none'} appleHttp=$isAppleHttpStream '
-        'timeOffsetSeek=$useServerTimeOffsetSeek '
-        'url=${_summarizeStreamUrl(streamUrl)}',
-      );
-
-      if (transcodeFormat != null) {
-        Logger.info(
-          'Transcoding ${song.suffix} to $transcodeFormat for: ${song.title}',
-        );
-      } else if (maxBitRate != null) {
-        Logger.info(
-          'Playing bitrate-limited stream (${song.suffix}) '
-          'maxBitRate=$maxBitRate: ${song.title}',
-        );
-      } else {
-        Logger.info(
-          'Playing original format (${song.suffix}): ${song.title} '
-          '[quality=${effectiveQuality.name}]',
-        );
-      }
-
-      final isLongTrack = (song.duration ?? 0) > 1200; // >20 分钟
-      final shouldUseLockCaching =
-          !kIsWeb &&
-          libraryId.isNotEmpty &&
-          transcodeFormat == null &&
-          maxBitRate == null &&
-          !isLongTrack;
-
-      if (!shouldUseLockCaching) {
-        final reason = <String>[
-          if (kIsWeb) 'web',
-          if (libraryId.isEmpty) 'no-library',
-          if (transcodeFormat != null) 'transcoding',
-          if (maxBitRate != null) 'bitrate-limited',
-          if (isLongTrack) 'long-track',
-        ].join(',');
-        _seekDbg('lock_cache_disabled reason=$reason');
-      }
-
-      // 使用 LockCachingAudioSource 边播边缓存（仅非转码且非超长音轨）
-      if (shouldUseLockCaching) {
+    } catch (error) {
+      if (!isCurrentSession() || error is PlayerInterruptedException) return;
+      _pendingQueueIndex = null;
+      var failure = error;
+      if (error is! PlaybackRouteUnavailable &&
+          _needsTranscoding(song.suffix) == null) {
+        // The source itself failed (for example a decoder error). A route retry
+        // has already used the original encoding and cache policy.
+        Logger.info('Original source failed, retrying with MP3 transcoding');
         try {
-          final cacheFilePath = await cacheService.getCacheFilePath(
-            songId: song.id,
-            libraryId: libraryId,
-            quality: effectiveQuality,
+          await _playLibraryStream(
+            song,
+            session: debugSession,
+            quality: _ref.read(effectiveQualityProvider),
+            format: 'mp3',
+            maxBitRate: 320,
+            autoPlay: autoPlay,
+            compatibilityTranscode: true,
           );
-          // ignore: experimental_member_use
-          final audioSource = LockCachingAudioSource(
-            Uri.parse(streamUrl),
-            cacheFile: fileForPath(cacheFilePath),
-          );
-          _playDbg(
-            'sid=$debugSession source=lock_cache setAudioSource '
-            'cachePath=$cacheFilePath',
-          );
-          final sourceReady = await _replaceLoadedSource(
-            songId: song.id,
-            label: 'lock_cache',
-            ownsSource: () => _isPlaybackContextCurrent(
-              session: debugSession,
-              songId: song.id,
-            ),
-            setSource: (player) async {
-              await player.setAudioSource(audioSource);
-            },
-          );
-          if (!sourceReady) return;
-          _usingLockCachingSource = true;
-          _currentStreamUrl = streamUrl;
-          _setStreamContext(
-            songId: song.id,
-            format: transcodeFormat,
-            maxBitRate: maxBitRate,
-            seekByReloadStream: false,
-          );
-          await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
-          if (!isCurrentSession()) return;
-          _seekDbg(
-            'source=lock_cache stream quality=${effectiveQuality.name} '
-            'format=${transcodeFormat ?? song.suffix} '
-            'processing=${_audioPlayer?.processingState.name}',
-          );
-          await _applyPendingSeekIfNeeded();
-          if (!isCurrentSession()) return;
-
-          state = state.copyWith(
-            currentQuality: effectiveQuality,
-            playbackSource: PlaybackSource.stream,
-            currentBitRateKbps: _resolveCurrentBitRateKbps(
-              song: song,
-              quality: effectiveQuality,
-              source: PlaybackSource.stream,
-              maxBitRate: maxBitRate,
-            ),
-          );
-
-          // 监听下载进度：更新缓冲进度条 + 下载完成时注册缓存
-          _downloadProgressSubscription?.cancel();
-          final capSongId = song.id;
-          final capLibraryId = libraryId;
-          final capQuality = effectiveQuality;
-          final capCacheFilePath = cacheFilePath;
-          // ignore: experimental_member_use
-          _downloadProgressSubscription = audioSource.downloadProgressStream
-              .listen((progress) {
-                if (mounted && state.duration > Duration.zero) {
-                  final buffered = Duration(
-                    milliseconds: (state.duration.inMilliseconds * progress)
-                        .round(),
-                  );
-                  state = state.copyWith(bufferedPosition: buffered);
-                }
-                // 下载完成 → 注册缓存
-                if (progress >= 1.0) {
-                  _registerCacheFromFile(
-                    capCacheFilePath,
-                    capSongId,
-                    capLibraryId,
-                    capQuality,
-                  );
-                }
-              });
-        } catch (e) {
-          // Fallback: 直接流式播放不缓存
-          _playDbg(
-            'sid=$debugSession source=lock_cache setAudioSource failed '
-            'err=$e, fallback=setUrl',
-          );
-          Logger.warn('LockCachingAudioSource failed, falling back to URL', e);
-          _playDbg(
-            'sid=$debugSession source=direct_stream_from_lock_fallback '
-            'setUrl=${_summarizeStreamUrl(streamUrl)}',
-          );
-          final sourceReady = await _replaceLoadedSource(
-            songId: song.id,
-            label: 'direct_stream_from_lock_fallback',
-            ownsSource: () => _isPlaybackContextCurrent(
-              session: debugSession,
-              songId: song.id,
-            ),
-            setSource: (player) async {
-              await player.setUrl(streamUrl);
-            },
-          );
-          if (!sourceReady) return;
-          _usingLockCachingSource = false;
-          _currentStreamUrl = streamUrl;
-          _setStreamContext(
-            songId: song.id,
-            format: transcodeFormat,
-            maxBitRate: maxBitRate,
-            seekByReloadStream: useServerTimeOffsetSeek,
-          );
-          await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
-          if (!isCurrentSession()) return;
-          _seekDbg(
-            'source=direct_stream_from_lock_fallback quality=${effectiveQuality.name} '
-            'format=${transcodeFormat ?? song.suffix}',
-          );
-          await _applyPendingSeekIfNeeded();
-          if (!isCurrentSession()) return;
-          state = state.copyWith(
-            currentQuality: effectiveQuality,
-            playbackSource: PlaybackSource.stream,
-            currentBitRateKbps: _resolveCurrentBitRateKbps(
-              song: song,
-              quality: effectiveQuality,
-              source: PlaybackSource.stream,
-              maxBitRate: maxBitRate,
-            ),
-          );
+          return;
+        } catch (error) {
+          failure = error;
         }
-      } else {
-        // 直接流式播放（Web / 无音乐库 / 转码流 / 超长音轨）
-        try {
-          _playDbg(
-            'sid=$debugSession source=direct_stream setUrl='
-            '${_summarizeStreamUrl(streamUrl)}',
-          );
-          final sourceReady = await _replaceLoadedSource(
-            songId: song.id,
-            label: 'direct_stream',
-            ownsSource: () => _isPlaybackContextCurrent(
-              session: debugSession,
-              songId: song.id,
-            ),
-            setSource: (player) async {
-              await player.setUrl(streamUrl);
-            },
-          );
-          if (!sourceReady) return;
-          _usingLockCachingSource = false;
-          _currentStreamUrl = streamUrl;
-          _setStreamContext(
-            songId: song.id,
-            format: transcodeFormat,
-            maxBitRate: maxBitRate,
-            seekByReloadStream: useServerTimeOffsetSeek,
-          );
-          await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
-          if (!isCurrentSession()) return;
-          _seekDbg(
-            'source=direct_stream quality=${effectiveQuality.name} '
-            'format=${transcodeFormat ?? song.suffix}',
-          );
-        } catch (e) {
-          final canFallbackToLockCache =
-              isAppleHttpStream && libraryId.isNotEmpty;
-          _playDbg(
-            'sid=$debugSession source=direct_stream setUrl failed err=$e '
-            'canFallbackToLockCache=$canFallbackToLockCache',
-          );
-          if (!canFallbackToLockCache) rethrow;
-
-          Logger.warn(
-            'Direct stream failed on Apple HTTP, falling back to lock cache',
-            e,
-          );
-          final cacheFilePath = await cacheService.getCacheFilePath(
-            songId: song.id,
-            libraryId: libraryId,
-            quality: effectiveQuality,
-          );
-          // ignore: experimental_member_use
-          final audioSource = LockCachingAudioSource(
-            Uri.parse(streamUrl),
-            cacheFile: fileForPath(cacheFilePath),
-          );
-          _playDbg(
-            'sid=$debugSession source=lock_cache_from_direct_fallback '
-            'setAudioSource cachePath=$cacheFilePath',
-          );
-          final sourceReady = await _replaceLoadedSource(
-            songId: song.id,
-            label: 'lock_cache_from_direct_fallback',
-            ownsSource: () => _isPlaybackContextCurrent(
-              session: debugSession,
-              songId: song.id,
-            ),
-            setSource: (player) async {
-              await player.setAudioSource(audioSource);
-            },
-          );
-          if (!sourceReady) return;
-          _usingLockCachingSource = true;
-          _currentStreamUrl = streamUrl;
-          _setStreamContext(
-            songId: song.id,
-            format: transcodeFormat,
-            maxBitRate: maxBitRate,
-            seekByReloadStream: useServerTimeOffsetSeek,
-          );
-          await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
-          if (!isCurrentSession()) return;
-          _seekDbg(
-            'source=lock_cache_from_direct_fallback '
-            'quality=${effectiveQuality.name} '
-            'format=${transcodeFormat ?? song.suffix}',
-          );
-        }
-
-        await _applyPendingSeekIfNeeded();
-        if (!isCurrentSession()) return;
-        state = state.copyWith(
-          currentQuality: effectiveQuality,
-          playbackSource: PlaybackSource.stream,
-          currentBitRateKbps: _resolveCurrentBitRateKbps(
-            song: song,
-            quality: effectiveQuality,
-            source: PlaybackSource.stream,
-            maxBitRate: maxBitRate,
-          ),
-        );
       }
-
-      if (!isCurrentSession()) return;
-      _clearCurrentPlaybackRetry(reason: 'playback_ready_stream');
-
-      // 上报"正在播放"
-      if (autoPlay) {
-        await _scrobble(song.id, submission: false);
-        if (!isCurrentSession()) return;
-      }
-
-      Logger.info('Playing: ${song.title}');
-      _seekDbg(
-        'playSong ready song=${song.id} currentPos=${_audioPlayer?.position} '
-        'duration=${state.duration}',
-      );
-      _playDbg(
-        'sid=$debugSession playSong ready '
-        'playerPos=${_audioPlayer?.position} '
-        'buffered=${_audioPlayer?.bufferedPosition} '
-        'duration=${_audioPlayer?.duration} '
-        'usingLock=$_usingLockCachingSource '
-        'stream=${_summarizeStreamUrl(_currentStreamUrl)}',
-      );
-
-      // 预缓存下一首
-      if (autoPlay) {
-        _preCacheNextSong();
-      }
-    } catch (e) {
-      Logger.error('Failed to play song', e);
-      if (_playDebugSession == debugSession) _pendingQueueIndex = null;
-      _seekDbg('playSong failed song=${song.id} err=$e');
-
-      // 如果在重试前用户已切歌（新的 playSong 被调用），放弃本次重试
-      if (_playDebugSession != debugSession) {
-        _playDbg(
-          'sid=$debugSession abandoned (current=$_playDebugSession), '
-          'skip transcoding retry',
-        );
-        return;
-      }
-
-      final hasAvailableRoute = await _refreshRoutesAndCheckAvailability();
-      if (!hasAvailableRoute) {
+      if (!isCurrentSession() || failure is PlayerInterruptedException) return;
+      Logger.warn('Failed to play song ${song.id}', failure);
+      if (failure is PlaybackRouteUnavailable) {
         _scheduleCurrentPlaybackRetry(
           song: song,
           isPreview: false,
           autoPlay: autoPlay,
         );
-        onNetworkFailure('网络异常，当前无可用线路');
-        return;
-      }
-
-      // 路由刷新后再次检查会话
-      if (_playDebugSession != debugSession) {
-        _playDbg(
-          'sid=$debugSession abandoned after route refresh '
-          '(current=$_playDebugSession)',
-        );
-        return;
-      }
-
-      // 如果播放失败且没有转码过，尝试转码播放
-      if (_needsTranscoding(song.suffix) == null) {
-        Logger.info('Original format failed, retrying with MP3 transcoding');
-        await _playWithTranscoding(
-          song,
-          queue: queue,
-          index: index,
-          debugSession: debugSession,
-          autoPlay: autoPlay,
-          onNetworkFailure: onNetworkFailure,
-        );
+        onNetworkFailure('音频流连接中断，等待重新连接');
+      } else {
+        ToastNotifier.show('无法播放《${song.title}》');
       }
     }
   }
 
-  /// 使用转码方式播放（降级方案）
-  Future<void> _playWithTranscoding(
+  Future<void> _playLibraryStream(
     Song song, {
-    List<Song>? queue,
-    int? index,
-    int? debugSession,
-    bool autoPlay = true,
-    required void Function(String) onNetworkFailure,
+    required int session,
+    required AudioQualityLevel quality,
+    required String? format,
+    required int? maxBitRate,
+    required bool autoPlay,
+    bool compatibilityTranscode = false,
   }) async {
-    // 会话已被更新的 playSong 取代，放弃本次转码重试
-    final sid = debugSession ?? _playDebugSession;
-    bool isCurrentSession() =>
-        _isPlaybackContextCurrent(session: sid, songId: song.id);
-    if (debugSession != null && _playDebugSession != debugSession) {
-      _playDbg(
-        'sid=$sid transcoding retry abandoned '
-        '(current=$_playDebugSession)',
+    bool isCurrent() =>
+        _isPlaybackContextCurrent(session: session, songId: song.id);
+    final initialRoute = await _ensureActiveAddressForPlayback(
+      session: session,
+      reason: 'stream_playback',
+    );
+    if (!isCurrent()) return;
+    if (initialRoute == null) throw const PlaybackRouteUnavailable();
+
+    final pool = _ref.read(addressPoolProvider);
+    final libraryId = initialRoute.libraryId;
+    final cacheOriginal =
+        !kIsWeb &&
+        format == null &&
+        maxBitRate == null &&
+        (song.duration ?? 0) <= 1200;
+    final useServerOffset = shouldUseServerTimeOffsetSeek(
+      requestedFormat: format,
+      requestedMaxBitRate: maxBitRate,
+      sourceFormat: song.suffix,
+      sourceBitRate: song.bitRate,
+    );
+    var attemptedRoute = initialRoute;
+    Future<bool> loadSource({required bool cache}) {
+      return loadWithPlaybackRouteRecovery(
+        pool: pool,
+        route: pool.readyAddress ?? attemptedRoute,
+        isCurrent: isCurrent,
+        isOffline: () =>
+            _ref.read(connectivityMonitorProvider).observedNetworkType ==
+            NetworkType.none,
+        load: (route) async {
+          if (!isCurrent() || route.libraryId != libraryId) return false;
+          attemptedRoute = route;
+          final url = _apiClient.getStreamUrl(
+            song.id,
+            baseUrl: route.url,
+            format: format,
+            maxBitRate: maxBitRate,
+          );
+          if (url.isEmpty) throw StateError('Missing stream URL');
+          // ignore: experimental_member_use
+          LockCachingAudioSource? cachedSource;
+          String? cachePath;
+          if (cache) {
+            cachePath = await _ref
+                .read(audioCacheServiceProvider)
+                .getCacheFilePath(
+                  songId: song.id,
+                  libraryId: libraryId,
+                  quality: compatibilityTranscode
+                      ? AudioQualityLevel.high
+                      : quality,
+                );
+            if (!isCurrent()) return false;
+            // ignore: experimental_member_use
+            cachedSource = LockCachingAudioSource(
+              Uri.parse(url),
+              cacheFile: fileForPath(cachePath),
+            );
+          }
+          final source = cachedSource;
+          final ready = await _replaceLoadedSource(
+            songId: song.id,
+            label: cache ? 'lock_cache' : 'direct_stream',
+            ownsSource: isCurrent,
+            setSource: (player) async {
+              if (source == null) {
+                await player.setUrl(url);
+              } else {
+                await player.setAudioSource(source);
+              }
+            },
+          );
+          if (!ready || !isCurrent()) return false;
+          _currentStreamUrl = url;
+          _usingLockCachingSource = cache;
+          _setStreamContext(
+            songId: song.id,
+            format: format,
+            maxBitRate: maxBitRate,
+            seekByReloadStream: useServerOffset,
+          );
+          _replaceDownloadProgressSubscription(null);
+          if (source != null && cacheOriginal && cachePath != null) {
+            final path = cachePath;
+            // ignore: experimental_member_use
+            _replaceDownloadProgressSubscription(
+              source.downloadProgressStream.listen((progress) {
+                if (isCurrent() && state.duration > Duration.zero) {
+                  state = state.copyWith(
+                    bufferedPosition: Duration(
+                      milliseconds: (state.duration.inMilliseconds * progress)
+                          .round(),
+                    ),
+                  );
+                }
+                if (progress >= 1.0) {
+                  _registerCacheFromFile(path, song.id, libraryId, quality);
+                }
+              }),
+            );
+          }
+          return true;
+        },
       );
-      return;
     }
 
+    bool ready;
     try {
-      final authState = _ref.read(authStateProvider);
-      final libraryId = authState.currentLibrary?.id ?? '';
-      final cacheService = _ref.read(audioCacheServiceProvider);
-      final streamUrl = _buildStreamUrlOrThrow(
-        song.id,
-        session: sid,
-        source: 'transcoding_retry',
-        format: 'mp3', // 转码为 MP3
-        maxBitRate: 320,
-      );
-      final useServerTimeOffsetSeek = shouldUseServerTimeOffsetSeek(
-        requestedFormat: 'mp3',
-        requestedMaxBitRate: 320,
-        sourceFormat: song.suffix,
-        sourceBitRate: song.bitRate,
-      );
-      final isAppleHttpStream =
-          _isApplePlatform && streamUrl.startsWith('http://');
-
-      Logger.info('Retrying with MP3 transcoding: ${song.title}');
-      _playDbg(
-        'sid=${debugSession ?? _playDebugSession} transcoding retry '
-        'song=${song.id} appleHttp=$isAppleHttpStream '
-        'url=${_summarizeStreamUrl(streamUrl)}',
-      );
-
-      try {
-        _playDbg(
-          'sid=${debugSession ?? _playDebugSession} '
-          'source=direct_stream_transcoding setUrl='
-          '${_summarizeStreamUrl(streamUrl)}',
-        );
-        // 在实际设置音源前再次检查会话
-        if (debugSession != null && _playDebugSession != debugSession) {
-          _playDbg(
-            'sid=$sid transcoding setUrl abandoned '
-            '(current=$_playDebugSession)',
-          );
-          return;
-        }
-        final sourceReady = await _replaceLoadedSource(
-          songId: song.id,
-          label: 'direct_stream_transcoding',
-          ownsSource: () =>
-              _isPlaybackContextCurrent(session: sid, songId: song.id),
-          setSource: (player) async {
-            await player.setUrl(streamUrl);
-          },
-        );
-        if (!sourceReady) return;
-        _usingLockCachingSource = false;
-        _currentStreamUrl = streamUrl;
-        _setStreamContext(
-          songId: song.id,
-          format: 'mp3',
-          maxBitRate: 320,
-          seekByReloadStream: useServerTimeOffsetSeek,
-        );
-        await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
-        if (!isCurrentSession()) return;
-        _seekDbg('source=direct_stream_transcoding mp3 song=${song.id}');
-      } catch (e) {
-        final canFallbackToLockCache =
-            isAppleHttpStream && libraryId.isNotEmpty;
-        _playDbg(
-          'sid=${debugSession ?? _playDebugSession} '
-          'source=direct_stream_transcoding setUrl failed err=$e '
-          'canFallbackToLockCache=$canFallbackToLockCache',
-        );
-        if (!canFallbackToLockCache) rethrow;
-
-        Logger.warn(
-          'Direct transcoding stream failed on Apple HTTP, retrying lock cache',
-          e,
-        );
-        final cacheFilePath = await cacheService.getCacheFilePath(
-          songId: song.id,
-          libraryId: libraryId,
-          quality: AudioQualityLevel.high,
-        );
-        // ignore: experimental_member_use
-        final audioSource = LockCachingAudioSource(
-          Uri.parse(streamUrl),
-          cacheFile: fileForPath(cacheFilePath),
-        );
-        _playDbg(
-          'sid=${debugSession ?? _playDebugSession} '
-          'source=lock_cache_transcoding setAudioSource '
-          'cachePath=$cacheFilePath',
-        );
-        final sourceReady = await _replaceLoadedSource(
-          songId: song.id,
-          label: 'lock_cache_transcoding',
-          ownsSource: () =>
-              _isPlaybackContextCurrent(session: sid, songId: song.id),
-          setSource: (player) async {
-            await player.setAudioSource(audioSource);
-          },
-        );
-        if (!sourceReady) return;
-        _usingLockCachingSource = true;
-        _currentStreamUrl = streamUrl;
-        _setStreamContext(
-          songId: song.id,
-          format: 'mp3',
-          maxBitRate: 320,
-          seekByReloadStream: useServerTimeOffsetSeek,
-        );
-        await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
-        if (!isCurrentSession()) return;
-        _seekDbg('source=lock_cache_transcoding mp3 song=${song.id}');
-      }
-
-      // 转码设置音源完成后再次检查会话
-      if (debugSession != null && _playDebugSession != debugSession) {
-        _playDbg(
-          'sid=$sid transcoding post-setup abandoned '
-          '(current=$_playDebugSession)',
-        );
-        return;
-      }
-      await _applyPendingSeekIfNeeded();
-      if (!isCurrentSession()) return;
-      final effectiveQuality = _ref.read(effectiveQualityProvider);
-      state = state.copyWith(
-        currentQuality: effectiveQuality,
-        playbackSource: PlaybackSource.stream,
-        currentBitRateKbps: _resolveCurrentBitRateKbps(
-          song: song,
-          quality: effectiveQuality,
-          source: PlaybackSource.stream,
-          maxBitRate: 320,
-        ),
-      );
-      _clearCurrentPlaybackRetry(reason: 'playback_ready_transcoding');
-
-      // 上报"正在播放"
-      if (autoPlay) {
-        await _scrobble(song.id, submission: false);
-        if (!isCurrentSession()) return;
-      }
-    } catch (e) {
-      Logger.error('Failed to play song even with transcoding', e);
-      final hasAvailableRoute = await _refreshRoutesAndCheckAvailability();
-      if (debugSession != null && _playDebugSession != debugSession) {
-        _playDbg(
-          'sid=$sid transcoding retry abandoned after route refresh '
-          '(current=$_playDebugSession)',
-        );
-        return;
-      }
-      if (!hasAvailableRoute) {
-        _scheduleCurrentPlaybackRetry(
-          song: song,
-          isPreview: false,
-          autoPlay: autoPlay,
-        );
-        onNetworkFailure('网络异常，当前无可用线路');
-      }
+      ready = await loadSource(cache: cacheOriginal);
+    } on PlaybackRouteUnavailable {
+      rethrow;
+    } on PlayerInterruptedException {
+      rethrow;
+    } catch (_) {
+      if (!isCurrent()) return;
+      // A cache/proxy error can still permit a direct load. Apple HTTP can
+      // alternatively use just_audio's local proxy for a direct-source error.
+      final canUseProxy =
+          _isApplePlatform && attemptedRoute.url.startsWith('http://');
+      if (!cacheOriginal && !canUseProxy) rethrow;
+      ready = await loadSource(cache: !cacheOriginal);
+    }
+    if (!ready || !isCurrent()) return;
+    await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
+    if (!isCurrent()) return;
+    await _applyPendingSeekIfNeeded();
+    if (!isCurrent()) return;
+    state = state.copyWith(
+      currentQuality: quality,
+      playbackSource: PlaybackSource.stream,
+      currentBitRateKbps: _resolveCurrentBitRateKbps(
+        song: song,
+        quality: quality,
+        source: PlaybackSource.stream,
+        maxBitRate: maxBitRate,
+      ),
+    );
+    _clearCurrentPlaybackRetry(reason: 'playback_ready_stream');
+    if (autoPlay) {
+      await _scrobble(song.id, submission: false);
+      if (isCurrent()) _preCacheNextSong();
     }
   }
 
@@ -1562,107 +1177,37 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }());
   }
 
-  ServerAddress? _syncImmediateActiveAddress({
-    required int session,
-    required String reason,
-  }) {
-    final dio = _apiClient.dio;
-    final pool = _ref.read(addressPoolProvider);
-    final active = pool.activeAddress ?? _ref.read(activeAddressProvider);
-    if (active == null ||
-        active.libraryId != _sessionLibraryId ||
-        _ref.read(activeLibraryProvider)?.id != _sessionLibraryId) {
-      return null;
-    }
-
-    if (dio.options.baseUrl != active.url) {
-      dio.options.baseUrl = active.url;
-      Logger.infoWithTag('API', 'switched base URL to: ${active.url}');
-    }
-    _playDbg(
-      'sid=$session active_address_ready '
-      'reason=$reason label=${active.label} url=${active.url}',
-    );
-    return active;
-  }
-
   Future<ServerAddress?> _ensureActiveAddressForPlayback({
     required int session,
     required String reason,
     bool logFailure = true,
   }) async {
-    final immediate = _syncImmediateActiveAddress(
-      session: session,
-      reason: reason,
-    );
-    if (immediate != null) return immediate;
-
-    _playDbg('sid=$session active_address_wait start reason=$reason');
-    try {
-      var ensured = await _ref.read(ensureActiveAddressProvider.future);
-      if (!mounted || session != _playDebugSession) return null;
-      if (ensured.libraryId != _sessionLibraryId) {
-        final fresh = await _ref.read(addressPoolProvider).probeAll();
-        if (!mounted ||
-            session != _playDebugSession ||
-            fresh == null ||
-            fresh.libraryId != _sessionLibraryId) {
-          return null;
-        }
-        ensured = fresh;
-      }
-      if (_ref.read(activeLibraryProvider)?.id != _sessionLibraryId) {
-        return null;
-      }
-      final dio = _apiClient.dio;
-      if (dio.options.baseUrl != ensured.url) {
-        dio.options.baseUrl = ensured.url;
-        Logger.infoWithTag('API', 'switched base URL to: ${ensured.url}');
-      }
-      _playDbg(
-        'sid=$session active_address_ready '
-        'reason=$reason label=${ensured.label} url=${ensured.url}',
-      );
-      return ensured;
-    } catch (e) {
-      if (logFailure) {
-        Logger.warnWithTag(
-          _playerLogTag,
-          'failed to ensure active address for $reason',
-          e,
-        );
-      }
-      _playDbg(
-        'sid=$session active_address_wait failed '
-        'reason=$reason err=$e',
-      );
+    if (_ref.read(connectivityMonitorProvider).observedNetworkType ==
+        NetworkType.none) {
       return null;
     }
-  }
-
-  String _buildStreamUrlOrThrow(
-    String songId, {
-    required int session,
-    required String source,
-    int? maxBitRate,
-    String? format,
-    int? timeOffset,
-  }) {
-    final streamUrl = _apiClient.getStreamUrl(
-      songId,
-      maxBitRate: maxBitRate,
-      format: format,
-      timeOffset: timeOffset,
-    );
-    if (streamUrl.isEmpty) {
-      final baseUrl = _apiClient.dio.options.baseUrl;
-      _playDbg(
-        'sid=$session $source stream_url_empty '
-        'baseUrl=${baseUrl.isEmpty ? 'none' : baseUrl}',
-      );
-      throw StateError('No active server address available for stream URL');
+    _ref.read(activeLibrarySynchronizerProvider);
+    final pool = _ref.read(addressPoolProvider);
+    try {
+      if (pool.addresses.isEmpty) {
+        await _ref.read(ensureActiveAddressProvider.future);
+        if (!mounted || session != _playDebugSession) return null;
+      }
+      final route = pool.readyAddress ?? await pool.waitForReadyAddress();
+      if (!mounted ||
+          session != _playDebugSession ||
+          route == null ||
+          route.libraryId != _sessionLibraryId ||
+          _ref.read(activeLibraryProvider)?.id != route.libraryId) {
+        return null;
+      }
+      return route;
+    } catch (error) {
+      if (logFailure) {
+        Logger.warnWithTag('API', 'failed to select route for $reason', error);
+      }
+      return null;
     }
-    return streamUrl;
   }
 
   /// 更新通知栏媒体信息
@@ -1973,7 +1518,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       Logger.error('Failed to resolve preview song', e);
       if (_playDebugSession == debugSession) {
         _pendingQueueIndex = null;
-        NetworkErrorNotifier.show('试听链接解析失败');
+        if (_previewConnectionFailed(e)) {
+          onNetworkFailure('试听音源暂时无法连接');
+        } else {
+          ToastNotifier.show('试听链接解析失败');
+        }
       }
       return;
     }
@@ -2089,24 +1638,18 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         );
         return;
       }
-      final hasAvailableRoute = await _refreshRoutesAndCheckAvailability();
-      if (_playDebugSession != debugSession) {
-        _playDbg(
-          'sid=$debugSession preview abandoned after route refresh '
-          '(current=$_playDebugSession)',
-        );
-        return;
-      }
-      if (!hasAvailableRoute) {
+      // Preview URLs belong to the external source, independent of the library.
+      if (e is PlayerInterruptedException) return;
+      if (_previewConnectionFailed(e)) {
         _scheduleCurrentPlaybackRetry(
           song: resolvedSong,
           isPreview: true,
           autoPlay: autoPlay,
         );
-        onNetworkFailure('试听播放失败，当前无可用线路');
+        onNetworkFailure('试听音源暂时无法连接');
         return;
       }
-      NetworkErrorNotifier.show('试听播放失败');
+      ToastNotifier.show('试听播放失败');
     }
   }
 
@@ -2421,17 +1964,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     await setShuffleEnabled(!state.shuffleEnabled);
   }
 
-  /// 播放失败后刷新全部线路，确认是否存在可用线路
-  Future<bool> _refreshRoutesAndCheckAvailability() async {
-    try {
-      final pool = _ref.read(addressPoolProvider);
-      final active = await pool.probeAll();
-      if (active?.status == ServerAddressStatus.ok) return true;
-      return pool.addresses.any((a) => a.status == ServerAddressStatus.ok);
-    } catch (e) {
-      Logger.warn('Failed to refresh routes after playback error', e);
-      return false;
-    }
+  bool _previewConnectionFailed(Object error) {
+    if (isPlaybackConnectionError(error)) return true;
+    // A library ping cannot verify an external preview server.
+    return isAndroidPlaybackSourceError(error) &&
+        _ref.read(connectivityMonitorProvider).observedNetworkType ==
+            NetworkType.none;
   }
 
   /// 当前播放模式（三态）

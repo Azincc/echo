@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
+import '../../../providers/library_provider.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
@@ -17,9 +18,12 @@ import '../widgets/library_collection_components.dart';
 import '../widgets/song_list_viewport_row.dart';
 
 final _songOrderProvider = FutureProvider.autoDispose
-    .family<SongListOrder, SongSortOption>((ref, option) async {
+    .family<SongListOrder, ({String? libraryId, SongSortOption sort})>((
+      ref,
+      key,
+    ) async {
       final songs = await ref.watch(allSongsProvider.future);
-      return prepareSongListOrder(songs, option);
+      return prepareSongListOrder(songs, key.sort);
     });
 
 class SongListPage extends ConsumerStatefulWidget {
@@ -68,7 +72,10 @@ class _SongListPageState extends ConsumerState<SongListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final songsAsync = ref.watch(_songOrderProvider(_sortOption));
+    final libraryId = ref.watch(activeLibraryProvider.select((lib) => lib?.id));
+    final songsAsync = ref.watch(
+      _songOrderProvider((libraryId: libraryId, sort: _sortOption)),
+    );
     final loadFailed = ref.watch(allSongsLoadFailedProvider);
     final songCount = songsAsync.valueOrNull?.songs.length;
     return VisibleRemoteRetryScope(
@@ -92,6 +99,9 @@ class _SongListPageState extends ConsumerState<SongListPage> {
           ],
         ),
         body: songsAsync.whenEchoContent(
+          skipLoadingOnRefresh: (songCount ?? 0) > 0,
+          // Refreshing the underlying catalog also reloads its sorted view.
+          skipLoadingOnReload: (songCount ?? 0) > 0,
           data: (order) {
             if (order.songs.isEmpty) {
               if (loadFailed) return _buildLoadError();

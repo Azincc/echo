@@ -12,6 +12,7 @@ final networkBannerProvider =
       EchoNetworkStatus
     >((ref) {
       final banner = NetworkBannerController();
+      ref.onDispose(() => NetworkErrorNotifier.setConnectionFault(false));
       ref.listen(serverAvailabilityProvider, (previous, next) {
         if (previous != null &&
             (previous.libraryId != next.libraryId ||
@@ -19,6 +20,13 @@ final networkBannerProvider =
                     next.status == ServerAvailability.healthy))) {
           NetworkErrorNotifier.clearPassive();
         }
+        // A player or settings route can cover the shell during the same outage.
+        NetworkErrorNotifier.setConnectionFault(switch (next.status) {
+          ServerAvailability.offline ||
+          ServerAvailability.reconnecting ||
+          ServerAvailability.unreachable => true,
+          _ => false,
+        });
         banner.update(next);
       }, fireImmediately: true);
       return banner;
@@ -28,60 +36,45 @@ class NetworkBannerController extends StateNotifier<EchoNetworkStatus> {
   NetworkBannerController() : super(EchoNetworkStatus.online);
 
   Timer? _enterFault;
-  Timer? _hideRecovery;
   String? _libraryId;
-  bool _presentedFault = false;
   ServerAvailability? _dismissedFault;
   EchoNetworkStatus _pendingFault = EchoNetworkStatus.unreachable;
 
   void update(LibraryAvailability availability) {
     if (availability.libraryId != _libraryId) {
       _libraryId = availability.libraryId;
-      _cancelTimers();
-      _presentedFault = false;
+      _cancelPendingFault();
       _dismissedFault = null;
       state = EchoNetworkStatus.online;
     }
     final status = availability.status;
     switch (status) {
       case ServerAvailability.initial:
-        _cancelTimers();
+        _cancelPendingFault();
         state = EchoNetworkStatus.online;
       case ServerAvailability.healthy:
-        _enterFault?.cancel();
-        _enterFault = null;
+        _cancelPendingFault();
         _dismissedFault = null;
-        if (_presentedFault) {
-          _presentedFault = false;
-          state = EchoNetworkStatus.restored;
-          _hideRecovery = Timer(const Duration(seconds: 2), () {
-            state = EchoNetworkStatus.online;
-          });
-        }
+        state = EchoNetworkStatus.online;
       case ServerAvailability.offline:
-        _cancelTimers();
+        // The monitor already debounced the platform's no-interface event.
+        _cancelPendingFault();
         if (_dismissedFault == ServerAvailability.offline) return;
         _dismissedFault = null;
-        _presentedFault = true;
         state = EchoNetworkStatus.offline;
       case ServerAvailability.reconnecting:
       case ServerAvailability.unreachable:
-        _hideRecovery?.cancel();
-        if (state == EchoNetworkStatus.restored) {
-          state = EchoNetworkStatus.online;
-        }
         // Polling a failed server is still the same dismissed outage.
         if (_dismissedFault == ServerAvailability.unreachable) return;
         _dismissedFault = null;
         _pendingFault = status == ServerAvailability.reconnecting
             ? EchoNetworkStatus.reconnecting
             : EchoNetworkStatus.unreachable;
-        if (_presentedFault) {
+        if (state != EchoNetworkStatus.online) {
           state = _pendingFault;
         } else {
           _enterFault ??= Timer(const Duration(milliseconds: 1200), () {
             _enterFault = null;
-            _presentedFault = true;
             state = _pendingFault;
           });
         }
@@ -96,21 +89,18 @@ class NetworkBannerController extends StateNotifier<EchoNetworkStatus> {
       EchoNetworkStatus.reconnecting => ServerAvailability.unreachable,
       _ => null,
     };
-    _cancelTimers();
-    _presentedFault = false;
+    _cancelPendingFault();
     state = EchoNetworkStatus.online;
   }
 
-  void _cancelTimers() {
+  void _cancelPendingFault() {
     _enterFault?.cancel();
     _enterFault = null;
-    _hideRecovery?.cancel();
-    _hideRecovery = null;
   }
 
   @override
   void dispose() {
-    _cancelTimers();
+    _cancelPendingFault();
     super.dispose();
   }
 }

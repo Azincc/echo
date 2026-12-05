@@ -7,11 +7,13 @@ import 'package:echoes/core/network/connectivity_monitor.dart';
 import 'package:echoes/core/network/fallback_interceptor.dart';
 import 'package:echoes/core/network/health_checker.dart';
 import 'package:echoes/core/utils/logger.dart';
+import 'package:echoes/core/utils/subsonic_auth.dart';
 
 import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/data/sources/local_storage.dart';
 import 'package:echoes/data/sources/subsonic_api_client.dart';
 import 'package:echoes/providers/library_provider.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 // 1. Basic Dio Provider
@@ -62,33 +64,20 @@ final completedAddressProbeProvider =
     StateProvider<({String libraryId, int round})?>((ref) => null);
 
 /// Ensure an active address is ready before making network requests.
-/// Waits briefly for startup synchronization to avoid transient false negatives.
 final ensureActiveAddressProvider = FutureProvider<ServerAddress>((ref) async {
-  // A failed startup lookup must be recomputed when a route becomes usable.
-  final active = ref.watch(activeAddressProvider);
-  if (active != null) return active;
-
-  Logger.warnWithTag('API', 'no active address, probing before request');
-  final pool = ref.read(addressPoolProvider);
-  unawaited(pool.probeAll());
-
-  final start = DateTime.now();
-  var ticks = 0;
-  while (DateTime.now().difference(start) < const Duration(seconds: 6)) {
-    final current = pool.activeAddress;
-    if (current != null) return current;
-
-    if (ticks % 5 == 0 && pool.addresses.isNotEmpty) {
-      unawaited(pool.probeAll());
-    }
-    ticks++;
-
-    await Future.delayed(const Duration(milliseconds: 200));
+  ref.watch(activeLibrarySynchronizerProvider);
+  ref.watch(
+    activeAddressProvider.select(
+      (address) => (address?.routeIdentity, address?.status),
+    ),
+  );
+  final pool = ref.watch(addressPoolProvider);
+  if (pool.addresses.isEmpty && ref.read(librariesProvider).isLoading) {
+    await ref.watch(librariesProvider.future);
+    ref.read(activeLibrarySynchronizerProvider);
   }
-
-  final probed = await pool.probeAll();
-  if (probed != null) return probed;
-
+  final ready = await pool.waitForReadyAddress();
+  if (ready != null) return ready;
   Logger.errorWithTag('API', 'failed to acquire active server address');
   throw StateError('No active server address available');
 });
@@ -157,6 +146,13 @@ final addressPoolProvider = Provider<AddressPool>((ref) {
   var probeRound = 0;
   final pool = AddressPool(
     probeDio,
+    probeParameters: (address) {
+      final library = ref.read(activeLibraryProvider);
+      final configured = library?.addresses.any(
+        (route) => route.routeIdentity == address.routeIdentity,
+      );
+      return SubsonicAuth.forLibrary(configured == true ? library : null);
+    },
     onProbeRoundChanged: (libraryId) {
       final result = libraryId == null
           ? null
@@ -221,11 +217,14 @@ final configuredDioProvider = Provider<Dio>((ref) {
   final dio = ref.watch(dioProvider);
   final addressPool = ref.watch(addressPoolProvider);
 
-  // Avoid adding interceptor multiple times
-  if (!dio.interceptors.any((i) => i is FallbackInterceptor)) {
-    dio.interceptors.add(FallbackInterceptor(addressPool, dio));
-    Logger.infoWithTag('API', 'fallback interceptor attached');
-  }
+  final health = ref.watch(healthCheckerProvider);
+  final interceptor = FallbackInterceptor(
+    addressPool,
+    dio,
+    onRequestSuccess: health.recordRequestSuccess,
+  );
+  dio.interceptors.add(interceptor);
+  ref.onDispose(() => dio.interceptors.remove(interceptor));
 
   return dio;
 });
@@ -242,16 +241,38 @@ final connectivityMonitorProvider = Provider<ConnectivityMonitor>((ref) {
   return monitor;
 });
 
-final networkManagerProvider = Provider<void>((ref) {
-  // 使用共享的 ConnectivityMonitor
-  ref.watch(connectivityMonitorProvider);
+final healthCheckerProvider = Provider<HealthChecker>((ref) {
+  final checker = HealthChecker(ref.watch(addressPoolProvider));
+  ref.onDispose(checker.stop);
+  return checker;
+});
 
-  final pool = ref.watch(addressPoolProvider);
-  final healthChecker = HealthChecker(pool);
-  healthChecker.start();
+final networkManagerProvider = Provider<void>((ref) {
+  final monitor = ref.watch(connectivityMonitorProvider);
+  final healthChecker = ref.watch(healthCheckerProvider);
+  var lifecycle = WidgetsBinding.instance.lifecycleState;
+  void update() {
+    if ((lifecycle == AppLifecycleState.resumed || lifecycle == null) &&
+        monitor.observedNetworkType != NetworkType.none) {
+      healthChecker.start();
+    } else {
+      healthChecker.stop();
+    }
+  }
+
+  final listener = AppLifecycleListener(
+    onStateChange: (state) {
+      lifecycle = state;
+      update();
+    },
+  );
+  final network = monitor.networkTypeStream.listen((_) => update());
+  update();
   Logger.infoWithTag('API', 'network manager started');
 
   ref.onDispose(() {
+    listener.dispose();
+    unawaited(network.cancel());
     healthChecker.stop();
     Logger.infoWithTag('API', 'network manager disposed');
   });

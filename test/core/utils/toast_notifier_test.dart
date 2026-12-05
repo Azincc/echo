@@ -9,7 +9,7 @@ void main() {
   testWidgets('fault banner replaces only passive network messages', (
     tester,
   ) async {
-    addTearDown(() => NetworkErrorNotifier.setFaultBannerVisible(false));
+    addTearDown(() => NetworkErrorNotifier.setConnectionFault(false));
     await tester.pumpWidget(
       MaterialApp(
         scaffoldMessengerKey: rootScaffoldMessengerKey,
@@ -20,17 +20,22 @@ void main() {
 
     NetworkErrorNotifier.showPassive('等待横幅判定');
     await tester.pump(const Duration(milliseconds: 1200));
-    NetworkErrorNotifier.setFaultBannerVisible(true);
+    NetworkErrorNotifier.setConnectionFault(true);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('等待横幅判定'), findsNothing);
 
-    NetworkErrorNotifier.setFaultBannerVisible(false);
+    NetworkErrorNotifier.setConnectionFault(false);
     NetworkErrorNotifier.showPassive('歌曲列表加载失败');
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(find.text('歌曲列表加载失败'), findsOneWidget);
 
-    NetworkErrorNotifier.setFaultBannerVisible(true);
+    expect(
+      tester.widget<EchoMessage>(find.byType(EchoMessage)).kind,
+      EchoMessageKind.info,
+    );
+
+    NetworkErrorNotifier.setConnectionFault(true);
     await tester.pump();
     await tester.pumpAndSettle();
     expect(find.text('歌曲列表加载失败'), findsNothing);

@@ -7,11 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../../core/design/echo_design.dart';
-import '../../../core/network/connectivity_monitor.dart';
 import '../../../data/models/audio_quality.dart';
 import '../../../data/models/embed_service_config.dart';
 import '../../../data/models/song.dart';
-import '../../../providers/audio_quality_provider.dart';
 import '../../../providers/library_provider.dart';
 import '../../../providers/lyrics_cover_provider.dart';
 import '../../../providers/offline_download_provider.dart';
@@ -990,17 +988,14 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
           );
           icon = AppIcons.headphones;
         } else {
-          final quality =
-              playerState.currentQuality ?? ref.watch(effectiveQualityProvider);
-          final qualityLabel = switch (quality) {
+          final qualityLabel = switch (playerState.currentQuality) {
             AudioQualityLevel.original => '原始无损',
             AudioQualityLevel.high => '高品质',
             AudioQualityLevel.standard => '标准',
             AudioQualityLevel.dataSaver => '流量节省',
             null => '未知音质',
           };
-          final source = playerState.playbackSource ?? PlaybackSource.stream;
-          switch (source) {
+          switch (playerState.playbackSource) {
             case PlaybackSource.downloaded:
               parts.add('本地已下载');
               icon = AppIcons.offline;
@@ -1008,18 +1003,10 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
               parts.add('本地缓存');
               icon = AppIcons.checkCircleOutline;
             case PlaybackSource.stream:
-              final networkType = ref
-                  .watch(currentNetworkTypeProvider)
-                  .valueOrNull;
-              parts.add(switch (networkType) {
-                NetworkType.wifi => 'Wi-Fi',
-                NetworkType.mobile => '移动数据',
-                NetworkType.none => '无网络',
-                null => '未知网络',
-              });
-              icon = networkType == NetworkType.none
-                  ? AppIcons.offline
-                  : AppIcons.cloud;
+              parts.add('流媒体');
+              icon = AppIcons.cloud;
+            case null:
+              icon = AppIcons.headphones;
           }
           parts.add(qualityLabel);
         }

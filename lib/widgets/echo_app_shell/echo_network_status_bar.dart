@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/design/echo_design.dart';
 
-enum EchoNetworkStatus { online, offline, reconnecting, unreachable, restored }
+enum EchoNetworkStatus { online, offline, reconnecting, unreachable }
 
 /// The shell owns connection state, retry, and the lifetime of each notice.
 class EchoNetworkStatusBar extends StatelessWidget {
@@ -10,8 +10,6 @@ class EchoNetworkStatusBar extends StatelessWidget {
     super.key,
     required this.status,
     this.includeBottomSafeArea = false,
-    this.addressLabel,
-    this.latencyMs,
     this.actionLabel = '重试',
     this.onRetry,
     this.onDismiss,
@@ -19,8 +17,6 @@ class EchoNetworkStatusBar extends StatelessWidget {
 
   final EchoNetworkStatus status;
   final bool includeBottomSafeArea;
-  final String? addressLabel;
-  final int? latencyMs;
   final String actionLabel;
   final VoidCallback? onRetry;
   final VoidCallback? onDismiss;
@@ -98,13 +94,6 @@ class EchoNetworkStatusBar extends StatelessWidget {
     );
   }
 
-  String get _restoredMessage {
-    final route = addressLabel?.trim();
-    final line = route != null && route.isNotEmpty ? ' · $route' : '';
-    final latency = latencyMs == null ? '' : ' (${latencyMs}ms)';
-    return '已恢复连接$line$latency';
-  }
-
   Widget _notice(BuildContext context, Duration duration) {
     final colors = context.echoColors;
     final (label, icon, tone) = switch (status) {
@@ -122,11 +111,6 @@ class EchoNetworkStatusBar extends StatelessWidget {
         '无法连接音乐服务器',
         AppIcons.cloudOff,
         colors.error,
-      ),
-      EchoNetworkStatus.restored => (
-        _restoredMessage,
-        AppIcons.checkCircle,
-        colors.accent,
       ),
       EchoNetworkStatus.online => throw StateError('Online has no notice.'),
     };

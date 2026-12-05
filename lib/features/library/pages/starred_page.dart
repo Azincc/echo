@@ -72,12 +72,9 @@ class StarredPage extends ConsumerWidget {
             ],
           ),
           body: starredAsync.whenEchoContent(
+            skipLoadingOnRefresh: starredAsync.asData?.value.isEmpty == false,
             data: (starred) {
-              final empty =
-                  starred.songs.isEmpty &&
-                  starred.albums.isEmpty &&
-                  starred.artists.isEmpty;
-              if (loadFailed && empty) {
+              if (loadFailed && starred.isEmpty) {
                 return EchoErrorState(
                   title: '收藏加载失败',
                   description: '请检查网络或服务器状态后重试。',

@@ -258,8 +258,7 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
     final loadFailed = ref.watch(randomSongsLoadFailedProvider);
     final loadedSongs = randomSongsAsync.valueOrNull;
     final content = randomSongsAsync.whenEchoContent(
-      skipLoadingOnRefresh: false,
-      skipLoadingOnReload: false,
+      skipLoadingOnRefresh: loadedSongs?.isNotEmpty == true,
       data: (songs) {
         if (songs.isEmpty) {
           return DiscoverSectionMessage(
@@ -454,8 +453,7 @@ class _AlbumAsyncSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return albumsAsync.whenEchoContent(
-      skipLoadingOnRefresh: false,
-      skipLoadingOnReload: false,
+      skipLoadingOnRefresh: albumsAsync.valueOrNull?.isNotEmpty == true,
       data: (albums) {
         if (albums.isEmpty) {
           return DiscoverSectionMessage(

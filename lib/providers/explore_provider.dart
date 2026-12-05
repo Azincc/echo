@@ -156,13 +156,6 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
         final retryRemaining = retryTimeout - stopwatch.elapsed;
         if (retryRemaining <= Duration.zero) break;
 
-        state = state.copyWith(
-          error: e is _EmptyGdStudioResponse
-              ? '远程接口返回空结果，正在重试…'
-              : '远程请求失败，正在重试…',
-          retryCount: attempt,
-        );
-
         final delay = _retryDelay(attempt, retryRemaining);
         if (delay > Duration.zero) {
           await Future.delayed(delay);

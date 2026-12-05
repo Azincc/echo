@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/utils/cover_ref_security.dart';
+import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/providers/api_provider.dart';
 import 'package:echoes/widgets/cover_art_image.dart';
 import 'package:flutter/material.dart';
@@ -83,11 +84,28 @@ void main() {
         ),
       ),
     );
+    final container = ProviderScope.containerOf(tester.element(networkCover));
+    final route = container.read(activeAddressProvider.notifier);
+    const address = ServerAddress(
+      id: 'lan',
+      libraryId: 'home',
+      label: 'LAN',
+      url: 'https://home.test',
+      priority: 0,
+      status: ServerAddressStatus.ok,
+    );
+    route.state = address;
+    await tester.pump();
     final image = tester.element(networkCover);
+    final signatureCount = signatures;
     label.value = '歌曲封面';
+    route.state = address.copyWith(status: ServerAddressStatus.failed);
     await tester.pump();
     expect(tester.element(networkCover), same(image));
-    expect(signatures, 1);
+    expect(signatures, signatureCount);
+    route.state = address.copyWith(url: 'https://public.test');
+    await tester.pump();
+    expect(signatures, signatureCount + 1);
   });
 
   testWidgets('uses a caller-provided accessible cover label', (tester) async {

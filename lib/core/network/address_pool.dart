@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
+import 'package:echoes/core/constants/api_constants.dart';
 import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/core/utils/logger.dart';
 
@@ -10,13 +14,29 @@ extension ServerAddressRouteIdentity on ServerAddress {
 class AddressPool {
   static const _tag = 'ADDR_POOL';
   final Dio _dio;
+  final DateTime Function() _now;
+  final Map<String, String> Function(ServerAddress)? probeParameters;
+
+  static const _retryDelays = [
+    Duration(minutes: 1),
+    Duration(minutes: 5),
+    Duration(minutes: 15),
+  ];
+  final _failedProbes =
+      <(String, String, String), ({int stage, DateTime after})>{};
 
   List<ServerAddress> _addresses = [];
   ServerAddress? _activeAddress;
+  ServerAddress? _publishedActive;
+  final _reportedAddresses = <(String, String, String), ServerAddress>{};
   Future<ServerAddress?>? _probeAllFuture;
+  Completer<void>? _routeDecision;
+  final _verifiedRoutes = <(String, String, String)>{};
   int _addressGeneration = 0;
   final _probes = <(String, String, String), int>{};
   final void Function(Set<String>)? onProbesChanged;
+
+  /// Reports once a round has verified its active route or exhausted all routes.
   final void Function(String? libraryId)? onProbeRoundChanged;
 
   /// 自动回退开关：手动选择线路后，线路挂掉是否自动切换到可用线路
@@ -30,14 +50,50 @@ class AddressPool {
 
   AddressPool(
     this._dio, {
+    DateTime Function()? now,
+    this.probeParameters,
     this.onAddressUpdated,
     this.onActiveAddressChanged,
     this.onProbesChanged,
     this.onProbeRoundChanged,
-  });
+  }) : _now = now ?? DateTime.now;
 
   List<ServerAddress> get addresses => List.unmodifiable(_addresses);
   ServerAddress? get activeAddress => _activeAddress;
+  ServerAddress? get readyAddress {
+    final active = _activeAddress;
+    if (active == null ||
+        active.status != ServerAddressStatus.ok ||
+        !_verifiedRoutes.contains(active.routeIdentity)) {
+      return null;
+    }
+    return active;
+  }
+
+  bool get isProbingAll => _probeAllFuture != null;
+
+  bool isProbeDue(ServerAddress address) {
+    final retry = _failedProbes[address.routeIdentity];
+    return retry == null || !_now().isBefore(retry.after);
+  }
+
+  void _recordProbeResult(ServerAddress address) {
+    final route = address.routeIdentity;
+    if (address.status == ServerAddressStatus.ok) {
+      _verifiedRoutes.add(route);
+      _failedProbes.remove(route);
+      return;
+    }
+    _verifiedRoutes.remove(route);
+    final previous = _failedProbes[route];
+    final stage = previous == null
+        ? 0
+        : (previous.stage + 1).clamp(0, _retryDelays.length - 1);
+    _failedProbes[route] = (
+      stage: stage,
+      after: _now().add(_retryDelays[stage]),
+    );
+  }
 
   /// 当前是否处于手动模式（有锁定的地址）
   bool get isManualMode => _activeAddress?.isLocked == true;
@@ -57,22 +113,35 @@ class AddressPool {
     if (routesChanged) {
       _addressGeneration++;
       _probeAllFuture = null;
+      _finishRouteDecision(_routeDecision);
+      _routeDecision = null;
     }
     if (libraryChanged) onProbeRoundChanged?.call(null);
-    _addresses = List.of(newAddresses)
-      ..sort((a, b) => a.priority.compareTo(b.priority));
+    final previous = {for (final a in _addresses) a.routeIdentity: a};
+    final configured = newAddresses.map((a) => a.routeIdentity).toSet();
+    _verifiedRoutes.retainAll(configured);
+    _failedProbes.removeWhere((route, _) => !configured.contains(route));
+    _reportedAddresses.removeWhere((route, _) => !configured.contains(route));
+    _addresses = newAddresses.map((address) {
+      final route = address.routeIdentity;
+      _reportedAddresses.putIfAbsent(route, () => address);
+      final measured = previous[route];
+      return measured == null
+          ? address
+          : address.copyWith(
+              status: measured.status,
+              lastLatencyMs: measured.lastLatencyMs,
+            );
+    }).toList()..sort((a, b) => a.priority.compareTo(b.priority));
     if (routesChanged && _probes.isNotEmpty) _publishProbes();
 
     // If active address is not in new list, reset or pick best
-    if (_activeAddress != null &&
-        !_addresses.any(
-          (a) => a.routeIdentity == _activeAddress!.routeIdentity,
-        )) {
-      Logger.warnWithTag(
-        _tag,
-        'active address removed from pool: ${_activeAddress!.label}',
+    if (_activeAddress != null) {
+      _setActiveAddress(
+        _addresses
+            .where((a) => a.routeIdentity == _activeAddress!.routeIdentity)
+            .firstOrNull,
       );
-      _setActiveAddress(null);
     }
 
     // 不立即选定 active，而是触发探测让 probeAll 选最优可达地址
@@ -87,21 +156,37 @@ class AddressPool {
   }
 
   /// 启动时全量探测，选择最优可达地址
-  Future<ServerAddress?> probeAll({bool networkChanged = false}) async {
+  Future<ServerAddress?> probeAll({bool networkChanged = false}) {
     // An in-flight ping from the old interface cannot verify the new one.
     if (networkChanged) {
       _addressGeneration++;
       _probeAllFuture = null;
+      _verifiedRoutes.clear();
+      _failedProbes.clear();
+      _finishRouteDecision(_routeDecision);
     }
+    return _probeAll(networkChanged: networkChanged);
+  }
+
+  Future<ServerAddress?> _probeAll({
+    bool networkChanged = false,
+    ServerAddress? failedAddress,
+  }) {
     final inFlight = _probeAllFuture;
     if (inFlight != null) {
       Logger.debugWithTag(_tag, 'probeAll joined: existing probe in progress');
       return inFlight;
     }
 
-    final future = _probeAllInternal();
+    final decision = _routeDecision = Completer<void>();
+    final future = _probeAllInternal(
+      networkChanged: networkChanged,
+      decision: decision,
+      failedAddress: failedAddress,
+    );
     _probeAllFuture = future;
     future.whenComplete(() {
+      _finishRouteDecision(decision);
       if (identical(_probeAllFuture, future)) {
         _probeAllFuture = null;
       }
@@ -109,7 +194,50 @@ class AddressPool {
     return future;
   }
 
-  Future<ServerAddress?> _probeAllInternal() async {
+  static void _finishRouteDecision(Completer<void>? decision) {
+    if (decision != null && !decision.isCompleted) decision.complete();
+  }
+
+  /// Waits for a verified active route, without waiting for slower backups.
+  Future<ServerAddress?> waitForReadyAddress({
+    bool refresh = false,
+    ServerAddress? failedAddress,
+  }) async {
+    final libraryId = _addresses.firstOrNull?.libraryId;
+    if (libraryId == null) return null;
+    final ready = readyAddress;
+    if (!refresh && ready != null) return ready;
+    final failed = _activeAddress;
+    final knownFailure =
+        failed != null &&
+            failed.status == ServerAddressStatus.failed &&
+            failed.routeIdentity == failedAddress?.routeIdentity
+        ? failed
+        : null;
+    if (knownFailure != null && knownFailure.isLocked && !autoFallback) {
+      return null;
+    }
+    if (refresh && isProbingAll && _routeDecision?.isCompleted == true) {
+      // The active route can fail after an earlier decision while backups
+      // from that round are still running.
+      _addressGeneration++;
+      _probeAllFuture = null;
+    }
+    unawaited(_probeAll(networkChanged: refresh, failedAddress: knownFailure));
+    while (true) {
+      final decision = _routeDecision;
+      if (decision == null) return null;
+      await decision.future;
+      if (_addresses.firstOrNull?.libraryId != libraryId) return null;
+      if (identical(decision, _routeDecision)) return readyAddress;
+    }
+  }
+
+  Future<ServerAddress?> _probeAllInternal({
+    required bool networkChanged,
+    required Completer<void> decision,
+    required ServerAddress? failedAddress,
+  }) async {
     final generation = _addressGeneration;
     if (_addresses.isEmpty) {
       Logger.warnWithTag(_tag, 'probeAll skipped: empty address list');
@@ -124,11 +252,32 @@ class AddressPool {
       'candidates=${_summarizeCandidates()}',
     );
 
+    final results = <(String, String, String), ServerAddressStatus>{
+      if (failedAddress != null)
+        failedAddress.routeIdentity: ServerAddressStatus.failed,
+    };
+    var reported = false;
     await Future.wait(
       _addresses.map((addr) async {
+        if (addr.routeIdentity == failedAddress?.routeIdentity) return;
         final probed = await probeAddress(addr);
         if (generation != _addressGeneration) return;
-        _applyProbeResult(probed, allowEarlyActiveSelection: true);
+        _applyProbeResult(probed);
+        results[probed.routeIdentity] = probed.status;
+        _selectVerifiedRoute(results, networkChanged: networkChanged);
+        final active = _activeAddress;
+        if (!reported &&
+            active?.status == ServerAddressStatus.ok &&
+            results[active!.routeIdentity] == ServerAddressStatus.ok) {
+          reported = true;
+          _finishRouteDecision(decision);
+          onProbeRoundChanged?.call(active.libraryId);
+        } else if (active != null &&
+            active.isLocked &&
+            !autoFallback &&
+            results[active.routeIdentity] == ServerAddressStatus.failed) {
+          _finishRouteDecision(decision);
+        }
       }),
     );
     if (generation != _addressGeneration) return _activeAddress;
@@ -150,13 +299,22 @@ class AddressPool {
       }
     } else {
       // 自动模式：选择最优可达地址
-      final newActive = _getNextAvailable();
+      final newActive =
+          _addresses
+              .where(
+                (a) =>
+                    results[a.routeIdentity] == ServerAddressStatus.ok &&
+                    a.status == ServerAddressStatus.ok,
+              )
+              .firstOrNull ??
+          _activeAddress ??
+          _addresses.first;
       _setActiveAddress(newActive);
-      if (newActive == null) {
+      if (readyAddress == null) {
         Logger.warnWithTag(_tag, 'probeAll completed but no available address');
       }
     }
-    onProbeRoundChanged?.call(_addresses.first.libraryId);
+    if (!reported) onProbeRoundChanged?.call(_addresses.first.libraryId);
     return _activeAddress;
   }
 
@@ -189,22 +347,15 @@ class AddressPool {
 
   Future<ServerAddress> _measureAddress(ServerAddress address) async {
     final start = DateTime.now();
-    final uri = Uri.parse('${address.url}/rest/ping');
-    final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
-    Logger.debugWithTag(
-      _tag,
-      'probing ${address.label} url=${address.url} '
-      'host=${uri.host} port=$port scheme=${uri.scheme} path=${uri.path}',
-    );
-
-    await _debugResolveHost(address, uri);
-
     try {
+      final base = address.url.replaceFirst(RegExp(r'/+$'), '');
       final response = await _dio
-          .head(
-            uri.toString(),
+          .get(
+            '$base${ApiConstants.ping}',
+            queryParameters: {...?probeParameters?.call(address), 'f': 'json'},
             options: Options(
-              validateStatus: (status) => status != null && status < 500,
+              responseType: ResponseType.plain,
+              validateStatus: (_) => true,
               sendTimeout: const Duration(seconds: 5),
               receiveTimeout: const Duration(seconds: 5),
             ),
@@ -212,15 +363,18 @@ class AddressPool {
           .timeout(const Duration(seconds: 5));
 
       final latency = DateTime.now().difference(start).inMilliseconds;
-      final contentLength =
-          response.headers.value(Headers.contentLengthHeader) ?? '-';
       Logger.debugWithTag(
         _tag,
         'probe response: ${address.label} status=${response.statusCode} '
-        'latency=${latency}ms realUri=${response.realUri} '
-        'contentLength=$contentLength',
+        'latency=${latency}ms',
       );
-      if (response.statusCode == 200) {
+      final status = response.statusCode;
+      if (status != null &&
+          status >= 200 &&
+          status < 300 &&
+          status != 204 &&
+          status != 205 &&
+          _hasSuccessfulPing(response.data)) {
         Logger.debugWithTag(
           _tag,
           'probe success: ${address.label} latency=${latency}ms',
@@ -244,8 +398,7 @@ class AddressPool {
       Logger.warnWithTag(
         _tag,
         'probe exception for ${address.label} '
-        'latency=${latency}ms url=${uri.toString()}',
-        e,
+        'latency=${latency}ms (${e.runtimeType})',
       );
       return address.copyWith(
         status: ServerAddressStatus.failed,
@@ -254,20 +407,12 @@ class AddressPool {
     }
   }
 
-  Future<void> _debugResolveHost(ServerAddress address, Uri uri) async {
-    final host = uri.host;
-    if (host.isEmpty) {
-      Logger.warnWithTag(
-        _tag,
-        'probe dns skipped: ${address.label} empty host',
-      );
-      return;
-    }
-
-    Logger.debugWithTag(
-      _tag,
-      'probe dns skipped: ${address.label} host=$host (platform-neutral build)',
-    );
+  static bool _hasSuccessfulPing(Object? data) {
+    final body = data is String ? jsonDecode(data) : data;
+    return switch (body) {
+      {'subsonic-response': {'status': 'ok'}} => true,
+      _ => false,
+    };
   }
 
   String _summarizeCandidates() {
@@ -283,24 +428,22 @@ class AddressPool {
         .join('; ');
   }
 
-  void _applyProbeResult(
-    ServerAddress probed, {
-    bool allowEarlyActiveSelection = false,
-  }) {
+  void _applyProbeResult(ServerAddress probed) {
     final index = _addresses.indexWhere(
       (a) => a.routeIdentity == probed.routeIdentity,
     );
     if (index == -1) return;
-
+    _recordProbeResult(probed);
     final current = _addresses[index];
-    final updated = probed.copyWith(isLocked: current.isLocked);
+    final updated = current.copyWith(
+      status: probed.status,
+      lastLatencyMs: probed.lastLatencyMs,
+    );
     _addresses[index] = updated;
-    onAddressUpdated?.call(updated);
+    _reportAddress(updated);
 
     if (_activeAddress?.id == updated.id) {
       _setActiveAddress(updated);
-    } else if (allowEarlyActiveSelection) {
-      _promoteActiveAddressDuringProbe();
     }
 
     Logger.debugWithTag(
@@ -311,37 +454,64 @@ class AddressPool {
     );
   }
 
-  void _promoteActiveAddressDuringProbe() {
-    if (isManualMode) return;
-
+  void _selectVerifiedRoute(
+    Map<(String, String, String), ServerAddressStatus> results, {
+    required bool networkChanged,
+  }) {
     final current = _activeAddress;
-    final hasHealthyActive = current?.status == ServerAddressStatus.ok;
-    if (hasHealthyActive) return;
-
-    final next = _getNextAvailable();
+    if (current != null) {
+      final result = results[current.routeIdentity];
+      if (current.isLocked &&
+          (!autoFallback ||
+              result != ServerAddressStatus.failed ||
+              current.status != ServerAddressStatus.failed)) {
+        return;
+      }
+      if (current.status == ServerAddressStatus.ok &&
+          (!networkChanged || result == ServerAddressStatus.ok)) {
+        return;
+      }
+    }
+    final next = _addresses
+        .where(
+          (a) =>
+              a.status == ServerAddressStatus.ok &&
+              results[a.routeIdentity] == ServerAddressStatus.ok,
+        )
+        .firstOrNull;
     if (next == null) return;
-    if (current?.id == next.id &&
-        current?.status == next.status &&
-        current?.lastLatencyMs == next.lastLatencyMs) {
-      return;
+    if (isManualMode) {
+      _activateFallback(next);
+    } else {
+      _setActiveAddress(next);
     }
+  }
 
-    final oldLabel = current?.label ?? 'none';
-    _setActiveAddress(next);
-    if (current?.id != next.id) {
-      Logger.infoWithTag(
-        _tag,
-        'active address promoted during probe: $oldLabel -> ${next.label}',
-      );
+  // Compare with the last published sample so gradual drift still becomes visible.
+  static bool _shouldReport(ServerAddress? previous, ServerAddress? next) {
+    if (previous == null || next == null) return previous != next;
+    if (previous.copyWith(lastLatencyMs: next.lastLatencyMs) != next) {
+      return true;
     }
+    final before = previous.lastLatencyMs;
+    final after = next.lastLatencyMs;
+    if (before == null || after == null) return before != after;
+    return (after - before).abs() >= 25;
+  }
+
+  void _reportAddress(ServerAddress address) {
+    final key = address.routeIdentity;
+    if (!_shouldReport(_reportedAddresses[key], address)) return;
+    _reportedAddresses[key] = address;
+    onAddressUpdated?.call(address);
   }
 
   void _setActiveAddress(ServerAddress? newActive) {
     final oldActive = _activeAddress;
     _activeAddress = newActive;
 
-    final changed = newActive != oldActive;
-    if (!changed) return;
+    if (!_shouldReport(_publishedActive, newActive)) return;
+    _publishedActive = newActive;
 
     onActiveAddressChanged?.call(_activeAddress);
     if (newActive?.id != oldActive?.id) {
@@ -355,12 +525,27 @@ class AddressPool {
   }
 
   /// Probe one configured route for the health checker on this interface.
-  Future<ServerAddress?> refreshAddress(ServerAddress address) async {
+  Future<ServerAddress?> refreshAddress(
+    ServerAddress address, {
+    bool Function(ServerAddress)? shouldApply,
+  }) async {
     final generation = _addressGeneration;
     final probed = await probeAddress(address);
-    if (generation != _addressGeneration) return null;
+    if (generation != _addressGeneration ||
+        shouldApply?.call(probed) == false) {
+      return null;
+    }
     _applyProbeResult(probed);
     return probed;
+  }
+
+  void recordRequestSuccess() {
+    final current = _activeAddress;
+    if (current != null &&
+        current.status != ServerAddressStatus.ok &&
+        _verifiedRoutes.contains(current.routeIdentity)) {
+      _applyProbeResult(current.copyWith(status: ServerAddressStatus.ok));
+    }
   }
 
   /// 标记某地址探测失败
@@ -373,10 +558,9 @@ class AddressPool {
       _addresses[index] = _addresses[index].copyWith(
         status: ServerAddressStatus.failed,
       );
-      onAddressUpdated?.call(_addresses[index]);
+      _reportAddress(_addresses[index]);
       if (_activeAddress?.routeIdentity == addr.routeIdentity) {
-        _activeAddress = _addresses[index];
-        onActiveAddressChanged?.call(_activeAddress);
+        _setActiveAddress(_addresses[index]);
       }
     }
   }
@@ -416,7 +600,7 @@ class AddressPool {
         if (_activeAddress?.id == _addresses[i].id) {
           _setActiveAddress(_addresses[i]);
         }
-        onAddressUpdated?.call(_addresses[i]);
+        _reportAddress(_addresses[i]);
       }
     }
     await probeAll();
@@ -426,8 +610,13 @@ class AddressPool {
   Future<void> setManualMode(ServerAddress addr) async {
     Logger.infoWithTag(_tag, 'switching to manual mode: ${addr.label}');
     // Probe it first to update latency
+    final generation = _addressGeneration;
     final probed = await probeAddress(addr);
-    if (!_addresses.any((a) => a.routeIdentity == addr.routeIdentity)) return;
+    if (generation != _addressGeneration ||
+        !_addresses.any((a) => a.routeIdentity == addr.routeIdentity)) {
+      return;
+    }
+    _recordProbeResult(probed);
 
     // Update in list and lock it
     for (int i = 0; i < _addresses.length; i++) {
@@ -435,9 +624,8 @@ class AddressPool {
       if (a.id == addr.id) {
         // Update with probed data AND lock it
         _addresses[i] = probed.copyWith(isLocked: true);
-        onAddressUpdated?.call(_addresses[i]);
-        _activeAddress = _addresses[i];
-        onActiveAddressChanged?.call(_activeAddress);
+        _reportAddress(_addresses[i]);
+        _setActiveAddress(_addresses[i]);
         Logger.infoWithTag(
           _tag,
           'manual active address set: ${_activeAddress?.label ?? addr.label}',
@@ -445,13 +633,17 @@ class AddressPool {
       } else if (a.isLocked) {
         // Unlock others
         _addresses[i] = a.copyWith(isLocked: false);
-        onAddressUpdated?.call(_addresses[i]);
+        _reportAddress(_addresses[i]);
       }
     }
   }
 
   /// 切换到指定地址 (Deprecated: use setManualMode)
-  Future<bool> switchTo(ServerAddress addr, {bool manual = true}) async {
+  Future<bool> switchTo(
+    ServerAddress addr, {
+    bool manual = true,
+    bool Function()? stillCurrent,
+  }) async {
     Logger.infoWithTag(
       _tag,
       'switchTo requested: ${addr.label}, manual=$manual',
@@ -467,36 +659,40 @@ class AddressPool {
     final previous = _activeAddress;
     final probed = await probeAddress(addr);
     if (generation != _addressGeneration ||
+        stillCurrent?.call() == false ||
         previous?.routeIdentity != _activeAddress?.routeIdentity ||
         previous?.isLocked != _activeAddress?.isLocked ||
         (isManualMode && !autoFallback) ||
         !_addresses.any((a) => a.routeIdentity == addr.routeIdentity)) {
       return false;
     }
-    ServerAddress? newActive;
+    if (probed.status != ServerAddressStatus.ok) {
+      _applyProbeResult(probed);
+      return false;
+    }
+    _activateFallback(probed);
+    return true;
+  }
 
+  void _activateFallback(ServerAddress probed) {
+    _recordProbeResult(probed);
+    ServerAddress? next;
     for (int i = 0; i < _addresses.length; i++) {
       final current = _addresses[i];
-      if (current.id == addr.id) {
-        _addresses[i] = probed.copyWith(isLocked: false);
-        onAddressUpdated?.call(_addresses[i]);
-        newActive = _addresses[i];
+      if (current.routeIdentity == probed.routeIdentity) {
+        _addresses[i] = current.copyWith(
+          status: probed.status,
+          lastLatencyMs: probed.lastLatencyMs,
+          isLocked: false,
+        );
+        _reportAddress(_addresses[i]);
+        next = _addresses[i];
       } else if (current.isLocked) {
         _addresses[i] = current.copyWith(isLocked: false);
-        onAddressUpdated?.call(_addresses[i]);
+        _reportAddress(_addresses[i]);
       }
     }
-
-    if (newActive != null && _activeAddress?.id != newActive.id) {
-      _activeAddress = newActive;
-      onActiveAddressChanged?.call(_activeAddress);
-    } else if (newActive != null) {
-      _activeAddress = newActive;
-    }
-
-    final ok = _activeAddress?.status == ServerAddressStatus.ok;
-    Logger.infoWithTag(_tag, 'switchTo(auto) result=$ok');
-    return ok;
+    if (next != null) _setActiveAddress(next);
   }
 
   /// 用户手动锁定某地址（不参与自动切换）

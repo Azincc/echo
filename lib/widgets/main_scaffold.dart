@@ -4,10 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/design/echo_design.dart';
-import '../core/network/server_route_scope.dart';
 import '../core/utils/logger.dart';
-import '../core/utils/network_error_notifier.dart';
-import '../data/models/server_address.dart';
 import '../features/player/widgets/mini_player.dart';
 import '../providers/api_provider.dart';
 import '../providers/download_provider.dart';
@@ -101,12 +98,6 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   void didUpdateWidget(covariant MainScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
     _scheduleVisibleBranchSync();
-  }
-
-  @override
-  void dispose() {
-    NetworkErrorNotifier.setFaultBannerVisible(false);
-    super.dispose();
   }
 
   Future<void> _retryNetwork() async {
@@ -246,36 +237,11 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         showNavigation && ref.watch(_downloadsInProgressProvider);
     final EchoNetworkStatus networkStatus =
         widget.networkStatusOverride ?? ref.watch(networkBannerProvider);
-    final faultVisible = switch (networkStatus) {
-      EchoNetworkStatus.offline ||
-      EchoNetworkStatus.reconnecting ||
-      EchoNetworkStatus.unreachable => true,
-      _ => false,
-    };
-    NetworkErrorNotifier.setFaultBannerVisible(
-      faultVisible &&
-          (ModalRoute.isCurrentOf(context) ?? true) &&
-          TickerMode.of(context),
-    );
 
     final liveStatus = widget.networkStatusOverride == null;
     final library = liveStatus && networkStatus != EchoNetworkStatus.online
         ? ref.watch(activeLibraryProvider)
         : null;
-    final active = liveStatus && networkStatus == EchoNetworkStatus.restored
-        ? ref.watch(activeAddressProvider)
-        : null;
-    final restored =
-        active != null &&
-            active.status == ServerAddressStatus.ok &&
-            library != null &&
-            active.libraryId == library.id &&
-            library.addresses.any(
-              (a) => a.id == active.id && a.url == active.url,
-            )
-        ? active
-        : null;
-    final restoredLabel = restored?.label.trim();
     final actionLabel = switch (library) {
       null => '设置音乐库',
       _ when library.addresses.isEmpty => '配置线路',
@@ -323,10 +289,6 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
           miniPlayer: widget.miniPlayerOverride ?? const MiniPlayer(),
           showMiniPlayer: hasMiniPlayer,
           networkStatus: networkStatus,
-          networkAddressLabel: restoredLabel == ''
-              ? serverRouteScope(restored!.url)
-              : restoredLabel,
-          networkLatencyMs: restored?.lastLatencyMs,
           networkActionLabel: actionLabel,
           onNetworkRetry: liveStatus ? _retryNetwork : null,
           onNetworkDismiss: liveStatus

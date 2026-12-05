@@ -1,3 +1,5 @@
+bool isSocketException(Object? error) => false;
+
 dynamic fileForPath(String path) => null;
 
 bool fileExistsSync(String path) => false;

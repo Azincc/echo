@@ -535,6 +535,8 @@ void main() {
       <int>[2, 2, 2, 2],
     );
     expect(refreshCompleted, isFalse);
+    expect(find.text(songs.first.title), findsOneWidget);
+    expect(find.byType(DiscoverRecentAlbumLoading), findsNothing);
 
     randomRefresh.complete(songs);
     recentRefresh.complete(albums);
@@ -571,6 +573,50 @@ void main() {
     expect(find.bySemanticsLabel('最近播放加载失败'), findsNothing);
     expect(find.bySemanticsLabel('重试'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('retrying a section without cached content shows loading', (
+    tester,
+  ) async {
+    final done = Completer<void>();
+    var songAttempts = 0;
+    var albumAttempts = 0;
+    await _pumpDiscover(
+      tester,
+      extraOverrides: [
+        randomSongsLoadFailedProvider.overrideWith((_) => true),
+        recentAlbumsLoadFailedProvider.overrideWith((_) => true),
+        randomSongsProvider.overrideWith((_) async {
+          if (++songAttempts > 1) await done.future;
+          return <Song>[];
+        }),
+        recentAlbumsProvider.overrideWith((_) async {
+          if (++albumAttempts > 1) await done.future;
+          return <Album>[];
+        }),
+        newestAlbumsProvider.overrideWith((_) async => <Album>[]),
+        frequentAlbumsProvider.overrideWith((_) async => <Album>[]),
+      ],
+    );
+
+    Future<void> retry(Type section) async {
+      final button = find.descendant(
+        of: find.byType(section),
+        matching: find.bySemanticsLabel('重试'),
+      );
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pump();
+    }
+
+    await retry(RecentAlbumsSection);
+    expect(find.byType(DiscoverRecentAlbumLoading), findsOneWidget);
+    expect(find.text('最近播放加载失败'), findsNothing);
+    await retry(RandomSongsSection);
+    expect(find.byType(DiscoverSongLoading), findsOneWidget);
+    expect(find.text('随心听暂时不可用'), findsNothing);
+    done.complete();
+    await tester.pumpAndSettle();
   });
 }
 

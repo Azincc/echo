@@ -20,8 +20,10 @@ class _Pool extends Fake implements AddressPool {
   List<ServerAddress> get addresses => [activeAddress ?? _route];
 
   @override
-  Future<ServerAddress?> probeAll({bool networkChanged = false}) async =>
-      activeAddress;
+  Future<ServerAddress?> waitForReadyAddress({
+    bool refresh = false,
+    ServerAddress? failedAddress,
+  }) async => activeAddress;
 }
 
 void main() {
@@ -30,7 +32,10 @@ void main() {
     () async {
       final pool = _Pool();
       final container = ProviderContainer(
-        overrides: [addressPoolProvider.overrideWithValue(pool)],
+        overrides: [
+          addressPoolProvider.overrideWithValue(pool),
+          activeLibrarySynchronizerProvider.overrideWith((_) {}),
+        ],
       );
       addTearDown(container.dispose);
 

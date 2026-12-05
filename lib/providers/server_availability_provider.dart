@@ -72,26 +72,26 @@ class ServerAvailabilityNotifier extends Notifier<LibraryAvailability> {
         active != null &&
         active.libraryId == library.id &&
         library.addresses.any((a) => a.id == active.id && a.url == active.url);
+    // A cached OK route is insufficient after a network change. The pool
+    // publishes the new round as soon as it verifies the active route.
+    final awaitingNetworkProbe =
+        _needsNetworkProbe && _roundBeforeNetworkChange == round;
+    if (!awaitingNetworkProbe) {
+      _needsNetworkProbe = false;
+      if (validActive && active.status == ServerAddressStatus.ok) {
+        return result(ServerAvailability.healthy);
+      }
+    }
     final probes = ref.watch(probingAddressIdsProvider);
     final allowFallback = ref.watch(autoFallbackProvider);
     final probing = validActive && active.isLocked && !allowFallback
         ? probes.contains(active.id)
         : library.addresses.any((a) => probes.contains(a.id));
 
-    // The address can still be marked OK from before airplane mode. Wait for
-    // the monitor's probe, even when the new ping returns the same latency.
-    if (_needsNetworkProbe && _roundBeforeNetworkChange == round) {
-      return result(
-        probing ? ServerAvailability.reconnecting : ServerAvailability.initial,
-      );
-    }
-    _needsNetworkProbe = false;
-    if (validActive && active.status == ServerAddressStatus.ok) {
-      return result(ServerAvailability.healthy);
-    }
+    if (probing) return result(ServerAvailability.reconnecting);
     return result(
-      probing
-          ? ServerAvailability.reconnecting
+      awaitingNetworkProbe
+          ? ServerAvailability.initial
           : ServerAvailability.unreachable,
     );
   }

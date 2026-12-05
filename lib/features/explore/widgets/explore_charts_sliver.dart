@@ -55,7 +55,7 @@ class ExploreChartsSliver extends ConsumerWidget {
           ),
         ),
         songs.when(
-          skipLoadingOnRefresh: false,
+          skipLoadingOnReload: true,
           loading: () =>
               const SliverToBoxAdapter(child: ExploreResultsLoading(count: 4)),
           error: (_, _) => SliverToBoxAdapter(

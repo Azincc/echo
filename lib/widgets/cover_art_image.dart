@@ -16,9 +16,7 @@ final _coverUrlProvider = Provider.autoDispose.family<String, (String, int)>((
   ref,
   request,
 ) {
-  ref.watch(
-    activeAddressProvider.select((address) => (address?.url, address?.status)),
-  );
+  ref.watch(activeAddressProvider.select((address) => address?.url));
   final api = ref.watch(subsonicApiClientProvider);
   return api.getCoverArtUrl(request.$1, size: request.$2);
 });

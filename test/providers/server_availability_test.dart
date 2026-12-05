@@ -130,7 +130,6 @@ void main() {
       expect(container.read(serverAvailabilityProvider).libraryId, 'office');
       expect(availability(), ServerAvailability.initial);
       expect(banner(), EchoNetworkStatus.online);
-      expect(notices, isNot(contains(EchoNetworkStatus.restored)));
     },
   );
 
@@ -155,7 +154,7 @@ void main() {
   );
 
   testWidgets(
-    'brief switching stays silent and sustained faults report two seconds of recovery',
+    'brief switching stays silent and recovery clears a sustained fault',
     (tester) async {
       await startHealthy(tester);
       final failed = _primary.copyWith(status: ServerAddressStatus.failed);
@@ -185,11 +184,7 @@ void main() {
 
       active(_primary.copyWith(status: ServerAddressStatus.ok));
       complete('home', 4);
-      await tester.pump();
-      expect(banner(), EchoNetworkStatus.restored);
-      await tester.pump(const Duration(milliseconds: 1999));
-      expect(banner(), EchoNetworkStatus.restored);
-      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump(Duration.zero);
       expect(banner(), EchoNetworkStatus.online);
     },
   );

@@ -109,48 +109,21 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
 
   @override
   Widget build(BuildContext context) {
-    final availability = ref.watch(serverAvailabilityProvider).status;
-    final library = ref.watch(activeLibraryProvider);
-    final active = ref.watch(activeAddressProvider);
-    final address = active?.libraryId == library?.id ? active : null;
-    final probes = ref.watch(probingAddressIdsProvider);
-    final testing =
-        library?.addresses.any((a) => probes.contains(a.id)) == true;
-    final probingAlternative =
-        address != null &&
-        (!address.isLocked || ref.watch(autoFallbackProvider)) &&
-        library!.addresses.any(
-          (a) => a.id != address.id && probes.contains(a.id),
-        );
+    final library = ref.watch(
+      activeLibraryProvider.select((lib) => (id: lib?.id, name: lib?.name)),
+    );
+    final route = ref.watch(
+      activeAddressProvider.select((a) {
+        if (a == null || a.libraryId != library.id) return null;
+        final scope = serverRouteScope(a.url);
+        return scope == '网络类型未知' && a.label.trim().isNotEmpty
+            ? a.label.trim()
+            : scope;
+      }),
+    );
     final colors = context.echoColors;
-    final name = library?.name ?? '音乐库';
-    final connected =
-        availability == ServerAvailability.healthy && address != null;
-    final scope = address == null ? null : serverRouteScope(address.url);
-    final (detail, dotColor, busy) = switch (availability) {
-      _ when library == null => ('未选择音乐库', colors.muted, false),
-      ServerAvailability.offline => ('当前离线', colors.muted, false),
-      ServerAvailability.reconnecting => (
-        probingAlternative ? '正在重连备用线路…' : '正在重连服务器…',
-        colors.warning,
-        true,
-      ),
-      ServerAvailability.unreachable => ('连接失败', colors.error, false),
-      ServerAvailability.healthy when connected => (
-        [
-          if (scope == '网络类型未知' && address.label.trim().isNotEmpty)
-            address.label.trim()
-          else
-            scope!,
-          if (address.lastLatencyMs != null) '${address.lastLatencyMs}ms',
-        ].join(' '),
-        colors.accent,
-        false,
-      ),
-      _ when testing => ('正在探测线路…', colors.warning, true),
-      _ => ('未连接', colors.muted, false),
-    };
-    final label = library != null && !busy ? '$name · $detail' : detail;
+    final name = library.name ?? '未选择音乐库';
+    final label = route == null ? name : '$name · $route';
     return Align(
       alignment: AlignmentDirectional.centerStart,
       widthFactor: 1,
@@ -159,7 +132,7 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
         feedbackAlignment: AlignmentDirectional.topStart,
         scaleOnPress: true,
         enableHaptics: true,
-        semanticLabel: '$name，${connected ? '已连接，' : ''}$detail，管理服务器连接',
+        semanticLabel: '$label，管理服务器连接',
         onPressed: _openMenu,
         child: DecoratedBox(
           key: _capsuleKey,
@@ -175,7 +148,7 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _ConnectionDot(color: dotColor, pulse: busy),
+                Icon(AppIcons.signalTower, size: 14, color: colors.muted),
                 SizedBox(width: context.echoSpacing.xs),
                 Flexible(child: _ConnectionLabel(label)),
                 SizedBox(width: context.echoSpacing.xxs),
@@ -247,61 +220,6 @@ class _ConnectionLabel extends StatelessWidget {
   }
 }
 
-class _ConnectionDot extends StatefulWidget {
-  const _ConnectionDot({required this.color, required this.pulse});
-  final Color color;
-  final bool pulse;
-
-  @override
-  State<_ConnectionDot> createState() => _ConnectionDotState();
-}
-
-class _ConnectionDotState extends State<_ConnectionDot>
-    with SingleTickerProviderStateMixin {
-  late final _animation = AnimationController(
-    vsync: this,
-    lowerBound: 0.4,
-    value: 1,
-    duration: const Duration(milliseconds: 850),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncAnimation();
-  }
-
-  @override
-  void didUpdateWidget(covariant _ConnectionDot oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncAnimation();
-  }
-
-  void _syncAnimation() {
-    if (widget.pulse && !MediaQuery.disableAnimationsOf(context)) {
-      if (!_animation.isAnimating) _animation.repeat(reverse: true);
-    } else {
-      _animation.stop();
-      _animation.value = 1;
-    }
-  }
-
-  @override
-  void dispose() {
-    _animation.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: _animation,
-    child: DecoratedBox(
-      decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
-      child: const SizedBox.square(dimension: 7),
-    ),
-  );
-}
-
 class _ConnectionMenu extends ConsumerStatefulWidget {
   const _ConnectionMenu();
 
@@ -353,6 +271,12 @@ class _ConnectionMenuState extends ConsumerState<_ConnectionMenu> {
         ? library?.addresses ?? const <ServerAddress>[]
         : poolRoutes;
     final testing = routes.any((a) => probes.contains(a.id));
+    final notice = switch (ref.watch(serverAvailabilityProvider).status) {
+      ServerAvailability.offline => '当前离线',
+      ServerAvailability.reconnecting => '正在重连服务器',
+      ServerAvailability.unreachable => '无法连接服务器',
+      _ => null,
+    };
     final manual = routes.any((a) => a.isLocked);
     final fallback = ref.watch(autoFallbackProvider);
     final spacing = context.echoSpacing;
@@ -384,6 +308,11 @@ class _ConnectionMenuState extends ConsumerState<_ConnectionMenu> {
                         : () => _run(() async => pool.probeAll()),
                   ),
                 ),
+                if (notice != null)
+                  Padding(
+                    padding: EdgeInsets.all(spacing.xs),
+                    child: Text(notice, style: context.echoTypography.metadata),
+                  ),
                 if (routes.isEmpty)
                   Padding(
                     padding: EdgeInsets.all(spacing.sm),

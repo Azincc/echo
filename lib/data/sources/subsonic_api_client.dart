@@ -159,12 +159,13 @@ class SubsonicApiClient {
   /// Generate Stream URL
   String getStreamUrl(
     String songId, {
+    String? baseUrl,
     int? maxBitRate,
     String? format,
     int? timeOffset,
   }) {
     if (_library == null) return '';
-    final baseUrl = _dio.options.baseUrl;
+    baseUrl ??= _dio.options.baseUrl;
     if (baseUrl.isEmpty) return '';
 
     final params = <String, String>{};
@@ -226,40 +227,7 @@ class SubsonicApiClient {
   }
 
   void _addAuthParamsMap(Map<String, String> params) {
-    if (_library == null) {
-      // Just common params if no library
-      params['v'] = ApiConstants.apiVersion;
-      params['c'] = ApiConstants.clientName;
-      params['f'] = ApiConstants.format;
-      return;
-    }
-
-    if (_library!.authType == MusicLibraryAuthType.apiKey &&
-        _library!.apiKey != null) {
-      params.addAll(
-        SubsonicAuth.generateApiKeyAuthParams(
-          apiKey: _library!.apiKey!,
-          version: ApiConstants.apiVersion,
-          clientName: ApiConstants.clientName,
-          format: ApiConstants.format,
-        ),
-      );
-    } else if (_library!.password != null) {
-      params.addAll(
-        SubsonicAuth.generateTokenAuthParams(
-          username: _library!.username ?? '',
-          password: _library!.password!,
-          version: ApiConstants.apiVersion,
-          clientName: ApiConstants.clientName,
-          format: ApiConstants.format,
-        ),
-      );
-    } else {
-      // Only common params if auth data incomplete
-      params['v'] = ApiConstants.apiVersion;
-      params['c'] = ApiConstants.clientName;
-      params['f'] = ApiConstants.format;
-    }
+    params.addAll(SubsonicAuth.forLibrary(_library));
   }
 }
 

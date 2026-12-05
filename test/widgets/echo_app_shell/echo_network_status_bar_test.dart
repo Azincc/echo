@@ -69,26 +69,21 @@ void main() {
     },
   );
 
-  testWidgets(
-    'connecting animates and recovery reports the selected server route',
-    (tester) async {
-      final status = await _pumpStatusBar(
-        tester,
-        EchoNetworkStatus.reconnecting,
-        addressLabel: '家中线路',
-        latencyMs: 25,
-        onRetry: () {},
-      );
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('重试'), findsNothing);
-      status.value = EchoNetworkStatus.restored;
-      await tester.pumpAndSettle();
-      expect(find.text('已恢复连接 · 家中线路 (25ms)'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      await tester.pump(const Duration(seconds: 4));
-      expect(tester.getSize(_slot).height, 44);
-    },
-  );
+  testWidgets('connecting animates and recovery removes the notice', (
+    tester,
+  ) async {
+    final status = await _pumpStatusBar(
+      tester,
+      EchoNetworkStatus.reconnecting,
+      onRetry: () {},
+    );
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    status.value = EchoNetworkStatus.online;
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.getSize(_slot).height, 0);
+  });
 
   testWidgets(
     'reduced motion keeps reconnecting static and releases space immediately',
@@ -100,9 +95,6 @@ void main() {
       );
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text('正在重连服务器 · 已加载内容仍可用'), findsOneWidget);
-      status.value = EchoNetworkStatus.restored;
-      await tester.pump();
-      expect(find.text('已恢复连接'), findsOneWidget);
       status.value = EchoNetworkStatus.online;
       await tester.pump();
       expect(tester.getSize(_slot).height, 0);
@@ -119,8 +111,6 @@ Future<ValueNotifier<EchoNetworkStatus>> _pumpStatusBar(
   double width = 390,
   double textScale = 1,
   bool reduceMotion = false,
-  String? addressLabel,
-  int? latencyMs,
   VoidCallback? onRetry,
   VoidCallback? onDismiss,
 }) async {
@@ -148,8 +138,6 @@ Future<ValueNotifier<EchoNetworkStatus>> _pumpStatusBar(
               status: value,
               onRetry: onRetry,
               onDismiss: onDismiss,
-              addressLabel: addressLabel,
-              latencyMs: latencyMs,
             ),
           ),
         ),

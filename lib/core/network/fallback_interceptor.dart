@@ -9,16 +9,35 @@ class FallbackInterceptor extends Interceptor {
   static const _retryRouteKey = 'echo.retryRoute';
   final AddressPool _addressPool;
   final Dio _dio;
+  final void Function()? onRequestSuccess;
 
   (String, String, String)? _failureRoute;
   int _consecutiveFailures = 0;
 
-  FallbackInterceptor(this._addressPool, this._dio);
+  FallbackInterceptor(this._addressPool, this._dio, {this.onRequestSuccess});
 
   @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    final active = _addressPool.activeAddress;
-    final route = active?.routeIdentity;
+  void onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    final absolute = options.path.startsWith(RegExp(r'https?://'));
+    if (absolute) {
+      options.extra[_requestRouteKey] = null;
+      return handler.next(options);
+    }
+    final selected =
+        _addressPool.readyAddress ?? await _addressPool.waitForReadyAddress();
+    final active = _addressPool.readyAddress;
+    if (active == null || selected?.libraryId != active.libraryId) {
+      return handler.reject(
+        DioException.connectionError(
+          requestOptions: options,
+          reason: 'No verified active server address available',
+        ),
+      );
+    }
+    final route = active.routeIdentity;
     final expectedRetryRoute = options.extra[_retryRouteKey];
     if (expectedRetryRoute != null && route != expectedRetryRoute) {
       handler.reject(
@@ -29,10 +48,8 @@ class FallbackInterceptor extends Interceptor {
       );
       return;
     }
-    if (active != null) options.baseUrl = active.url;
-    // Absolute requests bypass Dio's baseUrl and do not describe this route.
-    options.extra[_requestRouteKey] =
-        options.path.startsWith(RegExp(r'https?://')) ? null : route;
+    options.baseUrl = active.url;
+    options.extra[_requestRouteKey] = route;
     if (_failureRoute != route) {
       _failureRoute = route;
       _consecutiveFailures = 0;
@@ -40,14 +57,17 @@ class FallbackInterceptor extends Interceptor {
     Logger.debugWithTag(
       _tag,
       'request ${options.method} ${options.path} via '
-      '${active?.label ?? 'no-active-address'}',
+      '${active.label}',
     );
     super.onRequest(options, handler);
   }
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
-    if (_isCurrentRoute(response.requestOptions)) _consecutiveFailures = 0;
+    if (_isCurrentRoute(response.requestOptions)) {
+      _consecutiveFailures = 0;
+      onRequestSuccess?.call();
+    }
     super.onResponse(response, handler);
   }
 

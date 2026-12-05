@@ -97,6 +97,7 @@ class _ArtistListPageState extends ConsumerState<ArtistListPage> {
           subtitle: artistCount == null ? null : '$artistCount 位歌手',
         ),
         body: artistsAsync.whenEchoContent(
+          skipLoadingOnRefresh: artistsAsync.asData?.value.isNotEmpty == true,
           data: (artists) {
             if (artists.isEmpty) {
               if (loadFailed) {

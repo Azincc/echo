@@ -128,6 +128,7 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
           );
           var showPicker = false;
           final body = albumsAsync.whenEchoContent(
+            skipLoadingOnRefresh: albumsAsync.asData?.value.isNotEmpty == true,
             data: (albums) {
               _prepareRows(albums, columns);
               if (albums.isEmpty) {

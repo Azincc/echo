@@ -181,7 +181,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       helperText = '输入后会自动搜索，也可以按搜索键立即开始。';
                     } else if (draftQuery != _query) {
                       helperText = '停止输入后将自动搜索。';
-                    } else if (searchResultAsync?.isLoading ?? false) {
+                    } else if (searchResultAsync != null &&
+                        searchResultAsync.isLoading &&
+                        (!searchResultAsync.isRefreshing ||
+                            searchResultAsync.valueOrNull?.isEmpty != false)) {
                       helperText = '正在搜索“$_query”。';
                     } else if (searchLoadFailed ||
                         (searchResultAsync?.hasError ?? false)) {
@@ -307,8 +310,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     required bool searchLoadFailed,
   }) {
     return resultAsync.whenEchoContent(
-      skipLoadingOnRefresh: false,
-      skipLoadingOnReload: false,
+      skipLoadingOnRefresh: resultAsync.valueOrNull?.isEmpty == false,
       data: (result) {
         if (result.isEmpty) {
           if (searchLoadFailed) {

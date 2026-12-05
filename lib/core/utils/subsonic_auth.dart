@@ -1,9 +1,37 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
+import 'package:echoes/core/constants/api_constants.dart';
+import 'package:echoes/data/models/music_library.dart';
 
 /// Subsonic 认证工具类
 class SubsonicAuth {
+  static Map<String, String> forLibrary(MusicLibrary? library) {
+    if (library?.authType == MusicLibraryAuthType.apiKey &&
+        library?.apiKey != null) {
+      return generateApiKeyAuthParams(
+        apiKey: library!.apiKey!,
+        version: ApiConstants.apiVersion,
+        clientName: ApiConstants.clientName,
+        format: ApiConstants.format,
+      );
+    }
+    if (library?.password != null) {
+      return generateTokenAuthParams(
+        username: library!.username ?? '',
+        password: library.password!,
+        version: ApiConstants.apiVersion,
+        clientName: ApiConstants.clientName,
+        format: ApiConstants.format,
+      );
+    }
+    return {
+      'v': ApiConstants.apiVersion,
+      'c': ApiConstants.clientName,
+      'f': ApiConstants.format,
+    };
+  }
+
   /// 生成随机 salt（用于 Token/Salt 认证）
   static String generateSalt() {
     final random = Random.secure();
@@ -46,11 +74,6 @@ class SubsonicAuth {
     required String clientName,
     required String format,
   }) {
-    return {
-      'apiKey': apiKey,
-      'v': version,
-      'c': clientName,
-      'f': format,
-    };
+    return {'apiKey': apiKey, 'v': version, 'c': clientName, 'f': format};
   }
 }

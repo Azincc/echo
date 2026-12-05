@@ -116,16 +116,6 @@ void main() {
       await tester.pumpAndSettle();
       final pill = find.byType(ServerConnectionPill);
       final colors = tester.element(pill).echoColors;
-      final boxes = find.descendant(
-        of: pill,
-        matching: find.byType(DecoratedBox),
-      );
-      Color? dotColor() => tester
-          .widgetList<DecoratedBox>(boxes)
-          .map((box) => box.decoration)
-          .whereType<BoxDecoration>()
-          .singleWhere((decoration) => decoration.shape == BoxShape.circle)
-          .color;
       final fill = find.descendant(
         of: pill,
         matching: find.byWidgetPredicate(
@@ -137,23 +127,22 @@ void main() {
       );
       network.add(NetworkType.wifi);
       await tester.pumpAndSettle();
-      expect(find.text('家用 NAS · 未连接'), findsOneWidget);
+      expect(find.text('家用 NAS · 内网'), findsOneWidget);
       container.read(completedAddressProbeProvider.notifier).state = (
         libraryId: library.id,
         round: 1,
       );
       await tester.pumpAndSettle();
-      expect(find.text('家用 NAS · 内网 12ms'), findsOneWidget);
+      expect(find.text('家用 NAS · 内网'), findsOneWidget);
+      expect(find.textContaining('12ms'), findsNothing);
       container.read(activeAddressProvider.notifier).state = lan.copyWith(
         status: ServerAddressStatus.failed,
       );
       await tester.pumpAndSettle();
-      expect(find.text('家用 NAS · 连接失败'), findsOneWidget);
-      expect(dotColor(), colors.error);
+      expect(find.text('家用 NAS · 内网'), findsOneWidget);
       network.add(NetworkType.none);
       await tester.pumpAndSettle();
-      expect(find.text('家用 NAS · 当前离线'), findsOneWidget);
-      expect(dotColor(), colors.muted);
+      expect(find.text('家用 NAS · 内网'), findsOneWidget);
       network.add(NetworkType.wifi);
       await tester.pumpAndSettle();
       container.read(activeAddressProvider.notifier).state = remote;
@@ -162,7 +151,7 @@ void main() {
         round: 2,
       );
       await tester.pumpAndSettle();
-      expect(find.text('家用 NAS · 备用 12ms'), findsOneWidget);
+      expect(find.text('家用 NAS · 备用'), findsOneWidget);
       final connectedWidth = tester.getSize(fill).width;
       container.read(completedAddressProbeProvider.notifier).state = null;
       container.read(activeAddressProvider.notifier).state = null;
@@ -170,7 +159,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 60));
       final intermediateWidth = tester.getSize(fill).width;
       await tester.pumpAndSettle();
-      expect(find.text('家用 NAS · 未连接'), findsOneWidget);
+      expect(find.text('家用 NAS'), findsOneWidget);
       expect(
         intermediateWidth,
         inExclusiveRange(tester.getSize(fill).width, connectedWidth),
@@ -194,14 +183,13 @@ void main() {
         'remote',
       };
       await tester.pumpAndSettle();
-      expect(find.text('正在重连服务器…'), findsOneWidget);
+      expect(find.text('家用 NAS · 内网'), findsOneWidget);
       container.read(activeAddressProvider.notifier).state = lan.copyWith(
         status: ServerAddressStatus.failed,
       );
       container.read(probingAddressIdsProvider.notifier).state = {'remote'};
       await tester.pumpAndSettle();
-      expect(find.text('正在重连备用线路…'), findsOneWidget);
-      expect(dotColor(), colors.warning);
+      expect(find.text('家用 NAS · 内网'), findsOneWidget);
       final feedback = find.descendant(
         of: pill,
         matching: find.byWidgetPredicate(
@@ -265,7 +253,11 @@ void main() {
       expectHeaderAction('连接线路', '测延迟');
       expectHeaderAction('音乐库', '添加音乐库');
       expect(find.bySemanticsLabel('编辑 家用 NAS'), findsOneWidget);
-      final signal = find.byIcon(AppIcons.signalTower);
+      expect(find.text('12 ms'), findsWidgets);
+      final signal = find.descendant(
+        of: menu,
+        matching: find.byIcon(AppIcons.signalTower),
+      );
       expect(tester.widget<Icon>(signal.first).color, colors.accent);
       expect(tester.widget<Icon>(signal.last).color, colors.muted);
       expect(find.text('线路自动回退'), findsNothing);

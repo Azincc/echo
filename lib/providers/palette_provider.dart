@@ -212,15 +212,17 @@ _MediaPaletteResource? _resolvePaletteResource(
   final coverArtId = sanitizeServerCoverArtId(request.reference);
   if (coverArtId == null) return null;
 
-  final activeLibrary = ref.watch(activeLibraryProvider);
-  final activeAddress = ref.watch(activeAddressProvider);
+  final libraryId = ref.watch(
+    activeLibraryProvider.select((lib) => lib?.id.trim()),
+  );
+  final endpoint = ref.watch(
+    activeAddressProvider.select((address) => address?.url),
+  );
   final client = ref.watch(subsonicApiClientProvider);
   final imageUrl = client.getCoverArtUrl(coverArtId, size: playerArtworkSize);
   if (imageUrl.isEmpty) return null;
 
-  final sourceId = activeLibrary?.id.trim().isNotEmpty == true
-      ? activeLibrary!.id.trim()
-      : activeAddress?.url.trim();
+  final sourceId = libraryId?.isNotEmpty == true ? libraryId : endpoint?.trim();
   if (sourceId == null || sourceId.isEmpty) return null;
 
   final key = playerArtworkCacheKey(sourceId, coverArtId);

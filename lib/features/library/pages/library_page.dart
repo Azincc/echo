@@ -90,6 +90,7 @@ class LibraryFavoritesSection extends ConsumerWidget {
         children: [
           const EchoSectionHeader(title: '收藏'),
           starredAsync.whenEchoContent(
+            skipLoadingOnRefresh: starredAsync.asData?.value.isEmpty == false,
             data: (starred) => Column(
               children: <Widget>[
                 _LibraryDestinationRow(
@@ -435,6 +436,8 @@ class _LibraryPlaylistsSectionState
           ),
           SizedBox(height: context.echoSpacing.xs),
           playlistsAsync.whenEchoContent(
+            skipLoadingOnRefresh:
+                playlistsAsync.asData?.value.isNotEmpty == true,
             data: (playlists) {
               if (playlists.isEmpty) {
                 return EchoEmptyState(

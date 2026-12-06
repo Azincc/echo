@@ -70,7 +70,7 @@ class _AlbumOptionsSheet extends ConsumerWidget {
                 }
 
                 try {
-                  await hostRef.read(ensureActiveAddressProvider.future);
+                  await hostRef.read(ensureActiveAddressProvider)();
                   final nextStarred = !album.starred;
                   await repository.setAlbumStarred(album.id, nextStarred);
                   _invalidateAlbumQueries();
@@ -156,7 +156,7 @@ class _AlbumOptionsSheet extends ConsumerWidget {
     }
 
     try {
-      await hostRef.read(ensureActiveAddressProvider.future);
+      await hostRef.read(ensureActiveAddressProvider)();
       final detail = await repository.getAlbum(album.id);
       final songs = detail?.songs ?? const <Song>[];
       if (songs.isEmpty) {
@@ -284,7 +284,7 @@ class _AddAlbumToPlaylistSheet extends ConsumerWidget {
     }
 
     try {
-      await ref.read(ensureActiveAddressProvider.future);
+      await ref.read(ensureActiveAddressProvider)();
       await repository.updatePlaylist(
         playlistId: playlistId,
         songIdsToAdd: songIds,

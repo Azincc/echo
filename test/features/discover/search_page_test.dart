@@ -576,8 +576,8 @@ void main() {
         player: player,
         extraOverrides: [
           musicRepositoryProvider.overrideWithValue(MusicRepository(api)),
-          ensureActiveAddressProvider.overrideWith(
-            (_) async => const ServerAddress(
+          ensureActiveAddressProvider.overrideWithValue(
+            () async => const ServerAddress(
               id: 'server',
               libraryId: 'lib',
               label: 'Test',

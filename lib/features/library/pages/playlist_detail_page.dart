@@ -478,7 +478,6 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     }
     final cache = ref.read(metadataCacheRepositoryProvider);
     final libraryId = ref.read(authStateProvider).currentLibrary?.id ?? '';
-    final ensureAddress = ref.read(ensureActiveAddressProvider.future);
 
     final songCount = latestPlaylist.songs?.length ?? 0;
     final indexes =
@@ -492,7 +491,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     final mutationToken = ++_mutationGeneration;
     setState(() => _isRemovingSongs = true);
     try {
-      await ensureAddress;
+      await ref.read(ensureActiveAddressProvider)();
       if (!_isCurrentMutation(mutationToken, playlist.id)) return;
       await repository.updatePlaylist(
         playlistId: playlist.id,
@@ -711,7 +710,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     }
 
     try {
-      await ref.read(ensureActiveAddressProvider.future);
+      await ref.read(ensureActiveAddressProvider)();
       await repository.updatePlaylist(
         playlistId: playlist.id,
         name: formResult.name,
@@ -745,7 +744,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     if (!confirmed || !mounted) return;
 
     try {
-      await ref.read(ensureActiveAddressProvider.future);
+      await ref.read(ensureActiveAddressProvider)();
       await repository.deletePlaylist(playlist.id);
       ref.invalidate(playlistsProvider);
       ref.invalidate(playlistDetailProvider(playlist.id));

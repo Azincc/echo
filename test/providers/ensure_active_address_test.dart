@@ -39,17 +39,12 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await expectLater(
-        container.read(ensureActiveAddressProvider.future),
-        throwsStateError,
-      );
-      expect(container.read(ensureActiveAddressProvider).hasError, isTrue);
+      final ensureAddress = container.read(ensureActiveAddressProvider);
+      await expectLater(ensureAddress(), throwsStateError);
 
       final healthy = _route.copyWith(status: ServerAddressStatus.ok);
       pool.activeAddress = healthy;
-      // A user retries on a later frame while connectivity stays unchanged.
-      await container.pump();
-      expect(await container.read(ensureActiveAddressProvider.future), healthy);
+      expect(await ensureAddress(), healthy);
     },
   );
 }

@@ -26,8 +26,8 @@ void main() {
     final container = ProviderContainer(
       overrides: <Override>[
         musicRepositoryProvider.overrideWithValue(repository),
-        ensureActiveAddressProvider.overrideWith(
-          (ref) async => ServerAddress(
+        ensureActiveAddressProvider.overrideWithValue(
+          () async => ServerAddress(
             id: 'server-1',
             libraryId: 'library-1',
             label: 'Test server',

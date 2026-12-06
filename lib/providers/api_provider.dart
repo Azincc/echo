@@ -49,30 +49,23 @@ final probingAddressIdsProvider = StateProvider<Set<String>>((ref) => const {});
 final completedAddressProbeProvider =
     StateProvider<({String libraryId, int round})?>((ref) => null);
 
-/// Ensure an active address is ready before making network requests.
-final ensureActiveAddressProvider = FutureProvider.autoDispose<ServerAddress>((
+/// Each request waits for the current library's probe. The pool shares the
+/// in-flight probe and publishes the active address as part of completing it.
+final ensureActiveAddressProvider = Provider<Future<ServerAddress> Function()>((
   ref,
-) async {
-  final pending = ref.keepAlive();
-  try {
-    ref.watch(activeLibrarySynchronizerProvider);
-    ref.watch(
-      activeAddressProvider.select(
-        (address) => (address?.routeIdentity, address?.status),
-      ),
-    );
-    final pool = ref.watch(addressPoolProvider);
+) {
+  return () async {
+    ref.read(activeLibrarySynchronizerProvider);
+    final pool = ref.read(addressPoolProvider);
     if (pool.addresses.isEmpty && ref.read(librariesProvider).isLoading) {
-      await ref.watch(librariesProvider.future);
+      await ref.read(librariesProvider.future);
       ref.read(activeLibrarySynchronizerProvider);
     }
     final ready = await pool.waitForReadyAddress();
     if (ready != null) return ready;
     Logger.errorWithTag('API', 'failed to acquire active server address');
     throw StateError('No active server address available');
-  } finally {
-    pending.close();
-  }
+  };
 });
 
 final autoFallbackProvider = StateNotifierProvider<AutoFallbackNotifier, bool>(

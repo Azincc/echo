@@ -742,7 +742,7 @@ class _AddToPlaylistSheet extends ConsumerWidget {
                     }
 
                     try {
-                      await ref.read(ensureActiveAddressProvider.future);
+                      await ref.read(ensureActiveAddressProvider)();
                       await repository.updatePlaylist(
                         playlistId: playlist.id,
                         songIdsToAdd: <String>[song.id],

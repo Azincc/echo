@@ -1276,7 +1276,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final pool = _ref.read(addressPoolProvider);
     try {
       if (pool.addresses.isEmpty) {
-        await _ref.read(ensureActiveAddressProvider.future);
+        await _ref.read(ensureActiveAddressProvider)();
         if (!mounted || session != _playDebugSession) return null;
       }
       final route = pool.readyAddress ?? await pool.waitForReadyAddress();

@@ -58,7 +58,7 @@ class _SearchResultsListState extends ConsumerState<SearchResultsList> {
     try {
       final repository = ref.read(musicRepositoryProvider);
       if (repository == null) throw StateError('没有可用的音乐库');
-      await ref.read(ensureActiveAddressProvider.future);
+      await ref.read(ensureActiveAddressProvider)();
       if (!mounted) return;
       final result = await repository.searchCategoryPage(
         query: widget.query,

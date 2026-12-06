@@ -140,8 +140,8 @@ Future<void> _pumpPage(
         libraryRepositoryProvider.overrideWithValue(libraryRepository),
         playerProvider.overrideWith((ref) => player),
         playlistRepositoryProvider.overrideWithValue(playlistRepository),
-        ensureActiveAddressProvider.overrideWith(
-          (ref) async => ServerAddress(
+        ensureActiveAddressProvider.overrideWithValue(
+          () async => ServerAddress(
             id: 'server-1',
             libraryId: 'library-1',
             label: 'Test server',

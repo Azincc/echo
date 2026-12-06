@@ -64,7 +64,7 @@ Future<T> _fetchWithCacheFallback<T>({
   required T emptyValue,
 }) async {
   try {
-    await ref.read(ensureActiveAddressProvider.future);
+    await ref.read(ensureActiveAddressProvider)();
     final data = await fetch();
     await cacheWrite(data);
     ref.read(failedProvider.notifier).state = false;
@@ -218,7 +218,7 @@ final allSongsProvider = FutureProvider.autoDispose<List<Song>>((ref) async {
   var disposed = false;
   ref.onDispose(() => disposed = true);
   try {
-    await ref.read(ensureActiveAddressProvider.future);
+    await ref.read(ensureActiveAddressProvider)();
     if (disposed) return [];
     final songs = await repository.getAllSongs(isCancelled: () => disposed);
     if (disposed) return [];
@@ -309,7 +309,7 @@ final topSongsByArtistProvider = FutureProvider.autoDispose
       }
 
       try {
-        await ref.read(ensureActiveAddressProvider.future);
+        await ref.read(ensureActiveAddressProvider)();
         final songs = await repository.getTopSongs(artistName);
         ref
                 .read(topSongsByArtistLoadFailedProvider(artistName).notifier)
@@ -346,7 +346,7 @@ final searchProvider = FutureProvider.autoDispose.family<SearchResult, String>((
     return emptyResult;
   }
   try {
-    await ref.read(ensureActiveAddressProvider.future);
+    await ref.read(ensureActiveAddressProvider)();
     final result = await repository.search(
       query: query,
       artistCount: SearchCategory.artist.pageSize,

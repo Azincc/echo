@@ -38,7 +38,7 @@ final playlistsProvider = FutureProvider.autoDispose<List<Playlist>>((
     return [];
   }
   try {
-    await ref.read(ensureActiveAddressProvider.future);
+    await ref.read(ensureActiveAddressProvider)();
     final playlists = await repository.getPlaylists();
     await cache.cachePlaylists(libraryId, playlists);
     ref.read(playlistsLoadFailedProvider.notifier).state = false;
@@ -86,7 +86,7 @@ final playlistDetailProvider = FutureProvider.autoDispose.family<Playlist?, Stri
     return null;
   }
   try {
-    await ref.read(ensureActiveAddressProvider.future);
+    await ref.read(ensureActiveAddressProvider)();
     final playlist = await repository.getPlaylist(playlistId);
     if (playlist != null) {
       await cache.cachePlaylistDetail(libraryId, playlist);

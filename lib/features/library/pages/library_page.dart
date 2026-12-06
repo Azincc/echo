@@ -202,7 +202,7 @@ class _LibraryPlaylistsSectionState
     if (formResult == null) return;
 
     try {
-      await ref.read(ensureActiveAddressProvider.future);
+      await ref.read(ensureActiveAddressProvider)();
       final created = await repository.createPlaylist(name: formResult.name);
       if (created == null) {
         NetworkErrorNotifier.show('创建歌单失败');
@@ -259,7 +259,7 @@ class _LibraryPlaylistsSectionState
     }
 
     try {
-      await ref.read(ensureActiveAddressProvider.future);
+      await ref.read(ensureActiveAddressProvider)();
       await repository.updatePlaylist(
         playlistId: playlist.id,
         name: formResult.name,
@@ -297,7 +297,7 @@ class _LibraryPlaylistsSectionState
     if (!confirmed) return;
 
     try {
-      await ref.read(ensureActiveAddressProvider.future);
+      await ref.read(ensureActiveAddressProvider)();
       await repository.deletePlaylist(playlist.id);
       ref.invalidate(playlistsProvider);
       ref.invalidate(playlistDetailProvider(playlist.id));
@@ -350,7 +350,7 @@ class _LibraryPlaylistsSectionState
     }
 
     try {
-      await ref.read(ensureActiveAddressProvider.future);
+      await ref.read(ensureActiveAddressProvider)();
       final detail = await repository.getPlaylist(playlist.id);
       final songs = detail?.songs ?? const <Song>[];
       if (songs.isEmpty) {

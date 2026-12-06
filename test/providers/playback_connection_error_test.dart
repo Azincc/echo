@@ -5,6 +5,7 @@ import 'package:echoes/core/network/address_pool.dart';
 import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/providers/player/playback_connection_error.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -61,6 +62,17 @@ void main() {
     );
     expect(
       isPlaybackConnectionError(PlayerException(-1009, 'Offline')),
+      isTrue,
+    );
+    expect(
+      isPlaybackConnectionError(PlatformException(code: 'networkError')),
+      isTrue,
+    );
+    expect(isPlaybackConnectionError(PlayerException(9999999, '网络错误')), isTrue);
+    expect(
+      isPlaybackConnectionError(
+        PlayerException(1, 'Failed to resolve hostname'),
+      ),
       isTrue,
     );
     expect(

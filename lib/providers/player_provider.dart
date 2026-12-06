@@ -179,6 +179,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   String? _pendingRetrySongId;
   bool _pendingRetryIsPreview = false;
   bool _pendingRetryAutoPlay = true;
+  Timer? _playbackRetryTimer;
+  int _retryDelaySeconds = 3;
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   late final FavoriteScrobbleHandler _favoriteHandler;
@@ -296,6 +298,20 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       return;
     }
     _audioPlayer = player;
+    player.playbackEventStream.listen(
+      (event) {
+        // The desktop media_kit backend reports a broken stream as idle.
+        if (event.processingState == ProcessingState.idle && _playRequested) {
+          _handleStreamInterruption();
+        }
+      },
+      onError: (Object error) {
+        if (isPlaybackConnectionError(error) ||
+            isAmbiguousPlaybackSourceError(error)) {
+          _handleStreamInterruption();
+        }
+      },
+    );
 
     // 监听播放状态
     player.playingStream.listen((isPlaying) {
@@ -324,7 +340,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     // 监听播放进度
     player.positionStream.listen((position) {
       if (mounted) _checkSleepDeadline();
-      if (!mounted || _restoredSourcePending || state.currentSong == null) {
+      if (!mounted || !_hasCurrentLoadedSource) {
         return;
       }
 
@@ -372,7 +388,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     // 监听缓冲进度（仅在在线流式播放且非 LockCachingAudioSource 模式下使用）
     player.bufferedPositionStream.listen((buffered) {
       if (mounted &&
-          !_restoredSourcePending &&
+          _hasCurrentLoadedSource &&
           _downloadProgressSubscription == null) {
         if (_shouldPreserveSeekPosition()) return;
         // 本地文件（下载/缓存）的 bufferedPositionStream 仅反映解码缓冲窗口，
@@ -390,51 +406,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
     });
     // 监听总时长
-    player.durationStream.listen((duration) {
-      if (mounted && !_restoredSourcePending) {
-        if (duration != null && duration > Duration.zero) {
-          if (_shouldPreserveSeekPosition() && _seekByReloadStream) {
-            _playDbg(
-              'durationStream ignored during reload seek duration=$duration '
-              'song=${state.currentSong?.id}',
-            );
-            return;
-          }
-          // A timeOffset stream may expose either the remaining duration or
-          // the original X-Content-Duration. The song timeline is already
-          // known, so do not replace it with a source-relative duration.
-          if (_sourcePositionOffset > Duration.zero &&
-              state.duration > Duration.zero) {
-            _loggedDurationUnavailableForSong = false;
-            _playDbg(
-              'durationStream kept logical duration=${state.duration} '
-              'sourceDuration=$duration offset=$_sourcePositionOffset '
-              'song=${state.currentSong?.id}',
-            );
-            return;
-          }
-          // 如果流能提供时长，优先使用流的时长（更准确）
-          state = state.copyWith(
-            duration: _sourcePositionOffset > Duration.zero
-                ? duration + _sourcePositionOffset
-                : duration,
-          );
-          _loggedDurationUnavailableForSong = false;
-          _playDbg(
-            'durationStream duration=$duration song=${state.currentSong?.id}',
-          );
-        } else {
-          if (!_loggedDurationUnavailableForSong && state.currentSong != null) {
-            _loggedDurationUnavailableForSong = true;
-            _playDbg(
-              'durationStream unavailable duration=$duration '
-              'song=${state.currentSong?.id}',
-            );
-          }
-        }
-      }
-      // 如果 duration 为 null 或 0，保持使用歌曲元数据的时长
-    });
+    player.durationStream.listen(_updateSourceDuration);
 
     // 监听播放完成
     player.playerStateStream.listen((playerState) {
@@ -512,6 +484,50 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     ]);
   }
 
+  void _updateSourceDuration(Duration? duration) {
+    if (!mounted || !_hasCurrentLoadedSource) return;
+    if (duration != null && duration > Duration.zero) {
+      if (_shouldPreserveSeekPosition() && _seekByReloadStream) {
+        _playDbg(
+          'durationStream ignored during reload seek duration=$duration '
+          'song=${state.currentSong?.id}',
+        );
+        return;
+      }
+      // A timeOffset stream may expose either the remaining duration or
+      // the original X-Content-Duration. The song timeline is already
+      // known, so do not replace it with a source-relative duration.
+      if (_sourcePositionOffset > Duration.zero &&
+          state.duration > Duration.zero) {
+        _loggedDurationUnavailableForSong = false;
+        _playDbg(
+          'durationStream kept logical duration=${state.duration} '
+          'sourceDuration=$duration offset=$_sourcePositionOffset '
+          'song=${state.currentSong?.id}',
+        );
+        return;
+      }
+      // 如果流能提供时长，优先使用流的时长（更准确）
+      state = state.copyWith(
+        duration: _sourcePositionOffset > Duration.zero
+            ? duration + _sourcePositionOffset
+            : duration,
+      );
+      _loggedDurationUnavailableForSong = false;
+      _playDbg(
+        'durationStream duration=$duration song=${state.currentSong?.id}',
+      );
+    } else {
+      if (!_loggedDurationUnavailableForSong && state.currentSong != null) {
+        _loggedDurationUnavailableForSong = true;
+        _playDbg(
+          'durationStream unavailable duration=$duration '
+          'song=${state.currentSong?.id}',
+        );
+      }
+    }
+  }
+
   void _initConnectivityRetryHandling() {
     final connectivityMonitor = _ref.read(connectivityMonitorProvider);
     _lastObservedNetworkType = connectivityMonitor.currentNetworkType;
@@ -544,16 +560,67 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _pendingRetrySongId = song.id;
     _pendingRetryIsPreview = isPreview;
     _pendingRetryAutoPlay = autoPlay;
+    _playbackRetryTimer?.cancel();
+    // A stream can time out while ping continues to succeed on the only route.
+    // In that case there will be no address or connectivity change to wake us.
+    if (!isPreview &&
+        _ref.read(connectivityMonitorProvider).observedNetworkType !=
+            NetworkType.none) {
+      _playbackRetryTimer = Timer(Duration(seconds: _retryDelaySeconds), () {
+        if (!mounted ||
+            _ref.read(connectivityMonitorProvider).observedNetworkType ==
+                NetworkType.none) {
+          return;
+        }
+        unawaited(_retryCurrentPlaybackIfNeeded('stream retry timer'));
+      });
+      _retryDelaySeconds = min(60, 2 * _retryDelaySeconds);
+    }
     _playDbg(
       'schedule reconnect retry song=${song.id} preview=$isPreview '
       'autoPlay=$autoPlay network=$_lastObservedNetworkType',
     );
   }
 
+  bool get _hasCurrentLoadedSource =>
+      _loadedSourceSongId != null &&
+      _loadedSourceSongId == state.currentSong?.id;
+
+  void _handleStreamInterruption() {
+    if (!mounted ||
+        !_hasCurrentLoadedSource ||
+        _loadedPlaybackSession != _playDebugSession ||
+        _currentStreamUrl == null) {
+      return;
+    }
+    final song = state.currentSong!;
+    _invalidateLoadedSource(reason: 'stream_interrupted');
+    _replaceDownloadProgressSubscription(null);
+    state = state.copyWith(
+      isPlaying: false,
+      processingState: ProcessingState.idle,
+    );
+    // Leave the event stream callback before asking just_audio to emit a stop.
+    final session = _playDebugSession;
+    _audioStopped = Future.microtask(() async {
+      if (mounted && session == _playDebugSession) await _audioPlayer?.stop();
+    });
+    if (_playRequested) {
+      _scheduleCurrentPlaybackRetry(
+        song: song,
+        isPreview: song.isPreview,
+        autoPlay: true,
+      );
+    }
+  }
+
   void _clearCurrentPlaybackRetry({
     String? reason,
     bool preserveRetrying = false,
   }) {
+    _playbackRetryTimer?.cancel();
+    _playbackRetryTimer = null;
+    if (!preserveRetrying) _retryDelaySeconds = 3;
     final hadRetryState =
         _retryCurrentPlaybackOnReconnect ||
         _retryingCurrentPlayback ||
@@ -616,6 +683,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         index: retryIndex,
         autoPlay: retryAutoPlay,
         startPosition: state.position,
+        onNetworkFailure: (_) {},
       );
     } catch (e) {
       Logger.warnWithTag(
@@ -641,6 +709,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     void Function(String) onNetworkFailure = NetworkErrorNotifier.showPassive,
   }) async {
     if (_sessionLibraryId == null) return;
+    _clearCurrentPlaybackRetry(
+      reason: 'play_song_started',
+      preserveRetrying: _retryingCurrentPlayback,
+    );
     _playRequested = autoPlay;
     final fromAlbum =
         albumQueue ?? (identical(queue, state.queue) && state.albumQueue);
@@ -678,10 +750,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _transportRequestGeneration += 1;
     bool isCurrentSession() =>
         _isPlaybackContextCurrent(session: debugSession, songId: song.id);
-    _clearCurrentPlaybackRetry(
-      reason: 'play_song_started',
-      preserveRetrying: _retryingCurrentPlayback,
-    );
+    var triedOnlineTranscode = false;
     try {
       _seekDbg(
         'playSong start song=${song.id} title="${song.title}" '
@@ -697,11 +766,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       // 淡出当前歌曲（如果启用了淡入淡出）
       await _fadeOut();
       if (_playDebugSession != debugSession) return;
-      if (!autoPlay) {
+      if (_audioPlayer?.playing == true) {
         await _audioPlayer?.pause();
         if (_playDebugSession != debugSession) return;
-        _cancelFade();
       }
+      if (!autoPlay) _cancelFade();
 
       _downloadProgressSubscription?.cancel();
       _downloadProgressSubscription = null;
@@ -734,6 +803,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         albumQueue: liveIndex == null ? fromAlbum : state.albumQueue,
         queue: liveIndex == null ? playQueue : state.queue,
         currentIndex: liveIndex ?? playIndex,
+        isPlaying: false,
+        bufferedPosition: Duration.zero,
         position: startPosition,
         duration: initialDuration, // 使用歌曲元数据的时长
         currentBitRateKbps: 0,
@@ -868,6 +939,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
       // 3. 流式播放（边播边缓存）
       final format = _needsTranscoding(song.suffix);
+      triedOnlineTranscode = format != null;
       final maxBitRate = effectiveQuality == AudioQualityLevel.original
           ? null
           : effectiveQuality.maxBitRate ?? (format == null ? null : 320);
@@ -883,8 +955,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (!isCurrentSession() || error is PlayerInterruptedException) return;
       _pendingQueueIndex = null;
       var failure = error;
-      if (error is! PlaybackRouteUnavailable &&
-          _needsTranscoding(song.suffix) == null) {
+      if (error is! PlaybackRouteUnavailable && !triedOnlineTranscode) {
         // The source itself failed (for example a decoder error). A route retry
         // has already used the original encoding and cache policy.
         Logger.info('Original source failed, retrying with MP3 transcoding');
@@ -896,7 +967,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             format: 'mp3',
             maxBitRate: 320,
             autoPlay: autoPlay,
-            compatibilityTranscode: true,
           );
           return;
         } catch (error) {
@@ -906,11 +976,21 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (!isCurrentSession() || failure is PlayerInterruptedException) return;
       Logger.warn('Failed to play song ${song.id}', failure);
       if (failure is PlaybackRouteUnavailable) {
-        _scheduleCurrentPlaybackRetry(
-          song: song,
-          isPreview: false,
-          autoPlay: autoPlay,
+        if (_audioPlayer?.audioSource != null) {
+          await _audioPlayer?.stop();
+          if (!isCurrentSession()) return;
+        }
+        state = state.copyWith(
+          isPlaying: false,
+          processingState: ProcessingState.idle,
         );
+        if (!autoPlay || _playRequested) {
+          _scheduleCurrentPlaybackRetry(
+            song: song,
+            isPreview: false,
+            autoPlay: autoPlay,
+          );
+        }
         onNetworkFailure('音频流连接中断，等待重新连接');
       } else {
         ToastNotifier.show('无法播放《${song.title}》');
@@ -925,7 +1005,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     required String? format,
     required int? maxBitRate,
     required bool autoPlay,
-    bool compatibilityTranscode = false,
   }) async {
     bool isCurrent() =>
         _isPlaybackContextCurrent(session: session, songId: song.id);
@@ -972,20 +1051,20 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           LockCachingAudioSource? cachedSource;
           String? cachePath;
           if (cache) {
-            cachePath = await _ref
-                .read(audioCacheServiceProvider)
-                .getCacheFilePath(
-                  songId: song.id,
-                  libraryId: libraryId,
-                  quality: compatibilityTranscode
-                      ? AudioQualityLevel.high
-                      : quality,
-                );
-            if (!isCurrent()) return false;
+            if (cacheOriginal) {
+              cachePath = await _ref
+                  .read(audioCacheServiceProvider)
+                  .getCacheFilePath(
+                    songId: song.id,
+                    libraryId: libraryId,
+                    quality: quality,
+                  );
+              if (!isCurrent()) return false;
+            }
             // ignore: experimental_member_use
             cachedSource = LockCachingAudioSource(
               Uri.parse(url),
-              cacheFile: fileForPath(cachePath),
+              cacheFile: cachePath == null ? null : fileForPath(cachePath),
             );
           }
           final source = cachedSource;
@@ -994,10 +1073,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             label: cache ? 'lock_cache' : 'direct_stream',
             ownsSource: isCurrent,
             setSource: (player) async {
-              if (source == null) {
-                await player.setUrl(url);
+              final loading = source == null
+                  ? player.setUrl(url)
+                  : player.setAudioSource(source);
+              // media_kit can enter idle on a connection error without
+              // completing the native load future.
+              if (!kIsWeb &&
+                  (defaultTargetPlatform == TargetPlatform.windows ||
+                      defaultTargetPlatform == TargetPlatform.linux)) {
+                await loading.timeout(const Duration(seconds: 30));
               } else {
-                await player.setAudioSource(source);
+                await loading;
               }
             },
           );
@@ -1053,9 +1139,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
     if (!ready || !isCurrent()) return;
     await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
-    if (!isCurrent()) return;
+    if (!isCurrent() || !_hasCurrentLoadedSource) return;
     await _applyPendingSeekIfNeeded();
-    if (!isCurrent()) return;
+    if (!isCurrent() || !_hasCurrentLoadedSource) return;
     state = state.copyWith(
       currentQuality: quality,
       playbackSource: PlaybackSource.stream,
@@ -1349,9 +1435,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _checkSleepDeadline();
     if (player == null || !_playRequested) return;
     if (fadeIn) _volume.fadeIn(_halfCrossfade);
+    final generation = _sourceGeneration;
     unawaited(
       player.play().catchError((error) {
         Logger.warn('Failed to start playback', error);
+        if (generation == _sourceGeneration &&
+            (isPlaybackConnectionError(error) ||
+                isAmbiguousPlaybackSourceError(error))) {
+          _handleStreamInterruption();
+        }
       }),
     );
   }
@@ -1506,10 +1598,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _transportRequestGeneration += 1;
     bool isCurrentSession() =>
         _isPlaybackContextCurrent(session: debugSession, songId: song.id);
-    _clearCurrentPlaybackRetry(
-      reason: 'play_preview_started',
-      preserveRetrying: _retryingCurrentPlayback,
-    );
 
     late final Song resolvedSong;
     try {
@@ -1532,11 +1620,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final previewHeaders = resolvedSong.previewRequestHeaders;
     await _fadeOut();
     if (_playDebugSession != debugSession) return;
-    if (!autoPlay) {
+    if (_audioPlayer?.playing == true) {
       await _audioPlayer?.pause();
       if (_playDebugSession != debugSession) return;
-      _cancelFade();
     }
+    if (!autoPlay) _cancelFade();
 
     _downloadProgressSubscription?.cancel();
     _downloadProgressSubscription = null;
@@ -1573,6 +1661,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final playIndex = previewQueue.index;
     state = state.copyWith(
       currentSong: resolvedSong,
+      isPlaying: false,
+      bufferedPosition: Duration.zero,
       albumQueue: liveIndex == null ? albumQueue : state.albumQueue,
       queue: playQueue,
       currentIndex: playIndex,
@@ -1615,9 +1705,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         seekByReloadStream: false,
       );
       await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
-      if (!isCurrentSession()) return;
+      if (!isCurrentSession() || !_hasCurrentLoadedSource) return;
       await _applyPendingSeekIfNeeded();
-      if (!isCurrentSession()) return;
+      if (!isCurrentSession() || !_hasCurrentLoadedSource) return;
       state = state.copyWith(
         currentQuality: AudioQualityLevel.original,
         playbackSource: PlaybackSource.stream,
@@ -1698,6 +1788,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// 暂停（带淡出）
   Future<void> pause() async {
     _playRequested = false;
+    _clearCurrentPlaybackRetry(reason: 'user_paused');
     final playbackSession = _playDebugSession;
     final transport = ++_transportRequestGeneration;
     await _fadeOut();
@@ -1718,7 +1809,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _playRequested = true;
     final completed =
         _audioPlayer?.processingState == ProcessingState.completed;
-    if (_restoredSourcePending || _loadedSourceSongId != song.id || completed) {
+    if (_restoredSourcePending ||
+        _loadedSourceSongId != song.id ||
+        _audioPlayer?.processingState == ProcessingState.idle ||
+        completed) {
       return playSong(
         song,
         queue: state.queue,
@@ -1967,7 +2061,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   bool _previewConnectionFailed(Object error) {
     if (isPlaybackConnectionError(error)) return true;
     // A library ping cannot verify an external preview server.
-    return isAndroidPlaybackSourceError(error) &&
+    return isAmbiguousPlaybackSourceError(error) &&
         _ref.read(connectivityMonitorProvider).observedNetworkType ==
             NetworkType.none;
   }
@@ -2906,12 +3000,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       final streamFormat = _currentStreamFormat;
       final streamMaxBitRate = _currentStreamMaxBitRate;
       final wasUsingLockCachingSource = _usingLockCachingSource;
-      final reloadUrl = _apiClient.getStreamUrl(
-        songId,
-        maxBitRate: streamMaxBitRate,
-        format: streamFormat,
-        timeOffset: seekTarget.serverOffset.inSeconds,
-      );
       _seekDbg(
         'seek reload-stream song=$songId '
         'target=$target serverOffset=${seekTarget.serverOffset} '
@@ -2920,6 +3008,19 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         'lockCache=$wasUsingLockCachingSource',
       );
       try {
+        final route = await _ensureActiveAddressForPlayback(
+          session: _playDebugSession,
+          reason: 'seek_reload',
+        );
+        if (!isCurrentSeek()) return;
+        if (route == null) throw const PlaybackRouteUnavailable();
+        final reloadUrl = _apiClient.getStreamUrl(
+          songId,
+          baseUrl: route.url,
+          maxBitRate: streamMaxBitRate,
+          format: streamFormat,
+          timeOffset: seekTarget.serverOffset.inSeconds,
+        );
         var reloadedWithLockCaching = false;
         final sourceReady = await _replaceLoadedSource(
           songId: songId,
@@ -3327,6 +3428,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     _loadedSourceSongId = songId;
     _loadedPlaybackSession = _playDebugSession;
+    _updateSourceDuration(player.duration);
     // Metadata or settings may have changed while the decoder was loading.
     _updateTargetVolume(
       _ref.read(replayGainSettingsProvider),
@@ -3425,7 +3527,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _positionPollTimer?.cancel();
     _positionPollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (!mounted) return;
-      if (state.currentSong == null || _restoredSourcePending) return;
+      if (!_hasCurrentLoadedSource) return;
       if (_shouldPreserveSeekPosition()) {
         return;
       }
@@ -3593,6 +3695,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _persistPlaybackSession();
     _positionPollTimer?.cancel();
     _sleepWakeup?.cancel();
+    _playbackRetryTimer?.cancel();
     _volume.dispose();
     _downloadProgressSubscription?.cancel();
     _networkTypeSubscription?.cancel();

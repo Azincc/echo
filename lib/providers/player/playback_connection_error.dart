@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../core/network/address_pool.dart';
@@ -33,7 +34,7 @@ Future<bool> loadWithPlaybackRouteRecovery({
       return await load(attemptedRoute) && stillCurrent();
     } catch (error) {
       if (!stillCurrent()) return false;
-      final ambiguous = isAndroidPlaybackSourceError(error);
+      final ambiguous = isAmbiguousPlaybackSourceError(error);
       if (!ambiguous && !isPlaybackConnectionError(error)) rethrow;
       if (isOffline()) throw const PlaybackRouteUnavailable();
 
@@ -74,12 +75,32 @@ Future<bool> loadWithPlaybackRouteRecovery({
   throw const PlaybackRouteUnavailable();
 }
 
-bool isAndroidPlaybackSourceError(Object error) =>
-    !kIsWeb &&
-    defaultTargetPlatform == TargetPlatform.android &&
-    error is PlayerException &&
-    error.code == 0 &&
-    error.message?.trim().toLowerCase() == 'source error';
+// Loading raises PlayerException, whereas the event channel can forward
+// PlatformException directly after the source has started playing.
+(String, String)? _nativeError(Object error) => switch (error) {
+  PlayerException() => (
+    '${error.code}',
+    error.message?.toLowerCase().trim() ?? '',
+  ),
+  PlatformException() => (
+    error.code.toLowerCase(),
+    error.message?.toLowerCase().trim() ?? '',
+  ),
+  _ => null,
+};
+
+bool isAmbiguousPlaybackSourceError(Object error) {
+  final details = _nativeError(error);
+  if (kIsWeb || details == null) return false;
+  final (code, message) = details;
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return code == '0' && message == 'source error';
+  }
+  return (defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.windows) &&
+      (message.startsWith('failed to open http://') ||
+          message.startsWith('failed to open https://'));
+}
 
 /// Only transport failures warrant checking other music-server routes.
 bool isPlaybackConnectionError(Object error) {
@@ -94,23 +115,25 @@ bool isPlaybackConnectionError(Object error) {
       _ => false,
     };
   }
-  if (error is! PlayerException) return false;
-  if (kIsWeb) return error.code == 2; // MediaError.MEDIA_ERR_NETWORK.
+  final details = _nativeError(error);
+  if (details == null) return false;
+  final (code, message) = details;
+  if (kIsWeb) return code == '2'; // MediaError.MEDIA_ERR_NETWORK.
+  if (code == 'networkerror') return true; // Windows MediaPlayerError.
   // NSURLError transport failures and Media3's explicit network I/O codes.
   // Older Android players use code 0 for every source error, including 404s.
   if (const {
-    -1001,
-    -1003,
-    -1004,
-    -1005,
-    -1006,
-    -1009,
-    2001,
-    2002,
-  }.contains(error.code)) {
+    '-1001',
+    '-1003',
+    '-1004',
+    '-1005',
+    '-1006',
+    '-1009',
+    '2001',
+    '2002',
+  }.contains(code)) {
     return true;
   }
-  final message = error.message?.toLowerCase() ?? '';
   return const [
     'connection refused',
     'connection reset',
@@ -118,5 +141,13 @@ bool isPlaybackConnectionError(Object error) {
     'network is unreachable',
     'failed host lookup',
     'unable to resolve host',
+    'failed to resolve hostname',
+    'temporary failure in name resolution',
+    'network timeout',
+    'no route to host',
+    '网络错误',
+    '网络连接已断开',
+    '连接超时',
+    '无法连接到服务器',
   ].any(message.contains);
 }

@@ -19,6 +19,7 @@ import 'package:echoes/providers/audio_quality_provider.dart';
 import 'package:echoes/providers/auth_provider.dart';
 import 'package:echoes/providers/download_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
+import 'package:echoes/providers/listening_time_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:flutter/foundation.dart';
@@ -64,7 +65,11 @@ class _Client extends SubsonicApiClient {
 
 // Keep both just_audio and its cache proxy in the path. Only the native
 // decoder is replaced, at the channel where ExoPlayer reports a source error.
-void _installDecoder(void Function(Uri source) load) {
+void _installDecoder(
+  void Function(Uri source) load, {
+  void Function(MockStreamHandlerEventSink)? onListen,
+  void Function(String)? onCommand,
+}) {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const prefix = 'com.ryanheise.just_audio';
@@ -76,7 +81,12 @@ void _installDecoder(void Function(Uri source) load) {
       MockStreamHandlerEventSink? events;
       messenger.setMockStreamHandler(
         EventChannel('$prefix.events.$id'),
-        MockStreamHandler.inline(onListen: (_, sink) => events = sink),
+        MockStreamHandler.inline(
+          onListen: (_, sink) {
+            events = sink;
+            onListen?.call(sink);
+          },
+        ),
       );
       messenger.setMockStreamHandler(
         EventChannel('$prefix.data.$id'),
@@ -85,6 +95,7 @@ void _installDecoder(void Function(Uri source) load) {
       messenger.setMockMethodCallHandler(MethodChannel('$prefix.methods.$id'), (
         method,
       ) async {
+        onCommand?.call(method.method);
         if (method.method == 'load') {
           load(Uri.parse(method.arguments['audioSource']['uri'] as String));
           events!.success({
@@ -102,6 +113,49 @@ void _installDecoder(void Function(Uri source) load) {
     }
     return {};
   });
+}
+
+Future<ProviderContainer> _openPlayerContainer({
+  required MusicLibrary library,
+  required _Connectivity connectivity,
+  required AddressPool pool,
+  required _Client client,
+  required _Cache cache,
+  required AudioQualityLevel quality,
+}) async {
+  final libraries = _Libraries();
+  when(libraries.watchLibraries).thenAnswer((_) => Stream.value([library]));
+  final downloads = _Downloads();
+  when(
+    () => downloads.getDownloadedPath(any(), library.id),
+  ).thenAnswer((_) async => null);
+  when(
+    () => cache.getCachedPath(
+      songId: any(named: 'songId'),
+      libraryId: library.id,
+      quality: quality,
+    ),
+  ).thenAnswer((_) async => null);
+  final music = _Music();
+  when(() => music.getSong(any())).thenAnswer((_) async => null);
+  final container = ProviderContainer(
+    overrides: [
+      libraryRepositoryProvider.overrideWithValue(libraries),
+      connectivityMonitorProvider.overrideWithValue(connectivity),
+      addressPoolProvider.overrideWithValue(pool),
+      subsonicApiClientProvider.overrideWithValue(client),
+      musicRepositoryProvider.overrideWithValue(music),
+      downloadServiceProvider.overrideWithValue(downloads),
+      audioCacheServiceProvider.overrideWithValue(cache),
+      effectiveQualityProvider.overrideWithValue(quality),
+      listeningTimeRecorderProvider.overrideWithValue(
+        ListeningTimeRecorder((_) {}),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  await container.read(librariesProvider.future);
+  return container;
 }
 
 void main() {
@@ -185,10 +239,6 @@ void main() {
           duration: 180,
           bitRate: 1000,
         );
-        final libraries = _Libraries();
-        when(
-          libraries.watchLibraries,
-        ).thenAnswer((_) => Stream.value([library]));
         final connectivity = _Connectivity();
         when(
           () => connectivity.currentNetworkType,
@@ -197,18 +247,7 @@ void main() {
         when(
           () => connectivity.networkTypeStream,
         ).thenAnswer((_) => interfaces.stream);
-        final downloads = _Downloads();
-        when(
-          () => downloads.getDownloadedPath(song.id, library.id),
-        ).thenAnswer((_) async => null);
         final cache = _Cache();
-        when(
-          () => cache.getCachedPath(
-            songId: song.id,
-            libraryId: library.id,
-            quality: quality,
-          ),
-        ).thenAnswer((_) async => null);
         final temp = await Directory.systemTemp.createTemp('echo-route-test-');
         addTearDown(() => temp.delete(recursive: true));
         when(
@@ -218,24 +257,16 @@ void main() {
             quality: quality,
           ),
         ).thenAnswer((_) async => '${temp.path}/track');
-        final music = _Music();
-        when(() => music.getSong(song.id)).thenAnswer((_) async => null);
         final client = _Client(Dio())..setLibrary(library);
         addTearDown(client.dio.close);
-        final container = ProviderContainer(
-          overrides: [
-            libraryRepositoryProvider.overrideWithValue(libraries),
-            connectivityMonitorProvider.overrideWithValue(connectivity),
-            addressPoolProvider.overrideWithValue(pool),
-            subsonicApiClientProvider.overrideWithValue(client),
-            musicRepositoryProvider.overrideWithValue(music),
-            downloadServiceProvider.overrideWithValue(downloads),
-            audioCacheServiceProvider.overrideWithValue(cache),
-            effectiveQualityProvider.overrideWithValue(quality),
-          ],
+        final container = await _openPlayerContainer(
+          library: library,
+          connectivity: connectivity,
+          pool: pool,
+          client: client,
+          cache: cache,
+          quality: quality,
         );
-        addTearDown(container.dispose);
-        await container.read(librariesProvider.future);
         final player = container.read(playerProvider.notifier);
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         await container.pump();
@@ -306,4 +337,117 @@ void main() {
       },
     );
   }
+
+  test(
+    'a broken stream retries on unchanged Wi-Fi and an offline song ignores the old playhead',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      const route = ServerAddress(
+        id: 'a',
+        libraryId: 'home',
+        url: 'https://lan.test',
+        label: 'LAN',
+        priority: 0,
+      );
+      final library = MusicLibrary(
+        id: 'home',
+        name: 'Music',
+        isActive: true,
+        addresses: [route],
+        createdAt: DateTime(2025),
+        updatedAt: DateTime(2025),
+      );
+      final dio = Dio();
+      addTearDown(dio.close);
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'subsonic-response': {'status': 'ok'},
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final pool = AddressPool(dio)..setAddresses([route]);
+      await pool.probeAll();
+      var network = NetworkType.wifi;
+      final connectivity = _Connectivity();
+      when(() => connectivity.currentNetworkType).thenReturn(network);
+      when(() => connectivity.observedNetworkType).thenAnswer((_) => network);
+      when(
+        () => connectivity.networkTypeStream,
+      ).thenAnswer((_) => const Stream.empty());
+      const quality = AudioQualityLevel.standard;
+      final cache = _Cache();
+      final client = _Client(dio)..setLibrary(library);
+      final commands = <String>[];
+      late MockStreamHandlerEventSink events;
+      _installDecoder(
+        (_) {},
+        onListen: (sink) => events = sink,
+        onCommand: commands.add,
+      );
+      final container = await _openPlayerContainer(
+        library: library,
+        connectivity: connectivity,
+        pool: pool,
+        client: client,
+        cache: cache,
+        quality: quality,
+      );
+      final player = container.read(playerProvider.notifier);
+      await container.pump();
+      final first = Song(
+        id: 'first',
+        title: 'First',
+        duration: 180,
+        suffix: 'mp3',
+        bitRate: 160,
+      );
+      await player.playSong(first);
+      events.success({
+        'processingState': 3,
+        'updateTime': DateTime.now().millisecondsSinceEpoch,
+        'updatePosition': 45000000,
+        'bufferedPosition': 45000000,
+        'duration': 180000000,
+        'currentIndex': 0,
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(playerProvider).position.inSeconds, 45);
+
+      events.error(code: 'networkError', message: '网络连接已断开');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(container.read(playerProvider).isPlaying, isFalse);
+      expect(container.read(playerProvider).position.inSeconds, 45);
+      final resumed = Completer<void>();
+      container.listen(playerProvider.select((s) => s.isPlaying), (_, playing) {
+        if (playing && !resumed.isCompleted) resumed.complete();
+      });
+      await resumed.future.timeout(const Duration(seconds: 7));
+      expect(client.urls.length, 2);
+      expect(commands, contains('seek'));
+
+      network = NetworkType.none;
+      final next = Song(id: 'next', title: 'Next', duration: 99);
+      final failures = <String>[];
+      await player.playSong(next, onNetworkFailure: failures.add);
+      await Future<void>.delayed(const Duration(milliseconds: 550));
+      expect(commands, contains('pause'));
+      expect(failures, hasLength(1));
+      final state = container.read(playerProvider);
+      expect(state.currentSong?.id, next.id);
+      expect(state.isPlaying, isFalse);
+      expect(state.position, Duration.zero);
+      expect(state.duration, const Duration(seconds: 99));
+    },
+  );
 }

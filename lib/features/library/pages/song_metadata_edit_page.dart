@@ -222,7 +222,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     }
 
     try {
-      final client = ref.read(gdMusicApiClientProvider);
+      final client = ref.read(externalTrackMediaProvider);
       final songs = await client.searchMetadataCandidates(
         keyword: searchQuery,
         source: source,
@@ -230,7 +230,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
       );
       if (!mounted) return;
       final candidates = songs
-          .map(_candidateFromGdSong)
+          .map(_candidateFromSourceSong)
           .whereType<MetadataCandidate>()
           .toList(growable: false);
       final blankCoverCount = candidates
@@ -280,7 +280,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     _isSearching = _sourceSearching.values.any((loading) => loading);
   }
 
-  MetadataCandidate? _candidateFromGdSong(Song song) {
+  MetadataCandidate? _candidateFromSourceSong(Song song) {
     final source = (song.previewSource ?? '').trim();
     final trackId = (song.previewTrackId ?? '').trim();
     if (source.isEmpty || trackId.isEmpty || song.title.trim().isEmpty) {
@@ -288,7 +288,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     }
     final artist = (song.artist ?? '').trim();
     return MetadataCandidate(
-      source: 'gdstudio_$source',
+      source: source,
       trackId: trackId,
       confidence: 0,
       metadata: EditableSongMetadata(
@@ -1216,7 +1216,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
       final source = candidate.source.trim();
       addOption(
         candidate.metadata.coverUrl,
-        source.isEmpty ? '候选 ${index + 1}' : source,
+        source.isEmpty ? '候选 ${index + 1}' : '${_metadataSourceLabel(source)}封面',
         index,
       );
     }

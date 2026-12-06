@@ -1649,7 +1649,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     late final Song resolvedSong;
     try {
-      resolvedSong = await _resolvePreviewSongForPlayback(song);
+      resolvedSong = await _ref
+          .read(externalTrackMediaProvider)
+          .resolvePreview(song);
     } catch (e) {
       Logger.error('Failed to resolve preview song', e);
       if (_playDebugSession == debugSession) {
@@ -1793,38 +1795,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   /// 试听歌曲可以先作为普通队列项加入；真正轮到播放时再补齐临时 URL。
-  Future<Song> _resolvePreviewSongForPlayback(Song song) async {
-    final existingUrl = song.previewStreamUrl?.trim() ?? '';
-    if (existingUrl.isNotEmpty) return song;
-
-    final source = song.previewSource?.trim() ?? '';
-    final trackId = song.previewTrackId?.trim() ?? '';
-    if (source.isEmpty || trackId.isEmpty) {
-      throw StateError('试听歌曲缺少 source/trackId');
-    }
-
-    final client = _ref.read(gdMusicApiClientProvider);
-    final resolved = await client.resolveSongUrl(
-      source: source,
-      trackId: trackId,
-    );
-
-    var coverUrl = song.previewCoverUrl?.trim();
-    final picId = song.previewPicId?.trim() ?? '';
-    if ((coverUrl == null || coverUrl.isEmpty) && picId.isNotEmpty) {
-      coverUrl = await client.resolveCoverUrl(source: source, picId: picId);
-    }
-
-    return song.copyWith(
-      previewStreamUrl: resolved.url,
-      previewCoverUrl: coverUrl,
-      previewQualityLabel: resolved.qualityLabel,
-      previewRequestHeaders: resolved.requiredHeaders,
-      bitRate: resolved.bitRateKbps,
-      suffix: resolved.suffix ?? song.suffix,
-    );
-  }
-
   /// 播放/暂停
   Future<void> togglePlayPause() async {
     if (state.pauseControlVisible) {

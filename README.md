@@ -215,7 +215,7 @@ test/                         # 单元测试与 Widget 测试
 
 ## 协议
 
-客户端通过 Subsonic / OpenSubsonic API 与 Navidrome 等兼容服务通信。“外部探索”的网易云歌曲和专辑搜索使用当前音乐库的 Embed Service，按管理页设定的顺序访问网易云增强 API 和 GD Studio。选择「专辑」可按专辑收录顺序浏览曲目。试听使用 GD Studio。将歌曲加入离线下载队列后，当前库的 Embed Service 负责把文件写入服务器音乐目录。本机下载保存在设备上。
+客户端通过 Subsonic / OpenSubsonic API 与 Navidrome 等兼容服务通信。“外部探索”的网易云歌曲、专辑、歌单、试听、封面和歌词使用当前音乐库配置的 Embed Service，按管理页设定的顺序访问音源。将歌曲加入离线下载队列后，Embed 会按曲目 ID 获取音频、专辑封面和标签，再把文件写入服务器音乐目录。本机下载保存在设备上。
 
 ## 友情链接
 

@@ -5,13 +5,15 @@ import 'package:dio/dio.dart';
 import '../../../core/utils/lrc_parser.dart';
 import '../../../core/utils/logger.dart';
 import '../../models/lyrics.dart';
+import '../remote/external_track_media.dart';
 import 'lyrics_source.dart';
 
 /// 网易云音乐歌词源
 class NeteaseLyricsSource implements LyricsSource {
   final Dio _dio;
+  final ExternalTrackMedia? _media;
 
-  NeteaseLyricsSource([Dio? dio])
+  NeteaseLyricsSource([Dio? dio, this._media])
     : _dio =
           dio ??
           Dio(
@@ -45,6 +47,40 @@ class NeteaseLyricsSource implements LyricsSource {
 
       final normalizedTitle = _normalizeForMatch(title);
       final normalizedArtist = _normalizeForMatch(artist);
+
+      final media = _media;
+      if (media != null && media.config.isEnabledAndConfigured) {
+        final page = await media.embed.searchExternalTracks(
+          config: media.config,
+          query: '$title $artist',
+          source: 'netease',
+          page: 1,
+          limit: 5,
+        );
+        if (page != null) {
+          final matched = _pickBestMatch(
+            songs: [
+              for (final track in page.songs)
+                {
+                  'id': track.previewTrackId,
+                  'name': track.title,
+                  'artists': [
+                    for (final a in (track.artist ?? '').split(' / '))
+                      {'name': a},
+                  ],
+                  'duration': track.duration,
+                },
+            ],
+            queryTitle: normalizedTitle,
+            queryArtist: normalizedArtist,
+            expectedDuration: duration,
+          );
+          final id = matched?['id'] as String?;
+          if (id == null) return null;
+          final lyric = await media.lyrics('netease', id, id);
+          return _parseLyrics(lyric?.lyric, lyric?.translation);
+        }
+      }
 
       // Step 1: 搜索歌曲获取网易云 ID
       final searchResponse = await _dio.get(
@@ -95,25 +131,27 @@ class NeteaseLyricsSource implements LyricsSource {
       final lyricData = _asMap(lyricResponse.data);
       if (lyricData == null) return null;
 
-      final lyricText = _extractLyricText(lyricData['lrc']);
-      if (lyricText == null || lyricText.isEmpty) return null;
-
-      final parsed = LrcParser.parse(lyricText);
-      final entries = [parsed];
-
-      // 尝试获取翻译歌词
-      final translationText = _extractLyricText(lyricData['tlyric']);
-      if (translationText != null && translationText.isNotEmpty) {
-        final translationParsed = LrcParser.parse(translationText);
-        entries.add(translationParsed);
-      }
-
-      return Lyrics(sourceId: id, entries: entries);
+      return _parseLyrics(
+        _extractLyricText(lyricData['lrc']),
+        _extractLyricText(lyricData['tlyric']),
+      );
     } catch (e) {
       Logger.warn('Netease lyrics fetch failed', e);
     }
 
     return null;
+  }
+
+  Lyrics? _parseLyrics(String? text, String? translation) {
+    if (text == null || text.trim().isEmpty) return null;
+    return Lyrics(
+      sourceId: id,
+      entries: [
+        LrcParser.parse(text),
+        if (translation != null && translation.trim().isNotEmpty)
+          LrcParser.parse(translation),
+      ],
+    );
   }
 
   bool _canSearch({required String title, required String artist}) {

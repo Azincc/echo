@@ -43,6 +43,9 @@ class ExternalPlaylistDetail {
               isPreview: true,
               previewSource: 'netease',
               previewTrackId: id,
+              previewLyricId: song['lyric_id']?.toString() ?? id,
+              previewPicId: song['pic_id']?.toString(),
+              previewCoverUrl: song['cover_url'] as String?,
             );
           })
           .toList(growable: false);

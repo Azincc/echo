@@ -11,6 +11,7 @@ import '../data/sources/lyrics/lyrics_source.dart';
 import '../data/sources/lyrics/subsonic_lyrics_source.dart';
 import '../data/sources/lyrics/lrclib_lyrics_source.dart';
 import '../data/sources/lyrics/netease_lyrics_source.dart';
+import '../data/sources/remote/external_track_media.dart';
 import '../data/sources/lyrics/custom_lyrics_source.dart';
 import '../data/sources/covers/cover_source.dart';
 import '../data/sources/covers/subsonic_cover_source.dart';
@@ -77,6 +78,7 @@ LyricsSource _createLyricsSource(
   String sourceId,
   Map<String, dynamic>? config,
   SubsonicLyricsSource subsonicSource,
+  ExternalTrackMedia media,
 ) {
   switch (sourceId) {
     case 'subsonic':
@@ -84,7 +86,7 @@ LyricsSource _createLyricsSource(
     case 'lrclib':
       return LrclibLyricsSource();
     case 'netease':
-      return NeteaseLyricsSource();
+      return NeteaseLyricsSource(null, media);
     case 'custom':
       final urlTemplate = config?['url'] as String? ?? '';
       return CustomLyricsSource(urlTemplate: urlTemplate);
@@ -118,10 +120,13 @@ final lyricsRepositoryProvider = Provider<LyricsRepository>((ref) {
 
   final extensions = _extractOpenSubsonicExtensions(activeLib?.extensions);
   final subsonicSource = SubsonicLyricsSource(apiClient, extensions);
+  final media = ref.watch(externalTrackMediaProvider);
 
   final sources = configs
       .where((c) => c.enabled)
-      .map((c) => _createLyricsSource(c.sourceId, c.config, subsonicSource))
+      .map(
+        (c) => _createLyricsSource(c.sourceId, c.config, subsonicSource, media),
+      )
       .toList();
 
   return LyricsRepository(sources: sources, db: db);
@@ -138,10 +143,11 @@ final currentLyricsProvider = FutureProvider<Lyrics?>((ref) async {
     final lyricId = (song.previewLyricId ?? song.previewTrackId ?? '').trim();
     if (source.isNotEmpty && lyricId.isNotEmpty) {
       try {
-        final client = ref.watch(gdMusicApiClientProvider);
-        final lyric = await client.fetchLyrics(
-          source: source,
-          lyricId: lyricId,
+        final media = ref.watch(externalTrackMediaProvider);
+        final lyric = await media.lyrics(
+          source,
+          song.previewTrackId ?? lyricId,
+          lyricId,
         );
         if (lyric != null && lyric.lyric.trim().isNotEmpty) {
           final entries = [LrcParser.parse(lyric.lyric)];

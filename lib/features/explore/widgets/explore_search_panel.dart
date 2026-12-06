@@ -145,29 +145,9 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     });
 
     try {
-      final gdClient = ref.read(gdMusicApiClientProvider);
-      final resolved = await gdClient.resolveSongUrl(
-        source: source,
-        trackId: trackId,
-      );
-
-      String? coverUrl = song.previewCoverUrl;
-      final picId = song.previewPicId;
-      if ((coverUrl == null || coverUrl.isEmpty) &&
-          picId != null &&
-          picId.isNotEmpty) {
-        coverUrl = await gdClient.resolveCoverUrl(source: source, picId: picId);
-      }
-
-      final playSong = song.copyWith(
-        isPreview: true,
-        previewStreamUrl: resolved.url,
-        previewCoverUrl: coverUrl,
-        previewQualityLabel: resolved.qualityLabel,
-        previewRequestHeaders: resolved.requiredHeaders,
-        bitRate: resolved.bitRateKbps,
-        suffix: resolved.suffix ?? song.suffix,
-      );
+      final playSong = await ref
+          .read(externalTrackMediaProvider)
+          .resolvePreview(song);
 
       if (!mounted || _resolvingSongId != song.id) return;
       await ref.read(playerProvider.notifier).playPreviewSong(playSong);

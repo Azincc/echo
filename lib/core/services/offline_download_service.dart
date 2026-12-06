@@ -93,9 +93,13 @@ class OfflineDownloadService {
       libraryId: config.libraryId,
       quality: 'best',
       force: force,
+      picId: song.previewPicId,
+      lyricId: song.previewLyricId,
       title: song.title,
       artist: song.artist,
       album: song.album,
+      trackNumber: song.track,
+      year: song.year,
     );
 
     Logger.infoWithTag(

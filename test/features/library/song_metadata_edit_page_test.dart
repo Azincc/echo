@@ -31,6 +31,17 @@ class _FakeEmbedServiceClient extends EmbedServiceClient {
   int applyMetadataCalls = 0;
   int candidateJobCalls = 0;
 
+  // This fixture models the legacy service that only supports metadata writes.
+  @override
+  Future<({List<Song> songs, bool hasMore})?> searchExternalTracks({
+    required EmbedServiceConfig config,
+    required String query,
+    required String source,
+    required int page,
+    required int limit,
+    bool album = false,
+  }) async => null;
+
   @override
   Future<String> createMetadataCandidatesJob({
     required EmbedServiceConfig config,

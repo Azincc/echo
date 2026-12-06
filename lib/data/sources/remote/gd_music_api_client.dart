@@ -117,6 +117,8 @@ class GdMusicApiClient {
             title: title.isEmpty ? '未知歌曲' : title,
             artist: artist,
             album: album.isEmpty ? null : album,
+            track: _toInt(map['track_number']),
+            year: _toInt(map['year']),
             isPreview: true,
             previewSource: normalizedSource,
             previewTrackId: trackId,
@@ -271,7 +273,7 @@ class GdMusicApiClient {
           bitRateKbps: brValue,
           sizeBytes: size,
           suffix: suffix,
-          requiredHeaders: _requiredHeadersForSource(candidate),
+          requiredHeaders: requiredHeadersForSource(candidate),
         );
       } catch (e) {
         lastError = e;
@@ -348,7 +350,7 @@ class GdMusicApiClient {
     return null;
   }
 
-  Map<String, String> _requiredHeadersForSource(String source) {
+  static Map<String, String> requiredHeadersForSource(String source) {
     final normalized = _normalizeSource(source);
     const defaultUa =
         'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
@@ -424,7 +426,7 @@ class GdMusicApiClient {
     return (raw ?? '').toString().trim();
   }
 
-  int? _toInt(dynamic value) {
+  static int? _toInt(dynamic value) {
     if (value == null) return null;
     if (value is int) return value;
     return int.tryParse(value.toString());

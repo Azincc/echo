@@ -124,22 +124,28 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
   /// Fetch a single page with auto-retry on error.
   Future<void> _fetchPage(int page, int generation) async {
     final request = state;
-    if (request.source == 'netease' &&
-        request.searchType != ExploreSearchType.playlist) {
+    if (request.source == 'netease') {
       final config = _ref.read(activeEmbedServiceConfigProvider);
       if (config.isEnabledAndConfigured) {
         try {
           // Embed owns the ordered retries. Give both providers time to respond.
-          final result = await _ref
-              .read(embedServiceClientProvider)
-              .searchExternalTracks(
-                config: config,
-                source: request.source,
-                query: request.query,
-                page: page,
-                limit: exploreRemotePageSize,
-                album: request.searchType == ExploreSearchType.album,
-              );
+          final embed = _ref.read(embedServiceClientProvider);
+          final isPlaylist = request.searchType == ExploreSearchType.playlist;
+          final playlist = isPlaylist
+              ? await embed.findExternalPlaylist(config, request.query)
+              : null;
+          final result = isPlaylist
+              ? (playlist == null
+                    ? null
+                    : (songs: playlist.songs, hasMore: false))
+              : await embed.searchExternalTracks(
+                  config: config,
+                  source: request.source,
+                  query: request.query,
+                  page: page,
+                  limit: exploreRemotePageSize,
+                  album: request.searchType == ExploreSearchType.album,
+                );
           if (!mounted || generation != _generation) return;
           if (result != null) {
             // Album pages contain the selected album's ordered tracklist, even

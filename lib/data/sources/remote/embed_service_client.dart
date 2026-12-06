@@ -510,38 +510,129 @@ class EmbedServiceClient {
     required int limit,
     bool album = false,
   }) async {
-    const path = '/v1/external-tracks';
+    final body = await _externalGet(config, '/v1/external-tracks', {
+      'query': query,
+      'source': source,
+      if (album) 'type': 'album',
+      'page': page,
+      'limit': limit,
+    });
+    if (body == null) return null;
+    final rows = body['tracks'];
+    if (rows is! List) throw const FormatException('Embed 未返回歌曲列表');
+    // Song-only versions accept unknown query parameters and return a song page.
+    if (album && body['type'] != 'album') return null;
+    final hasMore = body['has_more'];
+    if (album && hasMore is! bool) {
+      throw const FormatException('Embed 未返回专辑分页信息');
+    }
+    final songs = GdMusicApiClient.parseSearchSongs(rows, source);
+    return (
+      songs: songs,
+      hasMore: hasMore is bool ? hasMore : songs.length >= limit,
+    );
+  }
+
+  Future<GdSongUrlResult?> previewTrack(
+    EmbedServiceConfig config,
+    String id,
+  ) async {
+    final body = await _externalGet(
+      config,
+      '/v1/external-tracks/${Uri.encodeComponent(id)}/preview',
+      {'source': 'netease', 'br': 320},
+    );
+    if (body == null) return null;
+    final url = body['url'] as String?;
+    final uri = url == null ? null : Uri.tryParse(url);
+    if (uri == null ||
+        !{'https', 'http'}.contains(uri.scheme) ||
+        uri.host.isEmpty) {
+      throw const FormatException('Embed 未返回有效的试听链接');
+    }
+    return GdSongUrlResult(
+      url: url!,
+      bitRateKbps: (body['br'] as num?)?.toInt(),
+      sizeBytes: (body['size'] as num?)?.toInt(),
+      suffix: body['suffix'] as String?,
+      requiredHeaders: GdMusicApiClient.requiredHeadersForSource('netease'),
+    );
+  }
+
+  Future<String?> trackCover(
+    EmbedServiceConfig config,
+    String id,
+    String? picId,
+  ) async {
+    final body = await _externalGet(
+      config,
+      '/v1/external-tracks/${Uri.encodeComponent(id)}/cover',
+      {
+        'source': 'netease',
+        if (picId != null && picId.isNotEmpty) 'pic_id': picId,
+      },
+    );
+    if (body == null) return null;
+    return body['url'] as String? ?? '';
+  }
+
+  Future<GdLyricResult?> trackLyrics(
+    EmbedServiceConfig config,
+    String id,
+    String? lyricId,
+  ) async {
+    final body = await _externalGet(
+      config,
+      '/v1/external-tracks/${Uri.encodeComponent(id)}/lyrics',
+      {
+        'source': 'netease',
+        if (lyricId != null && lyricId.isNotEmpty) 'lyric_id': lyricId,
+      },
+    );
+    if (body == null) return null;
+    return GdLyricResult(
+      lyric: body['lyric'] as String? ?? '',
+      translation: body['tlyric'] as String?,
+    );
+  }
+
+  Future<Song?> trackDetail(EmbedServiceConfig config, String id) async {
+    final body = await _externalGet(
+      config,
+      '/v1/external-tracks/${Uri.encodeComponent(id)}',
+      {'source': 'netease'},
+    );
+    if (body == null) return null;
+    final tracks = GdMusicApiClient.parseSearchSongs([body], 'netease');
+    if (tracks.length != 1 || tracks.single.previewTrackId != id) {
+      throw const FormatException('Embed 未返回对应曲目的信息');
+    }
+    return tracks.single;
+  }
+
+  // Older Embed installations do not register these routes. A working route
+  // owns provider failover; do not repeat its failed requests from the device.
+  Future<Map<String, dynamic>?> _externalGet(
+    EmbedServiceConfig config,
+    String path,
+    Map<String, dynamic> query,
+  ) async {
     try {
       final response = await _dio.get(
         '${config.baseUrl}$path',
-        queryParameters: {
-          'query': query,
-          'source': source,
-          if (album) 'type': 'album',
-          'page': page,
-          'limit': limit,
-        },
+        queryParameters: query,
         options: Options(
           headers: {'X-API-Key': config.apiKey},
-          receiveTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 45),
         ),
       );
-      final body = _asMap(response.data);
-      final rows = body?['tracks'];
-      if (rows is! List) throw const FormatException('Embed 未返回歌曲列表');
-      // Song-only versions accept unknown query parameters and return a song page.
-      if (album && body?['type'] != 'album') return null;
-      final hasMore = body?['has_more'];
-      if (album && hasMore is! bool) {
-        throw const FormatException('Embed 未返回专辑分页信息');
-      }
-      final songs = GdMusicApiClient.parseSearchSongs(rows, source);
-      return (
-        songs: songs,
-        hasMore: hasMore is bool ? hasMore : songs.length >= limit,
-      );
+      return _asMap(response.data) ??
+          (throw const FormatException('Embed 返回的音源数据无效'));
     } on DioException catch (error) {
-      if (error.response?.statusCode == 404) return null;
+      if (error.response?.statusCode == 404 &&
+          _asMap(error.response?.data) == null) {
+        return null;
+      }
       throw Exception(_formatDioError(error, config.baseUrl, path));
     }
   }
@@ -568,12 +659,21 @@ class EmbedServiceClient {
   Future<ExternalPlaylistDetail> getExternalPlaylist({
     required EmbedServiceConfig config,
     required String id,
-  }) async => ExternalPlaylistDetail.fromJson(
-    await _playlistRequest(
+  }) async =>
+      await findExternalPlaylist(config, id) ??
+      (throw Exception('请升级 Embed Service 后使用歌单功能'));
+
+  Future<ExternalPlaylistDetail?> findExternalPlaylist(
+    EmbedServiceConfig config,
+    String id,
+  ) async {
+    final data = await _externalGet(
       config,
       '/v1/external-playlists/${Uri.encodeComponent(id)}',
-    ),
-  );
+      {},
+    );
+    return data == null ? null : ExternalPlaylistDetail.fromJson(data);
+  }
 
   Future<ExternalPlaylistImport?> getPlaylistImport({
     required EmbedServiceConfig config,
@@ -710,6 +810,8 @@ class EmbedServiceClient {
     required String libraryId,
     String quality = 'best',
     bool force = false,
+    String? picId,
+    String? lyricId,
     String? title,
     String? artist,
     String? album,
@@ -725,6 +827,8 @@ class EmbedServiceClient {
     final requestBody = {
       'source': source,
       'track_id': trackId,
+      if (picId != null && picId.isNotEmpty) 'pic_id': picId,
+      if (lyricId != null && lyricId.isNotEmpty) 'lyric_id': lyricId,
       'library_id': libraryId,
       'quality': quality,
       'idempotency_key': idempotencyKey,

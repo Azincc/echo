@@ -8,6 +8,7 @@ import '../../../core/utils/logger.dart';
 import '../../../core/utils/toast_notifier.dart';
 import '../../../data/models/embed_service_config.dart';
 import '../../../data/models/song.dart';
+import '../../../data/sources/remote/embed_service_client.dart';
 import '../../../providers/explore_provider.dart';
 import '../../../providers/gd_music_provider.dart';
 import '../../../providers/library_provider.dart';
@@ -55,7 +56,6 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
   bool _isBatchDownloading = false;
   int _playlistRefresh = 0;
   final Set<String> _submittingDownloadKeys = <String>{};
-  final Set<String> _queuedDownloadKeys = <String>{};
 
   // Selection mode
   final Set<String> _selectedSongIds = {};
@@ -214,10 +214,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
 
   Future<void> _enqueuePreview(Song song, {bool force = false}) async {
     final downloadKey = _previewDownloadKey(song);
-    if (_submittingDownloadKeys.contains(downloadKey) ||
-        (!force && _queuedDownloadKeys.contains(downloadKey))) {
-      return;
-    }
+    if (_submittingDownloadKeys.contains(downloadKey)) return;
 
     final activeLibrary = ref.read(activeLibraryProvider);
     if (activeLibrary == null) {
@@ -246,27 +243,23 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
         _logTag,
         'enqueue single success source=${song.previewSource} track=${song.previewTrackId}',
       );
-      if (mounted) {
-        setState(() => _queuedDownloadKeys.add(downloadKey));
-      }
       _showMessage(
         force ? '已重新添加到离线下载队列' : '已添加到离线下载队列',
         kind: EchoMessageKind.success,
       );
+    } on ExistingEmbedJobException catch (e) {
+      if (e.canRedownload && !force) {
+        _showForceRedownloadDialog(song, e);
+      } else {
+        _showMessage(e.toString());
+      }
     } catch (e) {
       Logger.errorWithTag(
         _logTag,
         'enqueue single failed source=${song.previewSource} track=${song.previewTrackId} title="${song.title}"',
         e,
       );
-      if (e.toString().contains('已在离线队列中') && !force) {
-        if (mounted) {
-          setState(() => _queuedDownloadKeys.add(downloadKey));
-        }
-        _showForceRedownloadDialog(song);
-      } else {
-        _showMessage('下载失败: $e', kind: EchoMessageKind.error);
-      }
+      _showMessage('下载失败: $e', kind: EchoMessageKind.error);
     } finally {
       if (mounted) {
         setState(() => _submittingDownloadKeys.remove(downloadKey));
@@ -274,14 +267,14 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     }
   }
 
-  void _showForceRedownloadDialog(Song song) {
+  void _showForceRedownloadDialog(Song song, ExistingEmbedJobException job) {
     if (!mounted) return;
     showEchoBottomSheet<bool>(
       context: context,
       useRootNavigator: true,
       builder: (sheetContext) => EchoBottomSheet(
         title: '歌曲已存在',
-        subtitle: '「${song.title}」已在离线下载队列中。',
+        subtitle: '「${song.title}」：$job。',
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -363,21 +356,22 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
             song: song,
             libraryId: activeLibrary.id,
             config: config,
+            refreshAfterSubmit: false,
           );
           success++;
+        } on ExistingEmbedJobException {
+          duplicated++;
         } catch (e) {
-          final errText = e.toString();
-          if (errText.contains('已在离线队列中')) {
-            duplicated++;
-          } else {
-            failed++;
-            if (failedDetails.length < 3) {
-              failedDetails.add('${song.title}: $errText');
-            }
+          failed++;
+          if (failedDetails.length < 3) {
+            failedDetails.add('${song.title}: $e');
           }
         }
       }
     } finally {
+      if (success > 0) {
+        await service.refreshNow(config: config, expectActivity: true);
+      }
       if (mounted) {
         setState(() {
           _isBatchDownloading = false;
@@ -448,6 +442,13 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
   @override
   Widget build(BuildContext context) {
     final remote = ref.watch(exploreRemoteSearchProvider);
+    final libraryId = ref.watch(activeEmbedServiceConfigProvider).libraryId;
+    final jobs = ref.watch(offlineDownloadJobsProvider).valueOrNull ?? const [];
+    final queuedKeys = {
+      for (final job in jobs)
+        if (job.isActive && job.libraryId == libraryId)
+          '${job.source}:${job.trackId}',
+    };
     final source = widget.source;
     final type = widget.searchType;
     if (type == ExploreSearchType.playlist) {
@@ -596,8 +597,10 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
                                 : 0,
                             sliver: SliverList.builder(
                               itemCount: showResults ? remote.songs.length : 0,
-                              itemBuilder: (context, index) =>
-                                  _remoteSongRow(remote.songs[index]),
+                              itemBuilder: (context, index) => _remoteSongRow(
+                                remote.songs[index],
+                                queuedKeys,
+                              ),
                             ),
                           ),
                           if (showResults &&
@@ -741,7 +744,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     ],
   );
 
-  Widget _remoteSongRow(Song song) {
+  Widget _remoteSongRow(Song song, Set<String> queuedKeys) {
     final downloadKey = _previewDownloadKey(song);
     final isResolving = _resolvingSongId == song.id;
     final isSelected = _selectedSongIds.contains(song.id);
@@ -752,7 +755,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
       resolving: isResolving,
       downloadState: _submittingDownloadKeys.contains(downloadKey)
           ? ExploreRemoteDownloadState.submitting
-          : _queuedDownloadKeys.contains(downloadKey)
+          : queuedKeys.contains(downloadKey)
           ? ExploreRemoteDownloadState.queued
           : ExploreRemoteDownloadState.idle,
       onPressed: _isSelectionMode

@@ -733,6 +733,7 @@ Future<void> _pumpSearchPage(
     ProviderScope(
       overrides: <Override>[
         activeLibraryProvider.overrideWithValue(null),
+        offlineDownloadJobsProvider.overrideWith((_) => const Stream.empty()),
         searchProvider.overrideWith((ref, query) => onSearch(ref, query)),
         playerProvider.overrideWith((ref) => player),
         ...extraOverrides,

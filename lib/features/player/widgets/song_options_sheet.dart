@@ -8,11 +8,14 @@ import '../../../core/design/echo_design.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/utils/network_error_notifier.dart';
 import '../../../core/utils/toast_notifier.dart';
+import '../../../data/models/embed_service_config.dart';
 import '../../../data/models/song.dart';
+import '../../../data/sources/remote/embed_service_client.dart';
 import '../../../providers/explore_provider.dart';
 import '../../../providers/api_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
+import '../../../providers/library_provider.dart';
 import '../../../providers/offline_download_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
@@ -54,6 +57,7 @@ Future<void> showSongOptionsSheet({
     builder: (_) {
       final sheet = _SongOptionsSheet(
         hostContext: context,
+        mediaVisuals: mediaVisuals,
         song: song,
         extraActions: extraActions,
         mode: mode,
@@ -72,6 +76,7 @@ Future<void> showSongOptionsSheet({
 class _SongOptionsSheet extends ConsumerWidget {
   const _SongOptionsSheet({
     required this.hostContext,
+    required this.mediaVisuals,
     required this.song,
     required this.extraActions,
     required this.mode,
@@ -81,6 +86,7 @@ class _SongOptionsSheet extends ConsumerWidget {
   static const _logTag = 'METADATA_EDIT';
 
   final BuildContext hostContext;
+  final EchoMediaVisuals? mediaVisuals;
   final Song song;
   final List<SongOptionsExtraAction> extraActions;
   final SongOptionsSheetMode mode;
@@ -105,8 +111,9 @@ class _SongOptionsSheet extends ConsumerWidget {
     );
     final canDownload = libraryId.isNotEmpty;
     final embedConfig = ref.watch(activeEmbedServiceConfigProvider);
-    final canDownloadPreview =
-        canDownload && embedConfig.isEnabledAndConfigured;
+    final previewLibraryId = song.isPreview
+        ? ref.watch(activeLibraryProvider.select((library) => library?.id))
+        : null;
     final canEditMetadata =
         embedConfig.isEnabledAndConfigured &&
         !song.isPreview &&
@@ -115,8 +122,21 @@ class _SongOptionsSheet extends ConsumerWidget {
     final searchMetadata = song.isPreview && mode == SongOptionsSheetMode.full
         ? onExploreMetadataSearch
         : null;
+    Widget previewDownloadAction() => _SongOptionRow(
+      icon: AppIcons.downloadOutline,
+      title: '添加到离线下载队列',
+      onPressed: previewLibraryId == null || !embedConfig.isEnabledAndConfigured
+          ? null
+          : () => unawaited(
+              _closeAndRun(
+                context,
+                () => _enqueuePreview(previewLibraryId, embedConfig),
+              ),
+            ),
+    );
     final actions = <Widget>[];
     if (mode == SongOptionsSheetMode.offlineOnly) {
+      if (song.isPreview) actions.add(previewDownloadAction());
       for (final action in extraActions) {
         actions.add(
           _SongOptionRow(
@@ -129,7 +149,7 @@ class _SongOptionsSheet extends ConsumerWidget {
           ),
         );
       }
-      if (extraActions.isEmpty) {
+      if (actions.isEmpty) {
         actions.add(
           _SongOptionRow(
             icon: AppIcons.info,
@@ -168,28 +188,7 @@ class _SongOptionsSheet extends ConsumerWidget {
               }),
             ),
           ),
-        _SongOptionRow(
-          icon: AppIcons.downloadOutline,
-          title: '添加到离线下载队列',
-          onPressed: !canDownloadPreview
-              ? null
-              : () => unawaited(
-                  _closeAndRun(context, () async {
-                    try {
-                      await ref
-                          .read(offlineDownloadServiceProvider)
-                          .enqueuePreviewSong(
-                            song: song,
-                            libraryId: libraryId,
-                            config: embedConfig,
-                          );
-                      _showMessage('已添加「${song.title}」到离线下载队列');
-                    } catch (error) {
-                      NetworkErrorNotifier.show('添加试听歌曲失败: $error');
-                    }
-                  }),
-                ),
-        ),
+        previewDownloadAction(),
         _SongOptionRow(
           icon: AppIcons.cloud,
           title: previewSource == null || previewSource.isEmpty
@@ -393,6 +392,58 @@ class _SongOptionsSheet extends ConsumerWidget {
     );
   }
 
+  Future<void> _enqueuePreview(
+    String libraryId,
+    EmbedServiceConfig config,
+  ) async {
+    final container = ProviderScope.containerOf(hostContext, listen: false);
+    bool isCurrentLibrary() =>
+        container.read(activeLibraryProvider)?.id == libraryId &&
+        container.read(activeEmbedServiceConfigProvider) == config;
+    if (!isCurrentLibrary()) return;
+    Future<void> enqueue({bool force = false}) => container
+        .read(offlineDownloadServiceProvider)
+        .enqueuePreviewSong(
+          song: song,
+          libraryId: libraryId,
+          config: config,
+          force: force,
+        );
+    try {
+      try {
+        await enqueue();
+      } on ExistingEmbedJobException catch (error) {
+        if (!hostContext.mounted) return;
+        if (!error.canRedownload) {
+          _showMessage(error.toString());
+          return;
+        }
+        final confirmed = await showEchoBottomSheet<bool>(
+          context: hostContext,
+          useRootNavigator: true,
+          builder: (_) {
+            final sheet = _RedownloadConfirmation(song: song, job: error);
+            final visuals = mediaVisuals;
+            return visuals == null
+                ? sheet
+                : EchoMediaColorScope(
+                    visuals: visuals,
+                    role: EchoMediaSurfaceRole.panel,
+                    child: sheet,
+                  );
+          },
+        );
+        if (confirmed != true || !hostContext.mounted || !isCurrentLibrary()) {
+          return;
+        }
+        await enqueue(force: true);
+      }
+      _showMessage('已添加「${song.title}」到离线下载队列');
+    } catch (error) {
+      NetworkErrorNotifier.show('添加试听歌曲失败: $error');
+    }
+  }
+
   Widget _exploreMetadataRow(
     BuildContext sheetContext,
     String name,
@@ -435,6 +486,45 @@ class _SongOptionsSheet extends ConsumerWidget {
   void _showMessage(String message) {
     if (!hostContext.mounted) return;
     showEchoMessage(hostContext, message);
+  }
+}
+
+class _RedownloadConfirmation extends StatelessWidget {
+  const _RedownloadConfirmation({required this.song, required this.job});
+
+  final Song song;
+  final ExistingEmbedJobException job;
+
+  @override
+  Widget build(BuildContext context) {
+    return EchoBottomSheet(
+      title: '歌曲已存在',
+      subtitle: '「${song.title}」：$job。',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '重新下载会替换队列中的现有任务。',
+            style: context.echoTypography.body.copyWith(
+              color: context.echoColors.muted,
+            ),
+          ),
+          SizedBox(height: context.echoSpacing.lg),
+          EchoButton.primary(
+            label: '重新下载',
+            expand: true,
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+          SizedBox(height: context.echoSpacing.xs),
+          EchoButton.ghost(
+            label: '取消',
+            expand: true,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+        ],
+      ),
+    );
   }
 }
 

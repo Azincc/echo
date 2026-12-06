@@ -9,12 +9,13 @@ import '../../models/song.dart';
 /// Embed Service 任务状态
 class EmbedJobStatus {
   final String jobId;
-  final String
-  status; // queued/resolving/downloading/tagging/moving/scanning/done/failed/cancelled
+  final String status;
   final String? title;
   final String? artist;
   final String? album;
   final String? source;
+  final String? trackId;
+  final String? libraryId;
   final int? progress; // 0-100
   final String? message;
   final String? error;
@@ -32,6 +33,8 @@ class EmbedJobStatus {
     this.artist,
     this.album,
     this.source,
+    this.trackId,
+    this.libraryId,
     this.progress,
     this.message,
     this.error,
@@ -51,6 +54,8 @@ class EmbedJobStatus {
       artist: json['artist'] as String?,
       album: json['album'] as String?,
       source: json['source'] as String?,
+      trackId: json['track_id'] as String?,
+      libraryId: json['library_id'] as String?,
       progress: json['progress'] as int?,
       message: json['message'] as String?,
       error: json['error'] as String?,
@@ -63,16 +68,19 @@ class EmbedJobStatus {
     );
   }
 
-  static const activeStatuses = {
-    'queued',
-    'resolving',
-    'downloading',
+  static const pausableStatuses = {'queued', 'resolving', 'downloading'};
+  static const pollingStatuses = {
+    ...pausableStatuses,
     'tagging',
     'moving',
     'scanning',
   };
 
+  static const activeStatuses = {...pollingStatuses, 'paused'};
+
   bool get isActive => activeStatuses.contains(status);
+  bool get canPause => pausableStatuses.contains(status);
+  bool get isPaused => status == 'paused';
 
   bool get isFailed => status == 'failed';
   bool get isDone => status == 'done';
@@ -111,6 +119,23 @@ class EmbedJobStatus {
     }
     return DateTime.now();
   }
+}
+
+class ExistingEmbedJobException implements Exception {
+  const ExistingEmbedJobException(this.status);
+
+  final String status;
+  bool get canRedownload =>
+      status == 'done' || status == 'failed' || status == 'cancelled';
+
+  @override
+  String toString() => switch (status) {
+    'done' => '歌曲已下载完成',
+    'failed' => '上次下载失败',
+    'cancelled' => '上次下载已取消',
+    'paused' => '下载任务已暂停，可在离线下载状态页恢复',
+    _ => '已在离线队列中',
+  };
 }
 
 class EmbedJobPage {
@@ -463,6 +488,7 @@ class EmbedServiceClient {
     try {
       final response = await _dio.get(
         '${config.baseUrl}/v1/jobs',
+        queryParameters: {'library_id': config.libraryId, 'limit': 1},
         options: Options(headers: {'X-API-Key': config.apiKey}),
       );
 
@@ -577,7 +603,11 @@ class EmbedServiceClient {
     }
 
     try {
-      final queryParams = <String, dynamic>{'limit': limit, 'offset': offset};
+      final queryParams = <String, dynamic>{
+        'library_id': config.libraryId,
+        'limit': limit,
+        'offset': offset,
+      };
       if (includeCounts) queryParams['include_counts'] = true;
       if (status != null) queryParams['status'] = status;
 
@@ -597,8 +627,7 @@ class EmbedServiceClient {
       final hasMore = data?['has_more'] as bool?;
       // 旧版忽略 limit/offset 并返回同一批任务，对它实际提供的记录做本地分页。
       final legacy = total == null && hasMore == null;
-      final rows = legacy ? jobs.skip(offset).take(limit) : jobs;
-      final items = rows
+      final scopedJobs = jobs
           .map(
             (j) => EmbedJobStatus.fromJson(
               j is Map<String, dynamic>
@@ -606,8 +635,15 @@ class EmbedServiceClient {
                   : (j as Map).cast<String, dynamic>(),
             ),
           )
+          .where((job) => (job.libraryId ?? 'default') == config.libraryId)
           .toList();
-      final available = legacy ? jobs.length : total;
+      if (!legacy && jobs.length != scopedJobs.length) {
+        throw Exception('请升级 Embed Service 以按音乐库查看离线任务');
+      }
+      final items = legacy
+          ? scopedJobs.skip(offset).take(limit).toList()
+          : scopedJobs;
+      final available = legacy ? scopedJobs.length : total;
       final counts = _asMap(data?['status_counts']);
       return EmbedJobPage(
         jobs: items,
@@ -671,8 +707,9 @@ class EmbedServiceClient {
         throw Exception('服务返回的 job_id 为空');
       }
 
-      if (!force && data?['message'] == 'job already exists') {
-        throw Exception('已在离线队列中');
+      if (data?['existing'] == true ||
+          data?['message'] == 'job already exists') {
+        throw ExistingEmbedJobException(data?['status'] as String? ?? '');
       }
 
       return jobId;
@@ -715,53 +752,47 @@ class EmbedServiceClient {
     }
   }
 
-  /// 重试失败的任务
   Future<void> retryJob({
     required EmbedServiceConfig config,
     required String jobId,
-  }) async {
-    if (!config.isConfigured) {
-      throw Exception('Embed Service 未配置');
-    }
+  }) => _changeJobState(config, jobId, 'retry');
 
-    try {
-      final response = await _dio.post(
-        '${config.baseUrl}/v1/jobs/$jobId/retry',
-        options: Options(headers: {'X-API-Key': config.apiKey}),
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('重试任务失败: HTTP ${response.statusCode}');
-      }
-    } on DioException catch (e) {
-      throw Exception(
-        _formatDioError(e, config.baseUrl, '/v1/jobs/$jobId/retry'),
-      );
-    }
-  }
-
-  /// 取消任务
   Future<void> cancelJob({
     required EmbedServiceConfig config,
     required String jobId,
-  }) async {
+  }) => _changeJobState(config, jobId, 'cancel');
+
+  Future<void> pauseJob({
+    required EmbedServiceConfig config,
+    required String jobId,
+  }) => _changeJobState(config, jobId, 'pause');
+
+  Future<void> resumeJob({
+    required EmbedServiceConfig config,
+    required String jobId,
+  }) => _changeJobState(config, jobId, 'resume');
+
+  Future<void> _changeJobState(
+    EmbedServiceConfig config,
+    String jobId,
+    String action,
+  ) async {
     if (!config.isConfigured) {
       throw Exception('Embed Service 未配置');
     }
 
+    final path = '/v1/jobs/$jobId/$action';
     try {
       final response = await _dio.post(
-        '${config.baseUrl}/v1/jobs/$jobId/cancel',
+        '${config.baseUrl}$path',
         options: Options(headers: {'X-API-Key': config.apiKey}),
       );
 
       if (response.statusCode != 200) {
-        throw Exception('取消任务失败: HTTP ${response.statusCode}');
+        throw Exception('更新任务状态失败: HTTP ${response.statusCode}');
       }
     } on DioException catch (e) {
-      throw Exception(
-        _formatDioError(e, config.baseUrl, '/v1/jobs/$jobId/cancel'),
-      );
+      throw Exception(_formatDioError(e, config.baseUrl, path));
     }
   }
 
@@ -1029,9 +1060,12 @@ class EmbedServiceClient {
     if (data is Map<String, dynamic>) return data;
     if (data is Map) return data.cast<String, dynamic>();
     if (data is String) {
-      final decoded = jsonDecode(data);
-      if (decoded is Map<String, dynamic>) return decoded;
-      if (decoded is Map) return decoded.cast<String, dynamic>();
+      try {
+        final decoded = jsonDecode(data);
+        if (decoded is Map) return decoded.cast<String, dynamic>();
+      } on FormatException {
+        return null;
+      }
     }
     return null;
   }
@@ -1042,15 +1076,15 @@ class EmbedServiceClient {
     final errorText = responseData?['error']?.toString();
     final target = '$baseUrl$path';
 
+    final suffix = (errorText != null && errorText.isNotEmpty)
+        ? '（$errorText）'
+        : '';
     if (status == 401) {
-      final suffix = (errorText != null && errorText.isNotEmpty)
-          ? '（$errorText）'
-          : '';
       return 'Embed Service 鉴权失败 (401)$suffix，请检查 API Key；并确认 URL 指向 Embed Service 而非 Navidrome。请求地址: $target';
     }
 
     if (status == 404) {
-      return 'Embed Service 接口不存在 (404)，请检查服务地址或版本。请求地址: $target';
+      return 'Embed Service 接口不存在 (404)$suffix，请检查服务地址或版本。请求地址: $target';
     }
 
     if (e.type == DioExceptionType.connectionTimeout ||
@@ -1059,7 +1093,7 @@ class EmbedServiceClient {
     }
 
     if (status != null) {
-      return 'Embed Service 请求失败: HTTP $status。请求地址: $target';
+      return 'Embed Service 请求失败: HTTP $status$suffix。请求地址: $target';
     }
 
     return 'Embed Service 请求异常: ${e.message ?? e.toString()}。请求地址: $target';

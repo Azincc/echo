@@ -53,6 +53,76 @@ EmbedServiceClient clientWithHistory(
 }
 
 void main() {
+  testWidgets('offline history pauses and resumes the same download', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final dio = Dio();
+    var status = 'downloading';
+    final actions = <String>[];
+    var listRequests = 0;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          final path = request.uri.path;
+          if (request.method == 'GET') {
+            expect(request.queryParameters['library_id'], 'default');
+            listRequests++;
+          }
+          if (request.method == 'POST') {
+            actions.add(path);
+            status = path.endsWith('/pause') ? 'paused' : 'queued';
+          }
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              statusCode: 200,
+              data: {
+                'jobs': [
+                  {'id': 'song', 'title': '测试下载', 'status': status},
+                ],
+                'status_counts': {status: 1},
+                'total': 1,
+                'has_more': false,
+              },
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          activeLibraryProvider.overrideWithValue(null),
+          activeEmbedServiceConfigProvider.overrideWithValue(config),
+          embedServiceClientProvider.overrideWithValue(EmbedServiceClient(dio)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const OfflineDownloadStatusPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('测试下载'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('暂停任务'));
+    await tester.pumpAndSettle();
+    expect(find.text('已暂停 · 0%'), findsOneWidget);
+    expect(find.text('进行中 1'), findsOneWidget);
+    final requestsWhilePaused = listRequests;
+    await tester.pump(const Duration(seconds: 10));
+    expect(listRequests, requestsWhilePaused);
+    await tester.tap(find.text('测试下载'));
+    await tester.pumpAndSettle();
+    expect(find.text('取消任务'), findsOneWidget);
+    await tester.tap(find.text('恢复任务'));
+    await tester.pumpAndSettle();
+    expect(find.text('等待中 · 0%'), findsOneWidget);
+    expect(actions, ['/v1/jobs/song/pause', '/v1/jobs/song/resume']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'history restores the library page beyond 50 and clamps after deletion',
     (tester) async {

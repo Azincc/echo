@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/mocks.dart';
 import '../player/test_player_notifier.dart';
 
 const _configuredEmbed = EmbedServiceConfig(
@@ -96,6 +97,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
             connectivityMonitorProvider.overrideWithValue(connectivity),
             activeEmbedServiceConfigProvider.overrideWithValue(
               _configuredEmbed,
@@ -163,6 +165,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
           connectivityMonitorProvider.overrideWithValue(connectivity),
           activeEmbedServiceConfigProvider.overrideWithValue(_configuredEmbed),
           musicRepositoryProvider.overrideWithValue(null),
@@ -254,6 +257,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: <Override>[
+          libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
           connectivityMonitorProvider.overrideWithValue(connectivity),
           activeEmbedServiceConfigProvider.overrideWithValue(_configuredEmbed),
           musicRepositoryProvider.overrideWithValue(null),
@@ -347,6 +351,8 @@ void main() {
       );
       final connectivity = ConnectivityMonitor(AddressPool(Dio()));
       final downloadService = _ControllableOfflineDownloadService();
+      final jobs = StreamController<List<EmbedJobStatus>>.broadcast();
+      addTearDown(jobs.close);
       final now = DateTime(2026, 7, 17);
       final library = MusicLibrary(
         id: 'library-1',
@@ -369,6 +375,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: <Override>[
+            libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
             connectivityMonitorProvider.overrideWithValue(connectivity),
             activeLibraryProvider.overrideWithValue(library),
             musicRepositoryProvider.overrideWithValue(null),
@@ -376,6 +383,7 @@ void main() {
               (_) => TestPlayerNotifier(PlayerState()),
             ),
             offlineDownloadServiceProvider.overrideWithValue(downloadService),
+            offlineDownloadJobsProvider.overrideWith((_) => jobs.stream),
             exploreRemoteSearchProvider.overrideWith(
               (ref) => _StaticExploreRemoteSearchNotifier(
                 ref,
@@ -414,12 +422,33 @@ void main() {
       expect(downloadAction, findsNothing);
 
       downloadService.completeRequest();
+      void updateJob(String status) {
+        jobs.add([
+          EmbedJobStatus(
+            jobId: 'job-1',
+            status: status,
+            source: song.previewSource,
+            trackId: song.previewTrackId,
+            libraryId: library.id,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        ]);
+      }
+
+      updateJob('paused');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(downloadService.enqueueCount, 1);
       expect(find.bySemanticsLabel('待下载歌曲 已加入离线下载队列'), findsOneWidget);
       expect(downloadAction, findsNothing);
+
+      updateJob('cancelled');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(downloadAction);
+      expect(downloadService.enqueueCount, 2);
     },
   );
 
@@ -444,6 +473,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: <Override>[
+          libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
           connectivityMonitorProvider.overrideWithValue(connectivity),
           activeEmbedServiceConfigProvider.overrideWithValue(_configuredEmbed),
           musicRepositoryProvider.overrideWithValue(null),
@@ -497,6 +527,7 @@ class _ControllableOfflineDownloadService extends OfflineDownloadService {
     required String libraryId,
     required EmbedServiceConfig config,
     bool force = false,
+    bool refreshAfterSubmit = true,
   }) {
     enqueueCount += 1;
     return _request.future;

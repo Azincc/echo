@@ -3,14 +3,19 @@ class EmbedServiceConfig {
   final bool enabled;
   final String baseUrl;
   final String apiKey;
-  final String libraryId;
+  final String _libraryId;
 
   const EmbedServiceConfig({
     this.enabled = false,
     this.baseUrl = '',
     this.apiKey = '',
-    this.libraryId = 'default',
-  });
+    String libraryId = 'default',
+  }) : _libraryId = libraryId;
+
+  String get libraryId {
+    final id = _libraryId.trim();
+    return id.isEmpty ? 'default' : id;
+  }
 
   bool get isConfigured =>
       baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty;
@@ -31,6 +36,17 @@ class EmbedServiceConfig {
     );
   }
 
+  @override
+  bool operator ==(Object other) =>
+      other is EmbedServiceConfig &&
+      other.enabled == enabled &&
+      other.baseUrl == baseUrl &&
+      other.apiKey == apiKey &&
+      other.libraryId == libraryId;
+
+  @override
+  int get hashCode => Object.hash(enabled, baseUrl, apiKey, libraryId);
+
   Map<String, dynamic> toJson() {
     return {
       'enabled': enabled,
@@ -46,7 +62,7 @@ class EmbedServiceConfig {
       enabled: json['enabled'] == true,
       baseUrl: (json['baseUrl'] as String? ?? '').trim(),
       apiKey: (json['apiKey'] as String? ?? '').trim(),
-      libraryId: (json['libraryId'] as String? ?? 'default').trim(),
+      libraryId: json['libraryId'] as String? ?? 'default',
     );
   }
 

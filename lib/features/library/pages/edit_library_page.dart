@@ -240,6 +240,7 @@ class _EditLibraryPageState extends ConsumerState<EditLibraryPage> {
             controller: _embedLibraryIdController,
             label: 'Library ID',
             hintText: 'default',
+            helperText: '留空使用 default。其他 ID 需与 Embed 服务端配置的音乐库一致。',
             leadingIcon: AppIcons.folderOpen,
             textInputAction: TextInputAction.done,
           ),

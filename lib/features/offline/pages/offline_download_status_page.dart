@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -24,7 +23,7 @@ class OfflineDownloadStatusPage extends ConsumerWidget {
     final config = ref.watch(activeEmbedServiceConfigProvider);
     final scope = jsonEncode([library, config.baseUrl, config.libraryId]);
     return _OfflineHistory(
-      key: ValueKey(scope),
+      key: ValueKey((scope, config)),
       preferenceKey: 'offline.downloads.page.$scope',
       config: config,
     );
@@ -52,7 +51,6 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
   int _page = 0;
   int _request = 0;
   bool _loading = true;
-  Timer? _poll;
   bool _selectMode = false;
   final Set<String> _selected = <String>{};
 
@@ -63,10 +61,6 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
   }
 
   Future<void> _restore() async {
-    final config = widget.config;
-    if (!config.enabled && config.isConfigured) {
-      ref.read(offlineDownloadServiceProvider).setConfig(config);
-    }
     final preferenceKey = widget.preferenceKey;
     int saved = 0;
     try {
@@ -76,20 +70,11 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
       // The history remains available when local preferences are inaccessible.
     }
     if (!mounted) return;
-    await _loadPage(math.max(0, saved));
+    await _loadPage(math.max(0, saved), refreshSummary: true);
   }
 
-  @override
-  void didUpdateWidget(covariant _OfflineHistory oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.config.apiKey != widget.config.apiKey) {
-      _loadPage(_page);
-    }
-  }
-
-  Future<void> _loadPage(int page) async {
+  Future<void> _loadPage(int page, {bool refreshSummary = false}) async {
     final request = ++_request;
-    _poll?.cancel();
     setState(() {
       _loading = true;
       if (page != _page) {
@@ -101,12 +86,20 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
     try {
       final config = widget.config;
       final client = ref.read(embedServiceClientProvider);
-      final result = config.isConfigured
-          ? await client.listJobsPage(
-              config: config,
-              limit: _pageSize,
-              offset: page * _pageSize,
-            )
+      final offset = page * _pageSize;
+      final service = ref.read(offlineDownloadServiceProvider);
+      final fresh =
+          !refreshSummary ||
+          await service.refreshNow(config: config, joinPending: true);
+      if (!mounted || request != _request) return;
+      final cached = fresh ? service.cachedPage(offset, _pageSize) : null;
+      final result = config.isEnabledAndConfigured
+          ? cached ??
+                await client.listJobsPage(
+                  config: config,
+                  limit: _pageSize,
+                  offset: offset,
+                )
           : const EmbedJobPage(jobs: [], total: 0, hasMore: false);
       if (!mounted || request != _request) return;
       if (page > 0 && result.jobs.isEmpty) {
@@ -119,9 +112,6 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
         _selected.retainAll(result.jobs.map((job) => job.jobId).toSet());
         _loading = false;
       });
-      if (result.jobs.any((job) => job.isActive)) {
-        _poll = Timer(const Duration(seconds: 3), () => _loadPage(page));
-      }
     } catch (error, stack) {
       if (!mounted || request != _request) return;
       setState(() {
@@ -138,12 +128,6 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
         // Keep this session's page when the preference store is unavailable.
       }
     }
-  }
-
-  @override
-  void dispose() {
-    _poll?.cancel();
-    super.dispose();
   }
 
   void _toggleSelectMode() {
@@ -173,8 +157,7 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
   }
 
   void _refresh() {
-    ref.read(offlineDownloadServiceProvider).refreshNow(config: widget.config);
-    _loadPage(_page);
+    _loadPage(_page, refreshSummary: true);
   }
 
   Future<void> _batchDelete() async {
@@ -256,9 +239,13 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
               data: (result) {
                 final jobs = result.jobs;
                 if (jobs.isEmpty) {
-                  return const EchoEmptyState(
-                    title: '暂无离线任务',
-                    description: '开始离线下载后，这里会显示匹配、转码和写入状态。',
+                  return EchoEmptyState(
+                    title: widget.config.isEnabledAndConfigured
+                        ? '暂无离线任务'
+                        : '离线下载未启用',
+                    description: widget.config.isEnabledAndConfigured
+                        ? '开始离线下载后，这里会显示匹配、转码和写入状态。'
+                        : '可在当前音乐库的设置中启用 Embed Service。',
                     icon: AppIcons.offline,
                   );
                 }
@@ -462,7 +449,9 @@ class _OfflineJobRow extends ConsumerWidget {
           if (selectMode) selected ? '已选择' : '未选择',
         ].join('，'),
         selected: selected,
-        onPressed: selectMode ? onSelect : null,
+        onPressed: selectMode
+            ? onSelect
+            : () => _showActionsSheet(context, ref, title),
         onLongPress: selectMode
             ? null
             : () => _showActionsSheet(context, ref, title),
@@ -558,6 +547,8 @@ class _OfflineJobRow extends ConsumerWidget {
                   ],
                 ),
               ),
+              if (!selectMode)
+                Icon(AppIcons.more, color: context.echoColors.muted),
             ],
           ),
         ),
@@ -574,12 +565,29 @@ class _OfflineJobRow extends ConsumerWidget {
     await showEchoBottomSheet<void>(
       context: context,
       useRootNavigator: true,
+      isScrollControlled: true,
       builder: (sheetContext) => EchoBottomSheet(
         title: title,
         subtitle: job.statusDisplayName,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        constrainToAvailableHeight: true,
+        child: ListView(
+          shrinkWrap: true,
           children: <Widget>[
+            if (job.canPause || job.isPaused)
+              EchoActionRow(
+                icon: job.isPaused ? AppIcons.play : AppIcons.pause,
+                title: job.isPaused ? '恢复任务' : '暂停任务',
+                onPressed: () {
+                  Navigator.of(sheetContext).pop();
+                  _runAction(
+                    action: () => job.isPaused
+                        ? service.resumeTask(job.jobId)
+                        : service.pauseTask(job.jobId),
+                    successMessage: job.isPaused ? '任务已恢复排队' : '任务已暂停',
+                    failureMessage: job.isPaused ? '恢复失败' : '暂停失败',
+                  );
+                },
+              ),
             if (job.isFailed)
               EchoActionRow(
                 icon: AppIcons.refresh,
@@ -695,6 +703,12 @@ class _JobPresentation {
 }
 
 _JobPresentation _jobPresentation(BuildContext context, EmbedJobStatus job) {
+  if (job.isPaused) {
+    return _JobPresentation(
+      icon: AppIcons.pause,
+      color: context.echoColors.muted,
+    );
+  }
   if (job.isDone) {
     return _JobPresentation(
       icon: AppIcons.checkCircle,

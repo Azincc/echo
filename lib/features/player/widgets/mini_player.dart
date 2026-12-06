@@ -34,6 +34,7 @@ class MiniPlayer extends ConsumerWidget {
           queue: state.queue,
           currentIndex: state.currentIndex,
           isPlaying: state.isPlaying,
+          pendingPlayIntent: state.pendingPlayIntent,
           shuffleEnabled: state.shuffleEnabled,
           duration: state.duration,
         ),
@@ -44,6 +45,7 @@ class MiniPlayer extends ConsumerWidget {
       queue: snapshot.queue,
       currentIndex: snapshot.currentIndex,
       isPlaying: snapshot.isPlaying,
+      pendingPlayIntent: snapshot.pendingPlayIntent,
       shuffleEnabled: snapshot.shuffleEnabled,
       duration: snapshot.duration,
     );
@@ -410,7 +412,9 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
         builder: (context) {
           final textScale = MediaQuery.textScalerOf(context).scale(1);
           final showSubtitle = textScale <= 1.4;
-          final semanticState = _awaitingSongConfirmation
+          final semanticState =
+              _awaitingSongConfirmation ||
+                  _playerState.pendingPlayIntent == true
               ? '正在切换曲目'
               : _playerState.isPlaying
               ? '正在播放'
@@ -563,10 +567,12 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                               ),
                             ),
                             EchoIconButton(
-                              icon: _playerState.isPlaying
+                              icon: _playerState.pauseControlVisible
                                   ? AppIcons.pause
                                   : AppIcons.play,
-                              label: _playerState.isPlaying ? '暂停' : '播放',
+                              label: _playerState.pauseControlVisible
+                                  ? '暂停'
+                                  : '播放',
                               iconBuilder: EchoAnimatedIconSwitcher.playback,
                               foregroundColor: context.echoColors.ink,
                               backgroundColor: Colors.transparent,

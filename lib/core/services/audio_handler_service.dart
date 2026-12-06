@@ -15,10 +15,14 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   // 用于通知外部的回调
   Future<void> Function()? onPlay;
   Future<void> Function()? onPause;
+  Future<void> Function()? onStop;
   Function()? onSkipToNext;
   Function()? onSkipToPrevious;
   Future<void> Function(Duration position)? onSeek;
   Duration _positionOffset = Duration.zero;
+  Object? _activeSourceLoad;
+  bool? _pendingPlayIntent;
+  bool get _sessionPlaying => _pendingPlayIntent ?? _audioPlayer.playing;
 
   EchoAudioHandler(this._audioPlayer) {
     _init();
@@ -33,6 +37,7 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
     // 监听播放位置
     _audioPlayer.positionStream.listen((position) {
+      if (_pendingPlayIntent != null) return;
       playbackState.add(
         playbackState.value.copyWith(
           updatePosition: _logicalPosition(position),
@@ -56,9 +61,14 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         // not render the notification progress control as disabled.
         systemActions: echoPlaybackSystemActions,
         processingState: _getProcessingState(),
-        playing: _audioPlayer.playing,
-        updatePosition: _logicalPosition(_audioPlayer.position),
-        bufferedPosition: _logicalPosition(_audioPlayer.bufferedPosition),
+        playing: _sessionPlaying,
+        // The decoder may still report the preceding track's last position.
+        updatePosition: _pendingPlayIntent == null
+            ? _logicalPosition(_audioPlayer.position)
+            : playbackState.value.updatePosition,
+        bufferedPosition: _pendingPlayIntent == null
+            ? _logicalPosition(_audioPlayer.bufferedPosition)
+            : Duration.zero,
         speed: _audioPlayer.speed,
       ),
     );
@@ -68,16 +78,21 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   List<MediaControl> _getControls() {
     return [
       MediaControl.skipToPrevious,
-      if (_audioPlayer.playing) MediaControl.pause else MediaControl.play,
+      if (_sessionPlaying) MediaControl.pause else MediaControl.play,
       MediaControl.skipToNext,
     ];
   }
 
   /// 获取处理状态
   AudioProcessingState _getProcessingState() {
+    if (_pendingPlayIntent != null) return AudioProcessingState.loading;
     switch (_audioPlayer.processingState) {
       case ProcessingState.idle:
-        return AudioProcessingState.idle;
+        // just_audio emits idle while replacing a source. Reporting idle to
+        // audio_service here would stop the Android media session.
+        return _activeSourceLoad == null
+            ? AudioProcessingState.idle
+            : AudioProcessingState.loading;
       case ProcessingState.loading:
         return AudioProcessingState.loading;
       case ProcessingState.buffering:
@@ -86,6 +101,27 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         return AudioProcessingState.ready;
       case ProcessingState.completed:
         return AudioProcessingState.completed;
+    }
+  }
+
+  void setPendingPlayIntent(bool? intent) {
+    if (_pendingPlayIntent == intent) return;
+    _pendingPlayIntent = intent;
+    _broadcastState();
+  }
+
+  Future<void> loadSource(Future<void> Function(AudioPlayer) setSource) async {
+    final load = Object();
+    _activeSourceLoad = load;
+    try {
+      await setSource(_audioPlayer);
+    } finally {
+      if (identical(_activeSourceLoad, load)) {
+        _activeSourceLoad = null;
+        if (_audioPlayer.processingState == ProcessingState.idle) {
+          _broadcastState();
+        }
+      }
     }
   }
 
@@ -102,11 +138,7 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         controls: _getControls(),
         androidCompactActionIndices: const [0, 1, 2],
         systemActions: echoPlaybackSystemActions,
-        processingState: AudioProcessingState.ready,
-        playing: _audioPlayer.playing,
         updatePosition: position,
-        bufferedPosition: Duration.zero,
-        speed: 1.0,
       ),
     );
   }
@@ -128,6 +160,12 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   @override
   Future<void> stop() async {
     Logger.info('AudioHandler: stop');
+    await (onStop?.call() ?? stopSession());
+  }
+
+  Future<void> stopSession() async {
+    _pendingPlayIntent = null;
+    _activeSourceLoad = null;
     await _audioPlayer.stop();
     await super.stop();
   }
@@ -208,7 +246,7 @@ Future<EchoAudioHandler> initAudioService() async {
       androidNotificationOngoing: false, // 允许用户手动关闭通知
       androidNotificationIcon: 'drawable/ic_notification',
       androidShowNotificationBadge: true,
-      androidStopForegroundOnPause: false, // 暂停时保持通知栏
+      androidStopForegroundOnPause: false, // 后台换曲会短暂暂停，期间保留前台服务
       fastForwardInterval: Duration(seconds: 10),
       rewindInterval: Duration(seconds: 10),
     ),

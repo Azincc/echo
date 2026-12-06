@@ -1468,7 +1468,7 @@ class PlaybackControls extends ConsumerWidget {
     final state = ref.watch(
       playerProvider.select(
         (state) => (
-          isPlaying: state.isPlaying,
+          showPause: state.pauseControlVisible,
           hasPrevious: state.hasPrevious,
           hasNext: state.hasNext,
         ),
@@ -1490,13 +1490,13 @@ class PlaybackControls extends ConsumerWidget {
               ),
       ),
       _PlayerIconButton(
-        icon: state.isPlaying ? AppIcons.pause : AppIcons.play,
-        label: state.isPlaying ? '暂停' : '播放',
+        icon: state.showPause ? AppIcons.pause : AppIcons.play,
+        label: state.showPause ? '暂停' : '播放',
         iconBuilder: EchoAnimatedIconSwitcher.playback,
         emphasized: true,
         dimension: playDimension,
         iconSize: playIconSize,
-        iconOffset: state.isPlaying
+        iconOffset: state.showPause
             ? Offset.zero
             : Offset(playIconSize * _playIconOpticalCorrection, 0),
         onPressed: () =>

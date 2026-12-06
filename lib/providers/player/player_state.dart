@@ -34,6 +34,10 @@ class PlayerState {
   final bool albumQueue;
   final int currentIndex;
   final bool isPlaying;
+
+  /// Latest transport request while the selected track is being prepared.
+  final bool? pendingPlayIntent;
+  bool get pauseControlVisible => pendingPlayIntent ?? isPlaying;
   final ProcessingState processingState;
   final Duration position;
   final Duration duration;
@@ -52,6 +56,7 @@ class PlayerState {
     this.albumQueue = false,
     this.currentIndex = 0,
     this.isPlaying = false,
+    this.pendingPlayIntent,
     this.processingState = ProcessingState.idle,
     this.position = Duration.zero,
     this.duration = Duration.zero,
@@ -71,6 +76,8 @@ class PlayerState {
     bool? albumQueue,
     int? currentIndex,
     bool? isPlaying,
+    bool? pendingPlayIntent,
+    bool clearPendingPlayIntent = false,
     ProcessingState? processingState,
     Duration? position,
     Duration? duration,
@@ -95,6 +102,9 @@ class PlayerState {
       albumQueue: inAlbumOrder,
       currentIndex: currentIndex ?? this.currentIndex,
       isPlaying: isPlaying ?? this.isPlaying,
+      pendingPlayIntent: clearPendingPlayIntent
+          ? null
+          : pendingPlayIntent ?? this.pendingPlayIntent,
       processingState: processingState ?? this.processingState,
       position: position ?? this.position,
       duration: duration ?? this.duration,

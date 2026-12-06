@@ -232,6 +232,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   set state(PlayerState value) {
     final previous = state;
     super.state = value;
+    if (previous.pendingPlayIntent != value.pendingPlayIntent) {
+      _audioHandler?.setPendingPlayIntent(value.pendingPlayIntent);
+    }
     if (_loadedSourceSongId != null &&
         _loadedSourceSongId == value.currentSong?.id &&
         (!identical(previous.currentSong, value.currentSong) ||
@@ -276,6 +279,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       _audioHandler?.onSeek = seek;
       _audioHandler?.onPlay = play;
       _audioHandler?.onPause = pause;
+      _audioHandler?.onStop = stop;
     } catch (e) {
       Logger.warn('AudioService not available: $e');
       player = AudioPlayer(
@@ -586,7 +590,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       _loadedSourceSongId != null &&
       _loadedSourceSongId == state.currentSong?.id;
 
-  void _handleStreamInterruption() {
+  void _handleStreamInterruption({bool stalledBuffer = false}) {
     if (!mounted ||
         !_hasCurrentLoadedSource ||
         _loadedPlaybackSession != _playDebugSession ||
@@ -600,10 +604,16 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       isPlaying: false,
       processingState: ProcessingState.idle,
     );
-    // Leave the event stream callback before asking just_audio to emit a stop.
+    // Pause a stalled decoder until its replacement is ready. Stopping it
+    // here would send idle to Android and end the background media session.
     final session = _playDebugSession;
     _audioStopped = Future.microtask(() async {
-      if (mounted && session == _playDebugSession) await _audioPlayer?.stop();
+      if (!mounted || session != _playDebugSession) return;
+      if (stalledBuffer) {
+        await _audioPlayer?.pause();
+      } else {
+        await _audioPlayer?.stop();
+      }
     });
     if (_playRequested) {
       _scheduleCurrentPlaybackRetry(
@@ -709,11 +719,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     void Function(String) onNetworkFailure = NetworkErrorNotifier.showPassive,
   }) async {
     if (_sessionLibraryId == null) return;
+    final reconnecting =
+        _retryingCurrentPlayback && _pendingRetrySongId == song.id;
     _clearCurrentPlaybackRetry(
       reason: 'play_song_started',
-      preserveRetrying: _retryingCurrentPlayback,
+      preserveRetrying: reconnecting,
     );
-    _playRequested = autoPlay;
+    _setPlayRequested(autoPlay);
     final fromAlbum =
         albumQueue ?? (identical(queue, state.queue) && state.albumQueue);
     final debugSession = ++_playDebugSession;
@@ -734,16 +746,20 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     );
 
     if (song.isPreview) {
-      await _playPreviewSongInternal(
-        song,
-        queue: playQueue,
-        index: playIndex,
-        autoPlay: autoPlay,
-        startPosition: startPosition,
-        debugSession: debugSession,
-        albumQueue: fromAlbum,
-        onNetworkFailure: onNetworkFailure,
-      );
+      try {
+        await _playPreviewSongInternal(
+          song,
+          queue: playQueue,
+          index: playIndex,
+          autoPlay: autoPlay,
+          startPosition: startPosition,
+          debugSession: debugSession,
+          albumQueue: fromAlbum,
+          onNetworkFailure: onNetworkFailure,
+        );
+      } finally {
+        _finishPreparingSong(debugSession);
+      }
       return;
     }
 
@@ -804,6 +820,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         queue: liveIndex == null ? playQueue : state.queue,
         currentIndex: liveIndex ?? playIndex,
         isPlaying: false,
+        pendingPlayIntent: _playRequested,
         bufferedPosition: Duration.zero,
         position: startPosition,
         duration: initialDuration, // 使用歌曲元数据的时长
@@ -854,7 +871,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         _usingLockCachingSource = false;
         _currentStreamUrl = null;
         _clearStreamContext();
-        await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
+        await _syncPlaybackAfterSourceReady();
         if (!isCurrentSession()) return;
         await _applyPendingSeekIfNeeded();
         if (!isCurrentSession()) return;
@@ -870,7 +887,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           bufferedPosition: initialDuration,
         );
         _clearCurrentPlaybackRetry(reason: 'playback_ready_downloaded');
-        if (autoPlay) {
+        if (_audioPlayer?.playing == true) {
           await _scrobble(song.id, submission: false);
           if (!isCurrentSession()) return;
           _preCacheNextSong();
@@ -903,7 +920,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         _usingLockCachingSource = false;
         _currentStreamUrl = null;
         _clearStreamContext();
-        await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
+        await _syncPlaybackAfterSourceReady();
         if (!isCurrentSession()) return;
         await _applyPendingSeekIfNeeded();
         if (!isCurrentSession()) return;
@@ -922,7 +939,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           bufferedPosition: initialDuration,
         );
         _clearCurrentPlaybackRetry(reason: 'playback_ready_cached');
-        if (autoPlay) {
+        if (_audioPlayer?.playing == true) {
           await _scrobble(song.id, submission: false);
           if (!isCurrentSession()) return;
           unawaited(
@@ -949,7 +966,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         quality: effectiveQuality,
         format: format,
         maxBitRate: maxBitRate,
-        autoPlay: autoPlay,
+        reconnecting: reconnecting,
       );
     } catch (error) {
       if (!isCurrentSession() || error is PlayerInterruptedException) return;
@@ -966,7 +983,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             quality: _ref.read(effectiveQualityProvider),
             format: 'mp3',
             maxBitRate: 320,
-            autoPlay: autoPlay,
           );
           return;
         } catch (error) {
@@ -988,13 +1004,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           _scheduleCurrentPlaybackRetry(
             song: song,
             isPreview: false,
-            autoPlay: autoPlay,
+            autoPlay: _playRequested,
           );
         }
         onNetworkFailure('音频流连接中断，等待重新连接');
       } else {
         ToastNotifier.show('无法播放《${song.title}》');
       }
+    } finally {
+      _finishPreparingSong(debugSession);
     }
   }
 
@@ -1004,7 +1022,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     required AudioQualityLevel quality,
     required String? format,
     required int? maxBitRate,
-    required bool autoPlay,
+    bool reconnecting = false,
   }) async {
     bool isCurrent() =>
         _isPlaybackContextCurrent(session: session, songId: song.id);
@@ -1017,7 +1035,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     final pool = _ref.read(addressPoolProvider);
     final libraryId = initialRoute.libraryId;
+    // A stopped cache proxy may still be writing its partial file. Reconnect
+    // directly so a second download cannot overwrite it.
     final cacheOriginal =
+        !reconnecting &&
         !kIsWeb &&
         format == null &&
         maxBitRate == null &&
@@ -1029,6 +1050,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       sourceBitRate: song.bitRate,
     );
     var attemptedRoute = initialRoute;
+    var openedCacheFile = false;
     Future<bool> loadSource({required bool cache}) {
       return loadWithPlaybackRouteRecovery(
         pool: pool,
@@ -1050,8 +1072,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           // ignore: experimental_member_use
           LockCachingAudioSource? cachedSource;
           String? cachePath;
-          if (cache) {
-            if (cacheOriginal) {
+          final writeCache = cache && cacheOriginal && !openedCacheFile;
+          final useProxy =
+              cache && _isApplePlatform && url.startsWith('http://');
+          if (writeCache || useProxy) {
+            if (writeCache) {
               cachePath = await _ref
                   .read(audioCacheServiceProvider)
                   .getCacheFilePath(
@@ -1060,6 +1085,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
                     quality: quality,
                   );
               if (!isCurrent()) return false;
+              // A failed route may still be writing this source's .part file.
+              openedCacheFile = true;
             }
             // ignore: experimental_member_use
             cachedSource = LockCachingAudioSource(
@@ -1070,7 +1097,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           final source = cachedSource;
           final ready = await _replaceLoadedSource(
             songId: song.id,
-            label: cache ? 'lock_cache' : 'direct_stream',
+            label: source == null ? 'direct_stream' : 'lock_cache',
             ownsSource: isCurrent,
             setSource: (player) async {
               final loading = source == null
@@ -1089,7 +1116,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           );
           if (!ready || !isCurrent()) return false;
           _currentStreamUrl = url;
-          _usingLockCachingSource = cache;
+          _usingLockCachingSource = source != null;
           _setStreamContext(
             songId: song.id,
             format: format,
@@ -1097,7 +1124,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             seekByReloadStream: useServerOffset,
           );
           _replaceDownloadProgressSubscription(null);
-          if (source != null && cacheOriginal && cachePath != null) {
+          if (source != null && cachePath != null) {
             final path = cachePath;
             // ignore: experimental_member_use
             _replaceDownloadProgressSubscription(
@@ -1138,7 +1165,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       ready = await loadSource(cache: !cacheOriginal);
     }
     if (!ready || !isCurrent()) return;
-    await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
+    await _syncPlaybackAfterSourceReady();
     if (!isCurrent() || !_hasCurrentLoadedSource) return;
     await _applyPendingSeekIfNeeded();
     if (!isCurrent() || !_hasCurrentLoadedSource) return;
@@ -1153,7 +1180,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       ),
     );
     _clearCurrentPlaybackRetry(reason: 'playback_ready_stream');
-    if (autoPlay) {
+    if (_audioPlayer?.playing == true) {
       await _scrobble(song.id, submission: false);
       if (isCurrent()) _preCacheNextSong();
     }
@@ -1448,20 +1475,41 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     );
   }
 
-  Future<void> _syncPlaybackAfterSourceReady({required bool autoPlay}) async {
+  void _setPlayRequested(bool requested) {
+    _playRequested = requested;
+    if (state.pendingPlayIntent != null &&
+        state.pendingPlayIntent != requested) {
+      state = state.copyWith(pendingPlayIntent: requested);
+    }
+  }
+
+  void _finishPreparingSong(int session) {
+    if (mounted &&
+        session == _playDebugSession &&
+        state.pendingPlayIntent != null) {
+      state = state.copyWith(
+        clearPendingPlayIntent: true,
+        isPlaying: _audioPlayer?.playing ?? false,
+      );
+    }
+  }
+
+  Future<void> _syncPlaybackAfterSourceReady() async {
     final session = _playDebugSession;
-    final transport = _transportRequestGeneration;
-    if (autoPlay && _playRequested) {
+    if (_playRequested) {
       await _applyPendingSeekIfNeeded();
-      if (mounted &&
-          _playDebugSession == session &&
-          _transportRequestGeneration == transport) {
-        _startPlayback();
-      }
+      if (!mounted || _playDebugSession != session) return;
+    }
+    if (_playRequested) {
+      _startPlayback();
+      _finishPreparingSong(session);
       return;
     }
 
-    await _audioPlayer?.pause();
+    final transport = _transportRequestGeneration;
+    final pausing = _audioPlayer?.pause();
+    _finishPreparingSong(session);
+    await pausing;
     if (!mounted ||
         _playDebugSession != session ||
         _transportRequestGeneration != transport) {
@@ -1551,7 +1599,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   Future<void> _pauseForSleep(SleepTimerState timer) async {
     if (_stoppingForSleep) return;
     _stoppingForSleep = true;
-    _playRequested = false;
+    _setPlayRequested(false);
     ++_transportRequestGeneration;
     _sleepWakeup?.cancel();
     _clearCurrentPlaybackRetry(reason: 'sleep_timer');
@@ -1662,6 +1710,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     state = state.copyWith(
       currentSong: resolvedSong,
       isPlaying: false,
+      pendingPlayIntent: _playRequested,
       bufferedPosition: Duration.zero,
       albumQueue: liveIndex == null ? albumQueue : state.albumQueue,
       queue: playQueue,
@@ -1704,7 +1753,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         maxBitRate: null,
         seekByReloadStream: false,
       );
-      await _syncPlaybackAfterSourceReady(autoPlay: autoPlay);
+      await _syncPlaybackAfterSourceReady();
       if (!isCurrentSession() || !_hasCurrentLoadedSource) return;
       await _applyPendingSeekIfNeeded();
       if (!isCurrentSession() || !_hasCurrentLoadedSource) return;
@@ -1734,7 +1783,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         _scheduleCurrentPlaybackRetry(
           song: resolvedSong,
           isPreview: true,
-          autoPlay: autoPlay,
+          autoPlay: _playRequested,
         );
         onNetworkFailure('试听音源暂时无法连接');
         return;
@@ -1778,7 +1827,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 播放/暂停
   Future<void> togglePlayPause() async {
-    if (state.isPlaying) {
+    if (state.pauseControlVisible) {
       await pause();
     } else {
       await play();
@@ -1787,7 +1836,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 暂停（带淡出）
   Future<void> pause() async {
-    _playRequested = false;
+    _setPlayRequested(false);
     _clearCurrentPlaybackRetry(reason: 'user_paused');
     final playbackSession = _playDebugSession;
     final transport = ++_transportRequestGeneration;
@@ -1801,12 +1850,31 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (mounted && transport == _transportRequestGeneration) _cancelFade();
   }
 
+  Future<void> stop() {
+    _playRequested = false;
+    _finishPreparingSong(_playDebugSession);
+    ++_playDebugSession;
+    ++_transportRequestGeneration;
+    _pendingQueueIndex = null;
+    _cancelFade();
+    _clearCurrentPlaybackRetry(reason: 'user_stopped');
+    _invalidateLoadedSource(reason: 'user_stopped');
+    return _audioStopped =
+        _audioHandler?.stopSession() ??
+        _audioPlayer?.stop() ??
+        Future<void>.value();
+  }
+
   /// 恢复暂停的曲目；已自然播完的曲目从头开始。
   Future<void> play() {
     final song = state.currentSong;
     if (song == null) return Future.value();
     if (_stoppingForSleep) cancelSleepTimer();
-    _playRequested = true;
+    _setPlayRequested(true);
+    if (state.pendingPlayIntent != null) {
+      ++_transportRequestGeneration;
+      return Future.value();
+    }
     final completed =
         _audioPlayer?.processingState == ProcessingState.completed;
     if (_restoredSourcePending ||
@@ -2189,7 +2257,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final player = _audioPlayer;
     if (player != null && hadLibrary) {
       _audioHandler?.mediaItem.add(null);
-      _audioStopped = Future.wait([_audioStopped, player.stop()]).then<void>(
+      final stop = _audioHandler?.stopSession() ?? player.stop();
+      _audioStopped = Future.wait([_audioStopped, stop]).then<void>(
         (_) {},
         onError: (Object e) {
           Logger.warnWithTag(
@@ -2616,6 +2685,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (pending != null) {
       _pendingQueueIndex = mapIndex(pending);
       if (_pendingQueueIndex == null) {
+        _finishPreparingSong(_playDebugSession);
         ++_playDebugSession;
         _cancelFade();
       }
@@ -2700,8 +2770,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       return;
     }
 
-    await _audioPlayer?.stop();
-    await _audioHandler?.stop();
+    await (_audioHandler?.stopSession() ?? _audioPlayer?.stop());
     _invalidateLoadedSource(reason: 'queue_cleared');
     _invalidateSeekRequests();
     state = state.copyWith(
@@ -2722,7 +2791,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// 从队列移除
   void removeFromQueue(int index) {
     if (index < 0 || index >= state.queue.length) return;
-    final resume = state.isPlaying || _pendingQueueIndex != null;
+    final resume =
+        state.pauseControlVisible ||
+        (_pendingQueueIndex != null && _playRequested);
     final newQueue = [...state.queue]..removeAt(index);
     if (newQueue.isEmpty) cancelSleepTimer();
     int? remap(int i) => i == index
@@ -2754,7 +2825,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _invalidateSeekRequests();
     _clearCurrentPlaybackRetry(reason: 'current_queue_item_removed');
     _restoredSourcePending = true;
-    final stop = _audioHandler?.stop() ?? _audioPlayer?.stop();
+    final stop = _audioHandler?.stopSession() ?? _audioPlayer?.stop();
     if (stop != null) {
       _audioStopped = Future.wait([_audioStopped, stop]).then<void>(
         (_) {},
@@ -3408,7 +3479,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       // just_audio may keep playing across a source replacement. Set the
       // incoming level before loading, including local/offline sources.
       _updateTargetVolume(_ref.read(replayGainSettingsProvider), smooth: false);
-      await setSource(player);
+      await (_audioHandler?.loadSource(setSource) ?? setSource(player));
     } catch (_) {
       if (_sourceGeneration == generation) {
         _loadedSourceSongId = null;
@@ -3524,11 +3595,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   void _startPositionPolling(AudioPlayer player) {
+    const interval = Duration(milliseconds: 500);
+    const stallTimeout = Duration(seconds: 15);
+    Record? lastBufferingSample;
+    var lastBufferProgressTick = 0;
     _positionPollTimer?.cancel();
-    _positionPollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+    _positionPollTimer = Timer.periodic(interval, (timer) {
       if (!mounted) return;
-      if (!_hasCurrentLoadedSource) return;
-      if (_shouldPreserveSeekPosition()) {
+      if (!_hasCurrentLoadedSource || _shouldPreserveSeekPosition()) {
+        lastBufferingSample = null;
         return;
       }
 
@@ -3537,6 +3612,37 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       final processing = player.processingState;
       final isReadyPlaying =
           player.playing && processing == ProcessingState.ready;
+
+      // A network stream can exhaust its buffer without reporting an error.
+      // Allow slow downloads to continue as long as either buffer advances.
+      if (processing == ProcessingState.buffering &&
+          player.playing &&
+          _playRequested &&
+          _loadedPlaybackSession == _playDebugSession &&
+          _currentStreamUrl != null &&
+          state.currentSong?.isPreview == false) {
+        final sample = (
+          source: _sourceGeneration,
+          transport: _transportRequestGeneration,
+          seek: _seekRequestGeneration,
+          position: sourcePlayerPos,
+          decoderBuffer: player.bufferedPosition,
+          downloadBuffer: state.bufferedPosition,
+        );
+        if (sample != lastBufferingSample) {
+          lastBufferingSample = sample;
+          lastBufferProgressTick = timer.tick;
+        } else if (interval * (timer.tick - lastBufferProgressTick) >=
+            stallTimeout) {
+          _playDbg(
+            'stream buffer stalled at $playerPos song=${state.currentSong?.id}',
+          );
+          _handleStreamInterruption(stalledBuffer: true);
+          return;
+        }
+      } else {
+        lastBufferingSample = null;
+      }
 
       final deltaFromLast = (sourcePlayerPos - _lastPolledPlayerPosition)
           .inMilliseconds
@@ -3703,7 +3809,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     // Since it was 'late', we can't check.
     // Converting to nullable field:
     _audioPlayer?.dispose();
-    _audioHandler?.stop(); // Ensure handler is stopped too
+    _audioHandler?.stopSession();
     super.dispose();
   }
 }

@@ -22,6 +22,7 @@ import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/listening_time_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,6 +70,7 @@ void _installDecoder(
   void Function(Uri source) load, {
   void Function(MockStreamHandlerEventSink)? onListen,
   void Function(String)? onCommand,
+  void Function(Duration)? onSeek,
 }) {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -96,6 +98,11 @@ void _installDecoder(
         method,
       ) async {
         onCommand?.call(method.method);
+        if (method.method == 'seek') {
+          onSeek?.call(
+            Duration(microseconds: method.arguments['position'] as int),
+          );
+        }
         if (method.method == 'load') {
           load(Uri.parse(method.arguments['audioSource']['uri'] as String));
           events!.success({
@@ -156,6 +163,74 @@ Future<ProviderContainer> _openPlayerContainer({
   addTearDown(container.dispose);
   await container.read(librariesProvider.future);
   return container;
+}
+
+Future<({ProviderContainer container, _Client client})> _openStreamingPlayer(
+  NetworkType Function() networkType, {
+  AudioQualityLevel quality = AudioQualityLevel.standard,
+}) async {
+  const route = ServerAddress(
+    id: 'a',
+    libraryId: 'home',
+    url: 'https://lan.test',
+    label: 'LAN',
+    priority: 0,
+  );
+  final library = MusicLibrary(
+    id: 'home',
+    name: 'Music',
+    isActive: true,
+    addresses: [route],
+    createdAt: DateTime(2025),
+    updatedAt: DateTime(2025),
+  );
+  final dio = Dio();
+  addTearDown(dio.close);
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (request, handler) {
+        handler.resolve(
+          Response(
+            requestOptions: request,
+            statusCode: 200,
+            data: {
+              'subsonic-response': {'status': 'ok'},
+            },
+          ),
+        );
+      },
+    ),
+  );
+  final pool = AddressPool(dio)..setAddresses([route]);
+  await pool.probeAll();
+  final connectivity = _Connectivity();
+  when(() => connectivity.currentNetworkType).thenAnswer((_) => networkType());
+  when(() => connectivity.observedNetworkType).thenAnswer((_) => networkType());
+  when(
+    () => connectivity.networkTypeStream,
+  ).thenAnswer((_) => const Stream.empty());
+  final client = _Client(dio)..setLibrary(library);
+  final cache = _Cache();
+  if (quality == AudioQualityLevel.original) {
+    final temp = await Directory.systemTemp.createTemp('echo-stream-test-');
+    addTearDown(() => temp.delete(recursive: true));
+    when(
+      () => cache.getCacheFilePath(
+        songId: any(named: 'songId'),
+        libraryId: library.id,
+        quality: quality,
+      ),
+    ).thenAnswer((_) async => '${temp.path}/track');
+  }
+  final container = await _openPlayerContainer(
+    library: library,
+    connectivity: connectivity,
+    pool: pool,
+    client: client,
+    cache: cache,
+    quality: quality,
+  );
+  return (container: container, client: client);
 }
 
 void main() {
@@ -291,14 +366,15 @@ void main() {
           expect(url.queryParameters['maxBitRate'], cached ? isNull : '192');
         }
         if (cached) {
-          expect(loads.map((uri) => uri.host), ['127.0.0.1', '127.0.0.1']);
+          expect(loads.first.host, '127.0.0.1');
+          expect(loads.last, client.urls.last);
           verify(
             () => cache.getCacheFilePath(
               songId: song.id,
               libraryId: library.id,
               quality: quality,
             ),
-          ).called(2);
+          ).called(1);
         } else {
           expect(loads, client.urls);
         }
@@ -344,50 +420,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      const route = ServerAddress(
-        id: 'a',
-        libraryId: 'home',
-        url: 'https://lan.test',
-        label: 'LAN',
-        priority: 0,
-      );
-      final library = MusicLibrary(
-        id: 'home',
-        name: 'Music',
-        isActive: true,
-        addresses: [route],
-        createdAt: DateTime(2025),
-        updatedAt: DateTime(2025),
-      );
-      final dio = Dio();
-      addTearDown(dio.close);
-      dio.interceptors.add(
-        InterceptorsWrapper(
-          onRequest: (request, handler) {
-            handler.resolve(
-              Response(
-                requestOptions: request,
-                statusCode: 200,
-                data: {
-                  'subsonic-response': {'status': 'ok'},
-                },
-              ),
-            );
-          },
-        ),
-      );
-      final pool = AddressPool(dio)..setAddresses([route]);
-      await pool.probeAll();
       var network = NetworkType.wifi;
-      final connectivity = _Connectivity();
-      when(() => connectivity.currentNetworkType).thenReturn(network);
-      when(() => connectivity.observedNetworkType).thenAnswer((_) => network);
-      when(
-        () => connectivity.networkTypeStream,
-      ).thenAnswer((_) => const Stream.empty());
-      const quality = AudioQualityLevel.standard;
-      final cache = _Cache();
-      final client = _Client(dio)..setLibrary(library);
       final commands = <String>[];
       late MockStreamHandlerEventSink events;
       _installDecoder(
@@ -395,14 +428,7 @@ void main() {
         onListen: (sink) => events = sink,
         onCommand: commands.add,
       );
-      final container = await _openPlayerContainer(
-        library: library,
-        connectivity: connectivity,
-        pool: pool,
-        client: client,
-        cache: cache,
-        quality: quality,
-      );
+      final (:container, :client) = await _openStreamingPlayer(() => network);
       final player = container.read(playerProvider.notifier);
       await container.pump();
       final first = Song(
@@ -450,4 +476,176 @@ void main() {
       expect(state.duration, const Duration(seconds: 99));
     },
   );
+
+  test(
+    'stopping while a song is being resolved cancels its pending play',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final loads = <Uri>[];
+      _installDecoder(loads.add);
+      final (:container, :client) = await _openStreamingPlayer(
+        () => NetworkType.wifi,
+      );
+      final player = container.read(playerProvider.notifier);
+      await container.pump();
+      final song = Song(id: 'next', title: 'Next', duration: 90);
+      final searching = Completer<void>();
+      final result = Completer<String?>();
+      final downloads = container.read(downloadServiceProvider);
+      when(() => downloads.getDownloadedPath(song.id, 'home')).thenAnswer((_) {
+        if (!searching.isCompleted) searching.complete();
+        return result.future;
+      });
+      final pending = player.playSong(song);
+      await searching.future.timeout(const Duration(seconds: 3));
+      await player.stop();
+      result.complete(null);
+      await pending;
+      expect(loads, isEmpty);
+      expect(client.urls, isEmpty);
+      expect(container.read(playerProvider).isPlaying, isFalse);
+
+      await player.play();
+      expect(loads, hasLength(1));
+      expect(container.read(playerProvider).isPlaying, isTrue);
+    },
+  );
+
+  for (final autoPlay in [true, false]) {
+    test(
+      'changing play intent during source preparation, autoPlay=$autoPlay',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final loads = <Uri>[];
+        final commands = <String>[];
+        _installDecoder(loads.add, onCommand: commands.add);
+        final (:container, :client) = await _openStreamingPlayer(
+          () => NetworkType.wifi,
+        );
+        final player = container.read(playerProvider.notifier);
+        await container.pump();
+        await player.playSong(Song(id: 'first', title: 'First', duration: 180));
+
+        final next = Song(id: 'next', title: 'Next', duration: 90);
+        final lookup = Completer<void>();
+        final path = Completer<String?>();
+        final downloads = container.read(downloadServiceProvider);
+        when(() => downloads.getDownloadedPath(next.id, 'home')).thenAnswer((
+          _,
+        ) {
+          if (!lookup.isCompleted) lookup.complete();
+          return path.future;
+        });
+        final loading = player.playSong(next, autoPlay: autoPlay);
+        await lookup.future.timeout(const Duration(seconds: 3));
+        commands.clear();
+        loads.clear();
+        client.urls.clear();
+        expect(container.read(playerProvider).isPlaying, isFalse);
+        expect(container.read(playerProvider).pauseControlVisible, autoPlay);
+
+        final intents = autoPlay ? [false, true, false] : [true];
+        for (final intent in intents) {
+          await player.togglePlayPause().timeout(const Duration(seconds: 3));
+          expect(container.read(playerProvider).pendingPlayIntent, intent);
+          expect(container.read(playerProvider).pauseControlVisible, intent);
+        }
+        expect(commands, isNot(contains('play')));
+        path.complete(null);
+        await loading;
+        final ready = container.read(playerProvider);
+        expect(ready.pendingPlayIntent, isNull);
+        expect(ready.isPlaying, intents.last);
+        expect(ready.pauseControlVisible, intents.last);
+        expect(loads, hasLength(1));
+        expect(client.urls, hasLength(1));
+        verify(() => downloads.getDownloadedPath(next.id, 'home')).called(1);
+      },
+    );
+  }
+
+  test('stalled network buffering resumes the song at its playhead', () async {
+    SharedPreferences.setMockInitialValues({});
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    late MockStreamHandlerEventSink events;
+    final seeks = <Duration>[];
+    final loads = <Uri>[];
+    _installDecoder(
+      loads.add,
+      onListen: (sink) => events = sink,
+      onSeek: seeks.add,
+    );
+    final (:container, :client) = await _openStreamingPlayer(
+      () => NetworkType.wifi,
+      quality: AudioQualityLevel.original,
+    );
+    // Drive the polling clock explicitly while the native-channel fixture and
+    // the asynchronous source load continue to run on the normal event loop.
+    final time = FakeAsync();
+    final clockZone = time.run((_) => Zone.current);
+    final player = runZoned(
+      () => container.read(playerProvider.notifier),
+      zoneSpecification: ZoneSpecification(
+        createPeriodicTimer: (_, _, zone, period, callback) => clockZone
+            .createPeriodicTimer(period, zone.bindUnaryCallback(callback)),
+      ),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await container.pump();
+    final song = Song(
+      id: 'stream',
+      title: 'Track',
+      duration: 180,
+      suffix: 'flac',
+      bitRate: 1000,
+    );
+    await player.playSong(song);
+    expect(container.read(playerProvider).isPlaying, isTrue);
+
+    const playhead = Duration(seconds: 45);
+    Future<void> buffering(Duration buffered) async {
+      events.success({
+        'processingState': 2,
+        'updateTime': DateTime.now().millisecondsSinceEpoch,
+        'updatePosition': playhead.inMicroseconds,
+        'bufferedPosition': buffered.inMicroseconds,
+        'duration': 180000000,
+        'currentIndex': 0,
+      });
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    await buffering(playhead);
+    time.elapse(const Duration(seconds: 10));
+    await buffering(playhead + const Duration(seconds: 1));
+    time.elapse(const Duration(seconds: 10));
+    expect(client.urls, hasLength(1));
+    expect(container.read(playerProvider).isPlaying, isTrue);
+
+    await player.pause();
+    time.elapse(const Duration(seconds: 40));
+    expect(client.urls, hasLength(1));
+    expect(container.read(playerProvider).isPlaying, isFalse);
+
+    await player.play();
+    final resumed = Completer<void>();
+    container.listen(playerProvider.select((s) => s.isPlaying), (_, playing) {
+      if (playing && client.urls.length == 2 && !resumed.isCompleted) {
+        resumed.complete();
+      }
+    });
+    time.elapse(const Duration(seconds: 40));
+    await resumed.future.timeout(const Duration(seconds: 7));
+    expect(client.urls, hasLength(2));
+    expect(loads.first.host, '127.0.0.1');
+    expect(loads.last, client.urls.last);
+    expect(seeks, contains(playhead));
+    expect(container.read(playerProvider).currentSong?.id, song.id);
+    expect(container.read(playerProvider).isPlaying, isTrue);
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:echoes/core/services/audio_handler_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,14 +11,25 @@ class _MockAudioPlayer extends Mock implements AudioPlayer {}
 void main() {
   late _MockAudioPlayer player;
   late EchoAudioHandler handler;
+  late StreamController<bool> playingEvents;
+  late StreamController<ProcessingState> processingEvents;
+
+  void emitProcessingState(ProcessingState state) {
+    when(() => player.processingState).thenReturn(state);
+    processingEvents.add(state);
+  }
 
   setUp(() {
     player = _MockAudioPlayer();
-    when(() => player.playingStream).thenAnswer((_) => const Stream.empty());
+    playingEvents = StreamController<bool>(sync: true);
+    processingEvents = StreamController<ProcessingState>(sync: true);
+    addTearDown(playingEvents.close);
+    addTearDown(processingEvents.close);
+    when(() => player.playingStream).thenAnswer((_) => playingEvents.stream);
     when(() => player.positionStream).thenAnswer((_) => const Stream.empty());
     when(
       () => player.processingStateStream,
-    ).thenAnswer((_) => const Stream.empty());
+    ).thenAnswer((_) => processingEvents.stream);
     when(() => player.playing).thenReturn(true);
     when(() => player.processingState).thenReturn(ProcessingState.ready);
     when(() => player.position).thenReturn(const Duration(seconds: 2));
@@ -28,6 +41,130 @@ void main() {
   test('media session advertises seek support for notification progress', () {
     expect(echoPlaybackSystemActions, contains(MediaAction.seek));
   });
+
+  test('publishes song details without changing the playback state', () async {
+    const song = MediaItem(id: 'song', title: 'Current song', artist: 'Artist');
+    await handler.updateMediaItem(song);
+    expect(
+      handler.playbackState.value.processingState,
+      AudioProcessingState.idle,
+    );
+
+    emitProcessingState(ProcessingState.buffering);
+    await handler.updateMediaItem(song, position: const Duration(seconds: 2));
+    expect(handler.mediaItem.value, song);
+    expect(
+      handler.playbackState.value.processingState,
+      AudioProcessingState.buffering,
+    );
+    expect(handler.playbackState.value.playing, isTrue);
+    expect(
+      handler.playbackState.value.bufferedPosition,
+      const Duration(seconds: 3),
+    );
+  });
+
+  test('notification can pause playback after replacing the source', () async {
+    emitProcessingState(ProcessingState.ready);
+    await handler.loadSource((_) async {
+      emitProcessingState(ProcessingState.idle);
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.loading,
+      );
+      emitProcessingState(ProcessingState.ready);
+    });
+    expect(
+      handler.playbackState.value.processingState,
+      AudioProcessingState.ready,
+    );
+    expect(handler.playbackState.value.controls, contains(MediaControl.pause));
+
+    var pauseRequests = 0;
+    handler.onPause = () async {
+      pauseRequests++;
+      await player.pause();
+    };
+    when(player.pause).thenAnswer((_) async {
+      when(() => player.playing).thenReturn(false);
+      playingEvents.add(false);
+    });
+    await handler.pause();
+
+    expect(pauseRequests, 1);
+    verify(player.pause).called(1);
+    expect(handler.playbackState.value.playing, isFalse);
+    expect(handler.playbackState.value.controls, contains(MediaControl.play));
+    expect(
+      handler.playbackState.value.updatePosition,
+      const Duration(seconds: 2),
+    );
+  });
+
+  test('stopping during overlapping source loads ends the session', () async {
+    final first = Completer<void>();
+    final second = Completer<void>();
+    final firstLoad = handler.loadSource((_) => first.future);
+    final secondLoad = handler.loadSource((_) => second.future);
+
+    first.complete();
+    await firstLoad;
+    emitProcessingState(ProcessingState.idle);
+    expect(
+      handler.playbackState.value.processingState,
+      AudioProcessingState.loading,
+    );
+    when(player.stop).thenAnswer((_) async {
+      emitProcessingState(ProcessingState.idle);
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.idle,
+      );
+    });
+    var stopRequests = 0;
+    handler.onStop = () {
+      stopRequests++;
+      return handler.stopSession();
+    };
+    await handler.stop();
+    second.complete();
+    await secondLoad;
+    verify(player.stop).called(1);
+    expect(stopRequests, 1);
+    expect(
+      handler.playbackState.value.processingState,
+      AudioProcessingState.idle,
+    );
+  });
+
+  test(
+    'media controls follow the pending play intent until preparation ends',
+    () {
+      when(() => player.playing).thenReturn(false);
+      emitProcessingState(ProcessingState.loading);
+      handler.setPendingPlayIntent(true);
+      playingEvents.add(false);
+      expect(handler.playbackState.value.playing, isTrue);
+      expect(
+        handler.playbackState.value.controls,
+        contains(MediaControl.pause),
+      );
+
+      handler.setPendingPlayIntent(false);
+      expect(handler.playbackState.value.playing, isFalse);
+      expect(handler.playbackState.value.controls, contains(MediaControl.play));
+
+      handler.setPendingPlayIntent(true);
+      emitProcessingState(ProcessingState.ready);
+      handler.setPendingPlayIntent(null);
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.ready,
+      );
+      expect(handler.playbackState.value.playing, isFalse);
+      expect(handler.playbackState.value.controls, contains(MediaControl.play));
+    },
+  );
 
   test(
     'delegates media-session seeks to the player notifier callback',

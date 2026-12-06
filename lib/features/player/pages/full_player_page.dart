@@ -190,6 +190,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
   @override
   void initState() {
     super.initState();
+    ref.read(playerProvider.notifier).refreshCurrentSongWhenOnline();
     _lyricsController = AnimationController(
       vsync: this,
       duration: EchoMotion.standard.state,

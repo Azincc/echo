@@ -152,6 +152,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   int _lastIgnoredSyntheticPositionLogTick = -1;
   bool _syntheticPositionFallbackActive = false;
   int _playDebugSession = 0;
+  (int, String)? _metadataRequest;
   bool _loggedDurationUnavailableForSong = false;
   late final _volume = PlaybackVolume((value) {
     final player = _audioPlayer;
@@ -221,6 +222,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
       if (_restoredSourcePending) {
         unawaited(_updateMediaItemArtwork());
+        refreshCurrentSongWhenOnline();
       }
       if (!_pendingRetryIsPreview && _retryCurrentPlaybackOnReconnect) {
         unawaited(_retryCurrentPlaybackIfNeeded('server route recovered'));
@@ -1340,13 +1342,14 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     unawaited(_updateMediaItemArtwork());
   }
 
-  Future<void> _updateMediaItemArtwork() async {
+  Future<void> _updateMediaItemArtwork({bool coverChanged = false}) async {
     final handler = _audioHandler;
     final libraryId = _sessionLibraryId;
     final song = state.currentSong;
     if (handler == null || libraryId == null || song == null) return;
     final item = handler.mediaItem.value;
-    if (item == null || item.id != song.id || item.artUri != null) return;
+    if (item == null || item.id != song.id) return;
+    if (item.artUri != null && !coverChanged) return;
     final session = _playDebugSession;
     try {
       final address = _ref.read(activeAddressProvider);
@@ -1376,6 +1379,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       );
       if (uri != null &&
           _isPlaybackContextCurrent(session: session, songId: song.id) &&
+          state.currentSong?.artworkReference == song.artworkReference &&
           identical(handler.mediaItem.value, item)) {
         handler.mediaItem.add(item.copyWith(artUri: uri));
       }
@@ -1386,8 +1390,25 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
-  /// 异步补充歌曲元数据（格式/码率/位深/采样率/声道数），不阻塞播放流程。
+  /// A paused queue can outlive a server rescan. Refresh its current track as
+  /// soon as the library is reachable, without starting playback.
+  void refreshCurrentSongWhenOnline() {
+    final song = state.currentSong;
+    final address = _ref.read(activeAddressProvider);
+    if (song == null ||
+        song.isPreview ||
+        address == null ||
+        address.libraryId != _sessionLibraryId ||
+        address.status != ServerAddressStatus.ok) {
+      return;
+    }
+    unawaited(_enrichSongMetadata(song.id, _playDebugSession));
+  }
+
   Future<void> _enrichSongMetadata(String songId, int session) async {
+    final request = (session, songId);
+    if (_metadataRequest == request) return;
+    _metadataRequest = request;
     try {
       final fullSong = await _musicRepository.getSong(songId);
       if (fullSong == null) return;
@@ -1395,11 +1416,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (!mounted || _playDebugSession != session) return;
       final current = state.currentSong;
       if (current == null || current.id != songId) return;
-      // 仅在缺失时补充
-      final coverArt = current.coverArt?.trim();
+      final coverArt = fullSong.coverArt?.trim();
       final hasNewCover =
-          (coverArt == null || coverArt.isEmpty) &&
-          fullSong.coverArt?.trim().isNotEmpty == true;
+          coverArt != null &&
+          coverArt.isNotEmpty &&
+          coverArt != current.coverArt?.trim();
       final gain = ReplayGain.merge(current.replayGain, fullSong.replayGain);
       final needsUpdate =
           hasNewCover ||
@@ -1412,7 +1433,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (!needsUpdate) return;
       final enriched = current.copyWith(
         replayGain: gain,
-        coverArt: hasNewCover ? fullSong.coverArt : current.coverArt,
+        coverArt: hasNewCover ? coverArt : current.coverArt,
         suffix: current.suffix ?? fullSong.suffix,
         bitRate: current.bitRate ?? fullSong.bitRate,
         bitDepth: current.bitDepth ?? fullSong.bitDepth,
@@ -1420,17 +1441,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         channelCount: current.channelCount ?? fullSong.channelCount,
       );
       if (mounted && state.currentSong?.id == songId) {
-        state = state.copyWith(currentSong: enriched);
-        if (hasNewCover) unawaited(_updateMediaItemArtwork());
-        // 同步更新队列中的歌曲对象
-        final idx = state.currentIndex;
-        if (idx >= 0 &&
-            idx < state.queue.length &&
-            state.queue[idx].id == songId) {
-          final updatedQueue = List<Song>.from(state.queue);
-          updatedQueue[idx] = enriched;
-          state = state.copyWith(queue: updatedQueue);
+        final queue = List<Song>.of(state.queue);
+        for (var i = 0; i < queue.length; i++) {
+          if (queue[i].id != songId) continue;
+          if (i == state.currentIndex) {
+            queue[i] = enriched;
+          } else if (hasNewCover) {
+            queue[i] = queue[i].copyWith(coverArt: coverArt);
+          }
         }
+        state = state.copyWith(currentSong: enriched, queue: queue);
+        if (hasNewCover) unawaited(_updateMediaItemArtwork(coverChanged: true));
         if (_currentStreamSongId == songId &&
             _sourcePositionOffset == Duration.zero) {
           final useServerTimeOffsetSeek = shouldUseServerTimeOffsetSeek(
@@ -1452,6 +1473,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
     } catch (e) {
       Logger.debug('Failed to enrich song metadata for $songId: $e');
+    } finally {
+      if (_metadataRequest == request) _metadataRequest = null;
     }
   }
 
@@ -2345,6 +2368,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         isPlaying: false,
       );
       _updateMediaItem(song);
+      refreshCurrentSongWhenOnline();
       Logger.infoWithTag(
         _playerLogTag,
         'restored library=$libraryId queue=${queue.length} index=$index',

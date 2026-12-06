@@ -2,11 +2,15 @@ import 'dart:convert';
 
 import 'package:echoes/core/network/connectivity_monitor.dart';
 import 'package:echoes/data/models/music_library.dart';
+import 'package:echoes/data/models/server_address.dart';
+import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/repositories/library_repository.dart';
+import 'package:echoes/data/repositories/music_repository.dart';
 import 'package:echoes/data/sources/local_storage.dart';
 import 'package:echoes/providers/api_provider.dart';
 import 'package:echoes/providers/auth_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
+import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,12 +20,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Libraries extends Mock implements LibraryRepository {}
 
+class _Music extends Mock implements MusicRepository {}
+
 class _Connectivity extends Mock implements ConnectivityMonitor {}
 
 Map<String, dynamic> session(String title, int seconds) => {
   'queue': [
     {'id': 'intro', 'title': 'Intro', 'duration': 60},
-    {'id': 'same-song-id', 'title': title, 'duration': 180},
+    {
+      'id': 'same-song-id',
+      'title': title,
+      'duration': 180,
+      'coverArt': 'al-old_0',
+    },
   ],
   'currentIndex': 1,
   'currentSongId': 'same-song-id',
@@ -53,6 +64,11 @@ void main() {
       final libraries = _Libraries();
       when(libraries.watchLibraries).thenAnswer((_) => Stream.value([a, b]));
       final connectivity = _Connectivity();
+      final music = _Music();
+      when(() => music.getSong('same-song-id')).thenAnswer(
+        (_) async =>
+            Song(id: 'same-song-id', title: 'Song A', coverArt: 'mf-track_1'),
+      );
       when(() => connectivity.currentNetworkType).thenReturn(NetworkType.none);
       when(
         () => connectivity.networkTypeStream,
@@ -62,6 +78,7 @@ void main() {
       ProviderContainer open() => ProviderContainer(
         overrides: [
           libraryRepositoryProvider.overrideWithValue(libraries),
+          musicRepositoryProvider.overrideWithValue(music),
           connectivityMonitorProvider.overrideWithValue(connectivity),
         ],
       );
@@ -123,6 +140,28 @@ void main() {
         'Intro',
         'Song A',
       ]);
+      expect(afterReorder.currentSong?.coverArt, 'al-old_0');
+      restarted
+          .read(activeAddressProvider.notifier)
+          .state = const ServerAddress(
+        id: 'lan',
+        libraryId: 'a',
+        label: 'LAN',
+        url: 'https://home.test',
+        priority: 0,
+        status: ServerAddressStatus.ok,
+      );
+      await Future<void>.delayed(Duration.zero);
+      final online = restarted.read(playerProvider);
+      expect(online.currentSong?.coverArt, 'mf-track_1');
+      expect(
+        online.queue
+            .where((s) => s.id == 'same-song-id')
+            .map((s) => s.coverArt),
+        ['mf-track_1', 'mf-track_1'],
+      );
+      expect(online.isPlaying, isFalse);
+      expect(online.position.inSeconds, 44);
       final restoredPlayer = restarted.read(playerProvider.notifier);
       restoredPlayer.setSleepTimer(const Duration(minutes: 15));
       restoredPlayer.removeFromQueue(0);

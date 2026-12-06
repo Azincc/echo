@@ -8,6 +8,7 @@ import 'package:echoes/providers/download_provider.dart';
 import 'package:echoes/providers/offline_download_provider.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/providers/home_layout_provider.dart';
+import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/navigation_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:echoes/widgets/main_scaffold.dart';
@@ -266,6 +267,7 @@ Future<_MainScaffoldHarness> _pumpMainScaffold(
   SharedPreferences.setMockInitialValues({});
   final container = ProviderContainer(
     overrides: [
+      librariesProvider.overrideWith((_) => Stream.value([])),
       activeDownloadCountProvider.overrideWith((_) => downloads),
       offlineDownloadJobsProvider.overrideWith((_) => jobs),
     ],

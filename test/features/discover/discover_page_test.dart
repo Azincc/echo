@@ -28,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/mocks.dart' show EmptyLibraryRepository;
 import '../player/test_player_notifier.dart';
 
 void main() {
@@ -366,7 +367,13 @@ void main() {
     final groupDivider = tester.widget<EchoDivider>(groupDividerFinder);
     expect(groupDivider.inset, 0);
     expect(groupDivider.endInset, 0);
-    expect(groupDivider.color, tester.element(firstGroup).echoColors.divider);
+    final line = tester.widget<ColoredBox>(
+      find.descendant(
+        of: groupDividerFinder,
+        matching: find.byType(ColoredBox),
+      ),
+    );
+    expect(line.color, tester.element(firstGroup).echoColors.divider);
     final title = find.descendant(
       of: shelf,
       matching: find.text(frequent.first.name),
@@ -671,8 +678,7 @@ Future<void> _pumpDiscover(
   addTearDown(connectivity.stop);
   final overrides = <Override>[
     connectivityMonitorProvider.overrideWithValue(connectivity),
-    if (libraries != null)
-      libraryRepositoryProvider.overrideWithValue(libraries),
+    libraryRepositoryProvider.overrideWithValue(libraries ?? EmptyLibraryRepository()),
     playerProvider.overrideWith((ref) => player ?? _RecordingPlayerNotifier()),
     if (extraOverrides.isEmpty) ...<Override>[
       randomSongsProvider.overrideWith((ref) async => songs ?? _songs()),

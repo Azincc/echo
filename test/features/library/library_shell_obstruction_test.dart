@@ -19,6 +19,7 @@ import 'package:echoes/features/library/pages/song_list_page.dart';
 import 'package:echoes/features/library/widgets/library_alphabet_index.dart';
 import 'package:echoes/features/library/widgets/library_collection_components.dart';
 import 'package:echoes/providers/api_provider.dart';
+import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:echoes/providers/playlist_provider.dart';
@@ -27,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
+import '../../helpers/mocks.dart';
 import '../player/test_player_notifier.dart';
 
 const _obstruction = 120.0;
@@ -78,6 +80,7 @@ Future<void> _pumpPage(
   await tester.pumpWidget(
     ProviderScope(
       overrides: <Override>[
+        libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
         connectivityMonitorProvider.overrideWithValue(connectivityMonitor),
         ...overrides,
       ],

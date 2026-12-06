@@ -12,6 +12,7 @@ import 'package:echoes/features/library/pages/album_detail_page.dart';
 import 'package:echoes/features/library/pages/album_list_page.dart';
 import 'package:echoes/features/library/widgets/media_detail_components.dart';
 import 'package:echoes/providers/api_provider.dart';
+import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:echoes/widgets/cover_art_image.dart';
@@ -20,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/mocks.dart';
 import '../player/test_player_notifier.dart';
 
 void main() {
@@ -62,6 +64,7 @@ void main() {
             playerProvider.overrideWith(
               (ref) => TestPlayerNotifier(PlayerState()),
             ),
+            libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
             connectivityMonitorProvider.overrideWithValue(connectivityMonitor),
             albumDetailProvider(album.id).overrideWith(
               (ref) async => AlbumDetail(album: album, songs: songs),
@@ -122,6 +125,7 @@ void main() {
             playerProvider.overrideWith(
               (ref) => TestPlayerNotifier(PlayerState()),
             ),
+            libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
             connectivityMonitorProvider.overrideWithValue(monitor),
             allAlbumsProvider.overrideWith((ref) async => [album]),
             albumDetailProvider(

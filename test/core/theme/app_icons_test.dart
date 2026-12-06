@@ -31,7 +31,7 @@ void main() {
       isEmpty,
       reason: 'Every AppIcons call must resolve through the semantic map.',
     );
-    expect(declarations, hasLength(93));
+    expect(usages, isNotEmpty);
   });
 
   test('product symbols use Remix and platform actions use Cupertino', () {

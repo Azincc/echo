@@ -18,7 +18,11 @@ final _coverUrlProvider = Provider.autoDispose.family<String, (String, int)>((
 ) {
   ref.watch(activeAddressProvider.select((address) => address?.url));
   final api = ref.watch(subsonicApiClientProvider);
-  return api.getCoverArtUrl(request.$1, size: request.$2);
+  final url = api.getCoverArtUrl(request.$1, size: request.$2);
+  if (url.isEmpty) {
+    ref.watch(activeAddressProvider.select((address) => address?.status));
+  }
+  return url;
 });
 
 // The two Hero endpoints and their shuttle share the first displayed frame.

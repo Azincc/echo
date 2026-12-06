@@ -47,7 +47,8 @@ void main() {
 
       final healthy = _route.copyWith(status: ServerAddressStatus.ok);
       pool.activeAddress = healthy;
-      container.read(activeAddressProvider.notifier).state = healthy;
+      // A user retries on a later frame while connectivity stays unchanged.
+      await container.pump();
       expect(await container.read(ensureActiveAddressProvider.future), healthy);
     },
   );

@@ -95,6 +95,61 @@ void main() {
   );
 
   test(
+    'a late connection error retries on the fallback selected by a concurrent request',
+    () async {
+      final probe = Dio()
+        ..httpClientAdapter = _Adapter(
+          (_) async => ResponseBody.fromString(_pingOk, 200),
+        );
+      addTearDown(probe.close);
+      const primary = ServerAddress(
+        id: 'primary',
+        libraryId: 'music',
+        label: 'Primary',
+        url: 'https://primary.test',
+        priority: 0,
+      );
+      final backup = primary.copyWith(
+        id: 'backup',
+        url: 'https://backup.test',
+        priority: 1,
+      );
+      final pool = AddressPool(probe)..setAddresses([primary, backup]);
+      await pool.probeAll();
+      final lateStarted = Completer<void>();
+      final releaseLate = Completer<void>();
+      final hosts = <String, List<String>>{};
+      final requests = Dio()
+        ..httpClientAdapter = _Adapter((options) async {
+          (hosts[options.path] ??= []).add(options.uri.host);
+          if (options.uri.host == 'backup.test') {
+            return ResponseBody.fromString('ok', 200);
+          }
+          if (options.path == '/late') {
+            lateStarted.complete();
+            await releaseLate.future;
+          }
+          throw DioException.connectionError(
+            requestOptions: options,
+            reason: 'offline',
+          );
+        });
+      addTearDown(requests.close);
+      requests.interceptors.add(FallbackInterceptor(pool, requests));
+
+      await expectLater(requests.get('/first'), throwsA(isA<DioException>()));
+      final late = requests.get('/late');
+      await lateStarted.future;
+      expect((await requests.get('/switch')).data, 'ok');
+      expect(pool.readyAddress?.id, backup.id);
+      releaseLate.complete();
+      expect((await late).data, 'ok');
+      expect(hosts['/late'], ['primary.test', 'backup.test']);
+      expect(hosts['/switch'], ['primary.test', 'backup.test']);
+    },
+  );
+
+  test(
     'a locked route requires consecutive failures from the current library',
     () async {
       final probe = Dio()

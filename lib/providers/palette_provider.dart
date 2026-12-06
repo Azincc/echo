@@ -220,7 +220,10 @@ _MediaPaletteResource? _resolvePaletteResource(
   );
   final client = ref.watch(subsonicApiClientProvider);
   final imageUrl = client.getCoverArtUrl(coverArtId, size: playerArtworkSize);
-  if (imageUrl.isEmpty) return null;
+  if (imageUrl.isEmpty) {
+    ref.watch(activeAddressProvider.select((address) => address?.status));
+    return null;
+  }
 
   final sourceId = libraryId?.isNotEmpty == true ? libraryId : endpoint?.trim();
   if (sourceId == null || sourceId.isEmpty) return null;

@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:echoes/core/network/address_pool.dart';
+import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/core/utils/logger.dart';
+import 'package:echoes/core/platform/platform_file_bridge.dart';
 
 class FallbackInterceptor extends Interceptor {
   static const _tag = 'FALLBACK';
@@ -13,6 +15,8 @@ class FallbackInterceptor extends Interceptor {
 
   (String, String, String)? _failureRoute;
   int _consecutiveFailures = 0;
+  final _switches =
+      <((String, String, String), (String, String, String)), Future<bool>>{};
 
   FallbackInterceptor(this._addressPool, this._dio, {this.onRequestSuccess});
 
@@ -81,7 +85,23 @@ class FallbackInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
     final options = err.requestOptions;
-    if (!_isCurrentRoute(options)) return handler.next(err);
+    final canRetry =
+        options.extra[allowRetryExtraKey] != false &&
+        (!_addressPool.isManualMode || _addressPool.autoFallback);
+    if (!_isCurrentRoute(options)) {
+      final sent = options.extra[_requestRouteKey];
+      final active = _addressPool.readyAddress;
+      if (canRetry &&
+          _isConnectionError(err) &&
+          sent is (String, String, String) &&
+          active != null &&
+          sent.$1 == active.libraryId &&
+          sent != active.routeIdentity) {
+        await _retryOn(active, err, handler);
+        return;
+      }
+      return handler.next(err);
+    }
     if (!_isConnectionError(err)) {
       if (err.response != null) _consecutiveFailures = 0;
       return handler.next(err);
@@ -98,10 +118,7 @@ class FallbackInterceptor extends Interceptor {
 
     final current = _addressPool.activeAddress!;
     _addressPool.markFailed(current);
-    if (options.extra[allowRetryExtraKey] == false ||
-        (_addressPool.isManualMode && !_addressPool.autoFallback)) {
-      return handler.next(err);
-    }
+    if (!canRetry) return handler.next(err);
 
     final next = _addressPool.getNextAvailable();
     if (next == null || next.id == current.id) return handler.next(err);
@@ -109,13 +126,29 @@ class FallbackInterceptor extends Interceptor {
       _tag,
       'trying switch: ${current.label} -> ${next.label}',
     );
-    final switched = await _addressPool.switchTo(next, manual: false);
+    final key = (current.routeIdentity, next.routeIdentity);
+    final switched = await _switches.putIfAbsent(
+      key,
+      () => _addressPool.switchTo(next, manual: false).whenComplete(() {
+        _switches.remove(key);
+      }),
+    );
     if (!switched ||
         _addressPool.activeAddress?.routeIdentity != next.routeIdentity) {
       return handler.next(err);
     }
 
+    await _retryOn(next, err, handler);
+  }
+
+  Future<void> _retryOn(
+    ServerAddress next,
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final options = err.requestOptions;
     options.extra[_retryRouteKey] = next.routeIdentity;
+    options.extra[allowRetryExtraKey] = false;
     try {
       final response = await _dio.fetch(options);
       Logger.infoWithTag(
@@ -136,6 +169,7 @@ class FallbackInterceptor extends Interceptor {
         err.type == DioExceptionType.receiveTimeout ||
         err.type == DioExceptionType.connectionError ||
         (err.type == DioExceptionType.unknown &&
-            err.message?.contains('SocketException') == true);
+            (isSocketException(err.error) ||
+                err.message?.contains('SocketException') == true));
   }
 }

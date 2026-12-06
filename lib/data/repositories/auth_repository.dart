@@ -36,6 +36,15 @@ class AuthRepository {
           id: 'temp',
           name: 'temp',
           authType: MusicLibraryAuthType.token,
+          addresses: [
+            ServerAddress(
+              id: 'probe',
+              libraryId: 'temp',
+              label: 'Probe',
+              url: serverUrl,
+              priority: 0,
+            ),
+          ],
           username: '',
           password: '',
           createdAt: DateTime.now(),
@@ -117,8 +126,24 @@ class AuthRepository {
 
       final tempClient = SubsonicApiClient(dio: tempDio);
 
-      final tempLib = MusicLibrary(
+      final libraryId = const Uuid().v4();
+      // Define initial address
+      final effectiveAddressLabel = (addressLabel ?? '').trim();
+      final address = ServerAddress(
         id: const Uuid().v4(),
+        libraryId: libraryId,
+        label: effectiveAddressLabel.isNotEmpty
+            ? effectiveAddressLabel
+            : 'Primary',
+        url: serverUrl,
+        priority: 0,
+        status: ServerAddressStatus.ok,
+        lastLatencyMs: 0,
+      );
+
+      final tempLib = MusicLibrary(
+        id: libraryId,
+        addresses: [address],
         name: 'Temp',
         authType: authType,
         username: username,
@@ -160,20 +185,6 @@ class AuthRepository {
       extensions['serverFingerprint'] = fingerprint; // Store in extensions
 
       // Create final MusicLibrary object
-      // Define initial address
-      final effectiveAddressLabel = (addressLabel ?? '').trim();
-      final address = ServerAddress(
-        id: const Uuid().v4(),
-        libraryId: tempLib.id,
-        label: effectiveAddressLabel.isNotEmpty
-            ? effectiveAddressLabel
-            : 'Primary',
-        url: serverUrl,
-        priority: 0,
-        status: ServerAddressStatus.ok,
-        lastLatencyMs: 0, // We could measure this
-      );
-
       final effectiveLibraryName = (libraryName ?? '').trim();
       final finalLib = tempLib.copyWith(
         name: effectiveLibraryName.isNotEmpty
@@ -183,7 +194,6 @@ class AuthRepository {
         serverVersion: pingResult.serverVersion,
         isOpenSubsonic: pingResult.isOpenSubsonic,
         extensions: extensions,
-        addresses: [address],
         isActive: true, // Will be made active
       );
 
@@ -210,7 +220,11 @@ class AuthRepository {
       );
 
       final tempClient = SubsonicApiClient(dio: tempDio);
-      tempClient.setLibrary(existingLibrary);
+      tempClient.setLibrary(
+        existingLibrary.copyWith(
+          addresses: [newAddress.copyWith(libraryId: existingLibrary.id)],
+        ),
+      );
 
       // We rely on existing credentials working on new address.
       // If ping fails (auth fail), then it's definitely not usable.

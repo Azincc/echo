@@ -259,6 +259,48 @@ void main() {
       },
     );
 
+    test(
+      'refresh excludes a failed route while an ordinary probe is pending',
+      () async {
+        final primary = addr();
+        final backup = addr(
+          id: 'backup',
+          url: 'https://backup.test',
+          priority: 1,
+        );
+        final routes = _ControlledPool(mockDio)
+          ..setAddresses([primary, backup]);
+        final startup = routes.probeAll();
+        for (final reply in routes.responses.values) {
+          reply.complete(ServerAddressStatus.ok);
+        }
+        await startup;
+        expect(routes.readyAddress?.id, primary.id);
+
+        routes.responses.clear();
+        final ordinary = routes.probeAll();
+        final staleReplies = Map.of(routes.responses);
+        routes.responses.clear();
+        routes.markFailed(primary);
+        final waiting = routes.waitForReadyAddress();
+        final refreshed = routes.waitForReadyAddress(
+          refresh: true,
+          failedAddress: primary,
+        );
+        expect(routes.responses.keys, [backup.id]);
+
+        staleReplies[primary.id]!.complete(ServerAddressStatus.ok);
+        staleReplies[backup.id]!.complete(ServerAddressStatus.failed);
+        await ordinary;
+        expect(routes.readyAddress, isNull);
+
+        routes.responses[backup.id]!.complete(ServerAddressStatus.ok);
+        expect((await refreshed)?.id, backup.id);
+        expect((await waiting)?.id, backup.id);
+        expect(routes.addresses.first.status, ServerAddressStatus.failed);
+      },
+    );
+
     test('sorts addresses by priority', () {
       pool.setAddresses([
         addr(id: 'low', priority: 2),

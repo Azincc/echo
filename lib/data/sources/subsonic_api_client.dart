@@ -136,12 +136,21 @@ class SubsonicApiClient {
   /// Get Dio instance
   Dio get dio => _dio;
 
+  String? _libraryBaseUrl(String candidate) {
+    final base = candidate.replaceFirst(RegExp(r'/+$'), '');
+    if (base.isEmpty) return null;
+    final configured = _library?.addresses.any(
+      (route) =>
+          route.libraryId == _library!.id &&
+          route.url.replaceFirst(RegExp(r'/+$'), '') == base,
+    );
+    return configured == true ? base : null;
+  }
+
   /// Generate Cover Art URL
   String getCoverArtUrl(String coverArtId, {int? size}) {
-    if (_library == null) return '';
-    // Use current dio baseUrl
-    final baseUrl = _dio.options.baseUrl;
-    if (baseUrl.isEmpty) return '';
+    final baseUrl = _libraryBaseUrl(_dio.options.baseUrl);
+    if (baseUrl == null) return '';
 
     final params = <String, String>{};
     _addAuthParamsMap(params);
@@ -164,9 +173,8 @@ class SubsonicApiClient {
     String? format,
     int? timeOffset,
   }) {
-    if (_library == null) return '';
-    baseUrl ??= _dio.options.baseUrl;
-    if (baseUrl.isEmpty) return '';
+    baseUrl = _libraryBaseUrl(baseUrl ?? _dio.options.baseUrl);
+    if (baseUrl == null) return '';
 
     final params = <String, String>{};
     _addAuthParamsMap(params);
@@ -190,9 +198,8 @@ class SubsonicApiClient {
 
   /// Generate Download URL（始终下载原始无损文件）
   String getDownloadUrl(String songId) {
-    if (_library == null) return '';
-    final baseUrl = _dio.options.baseUrl;
-    if (baseUrl.isEmpty) return '';
+    final baseUrl = _libraryBaseUrl(_dio.options.baseUrl);
+    if (baseUrl == null) return '';
 
     final params = <String, String>{};
     _addAuthParamsMap(params);
@@ -237,6 +244,20 @@ class _SubsonicAuthInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    final path = Uri.tryParse(options.path);
+    if (_client.library != null &&
+        (path == null ||
+            path.hasScheme ||
+            path.hasAuthority ||
+            _client._libraryBaseUrl(options.baseUrl) == null)) {
+      handler.reject(
+        DioException.requestCancelled(
+          requestOptions: options,
+          reason: 'Request address is outside the configured music library',
+        ),
+      );
+      return;
+    }
     final params = <String, String>{};
     _client._addAuthParamsMap(params);
     options.queryParameters.addAll(params);

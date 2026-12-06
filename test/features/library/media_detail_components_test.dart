@@ -6,6 +6,7 @@ import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/core/utils/cover_ref_security.dart';
 import 'package:echoes/data/models/music_library.dart';
+import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/data/sources/subsonic_api_client.dart';
 import 'package:echoes/features/library/widgets/media_detail_components.dart';
 import 'package:echoes/providers/api_provider.dart';
@@ -204,6 +205,15 @@ void main() {
     final library = MusicLibrary(
       id: 'library-a',
       name: 'Library A',
+      addresses: const [
+        ServerAddress(
+          id: 'test',
+          libraryId: 'library-a',
+          label: 'Music',
+          url: 'https://music.example.test',
+          priority: 0,
+        ),
+      ],
       createdAt: now,
       updatedAt: now,
     );

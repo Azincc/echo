@@ -31,29 +31,15 @@ final dioProvider = Provider<Dio>((ref) {
   return dio;
 });
 
-class _ApiLogInterceptor extends LogInterceptor {
-  _ApiLogInterceptor()
-    : super(
-        requestBody: true,
-        responseBody: true,
-        logPrint: (obj) => Logger.debug(obj.toString()),
-      );
-
+class _ApiLogInterceptor extends Interceptor {
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
     final request = response.requestOptions;
-    final params = request.queryParameters;
-    if (request.path == ApiConstants.search3 &&
-        params['query'] == '' &&
-        params.containsKey('songOffset')) {
-      Logger.debugWithTag(
-        'API',
-        'song catalog offset=${params['songOffset']} status=${response.statusCode}',
-      );
-      handler.next(response);
-      return;
-    }
-    super.onResponse(response, handler);
+    Logger.debugWithTag(
+      'API',
+      '${request.method} ${request.uri.path} ${response.statusCode}',
+    );
+    handler.next(response);
   }
 }
 
@@ -64,22 +50,29 @@ final completedAddressProbeProvider =
     StateProvider<({String libraryId, int round})?>((ref) => null);
 
 /// Ensure an active address is ready before making network requests.
-final ensureActiveAddressProvider = FutureProvider<ServerAddress>((ref) async {
-  ref.watch(activeLibrarySynchronizerProvider);
-  ref.watch(
-    activeAddressProvider.select(
-      (address) => (address?.routeIdentity, address?.status),
-    ),
-  );
-  final pool = ref.watch(addressPoolProvider);
-  if (pool.addresses.isEmpty && ref.read(librariesProvider).isLoading) {
-    await ref.watch(librariesProvider.future);
-    ref.read(activeLibrarySynchronizerProvider);
+final ensureActiveAddressProvider = FutureProvider.autoDispose<ServerAddress>((
+  ref,
+) async {
+  final pending = ref.keepAlive();
+  try {
+    ref.watch(activeLibrarySynchronizerProvider);
+    ref.watch(
+      activeAddressProvider.select(
+        (address) => (address?.routeIdentity, address?.status),
+      ),
+    );
+    final pool = ref.watch(addressPoolProvider);
+    if (pool.addresses.isEmpty && ref.read(librariesProvider).isLoading) {
+      await ref.watch(librariesProvider.future);
+      ref.read(activeLibrarySynchronizerProvider);
+    }
+    final ready = await pool.waitForReadyAddress();
+    if (ready != null) return ready;
+    Logger.errorWithTag('API', 'failed to acquire active server address');
+    throw StateError('No active server address available');
+  } finally {
+    pending.close();
   }
-  final ready = await pool.waitForReadyAddress();
-  if (ready != null) return ready;
-  Logger.errorWithTag('API', 'failed to acquire active server address');
-  throw StateError('No active server address available');
 });
 
 final autoFallbackProvider = StateNotifierProvider<AutoFallbackNotifier, bool>(
@@ -187,17 +180,8 @@ final addressPoolProvider = Provider<AddressPool>((ref) {
         if (!disposed) ref.read(activeAddressProvider.notifier).state = addr;
       });
 
-      if (addr != null) {
-        // Update MAIN dio base URL
-        // We can't access 'dioProvider' value inside this callback easily if not captured.
-        // But we can use 'ref.read(dioProvider)'.
-        // However, 'dioProvider' returns a Dio.
-        final mainDio = ref.read(dioProvider);
-        if (mainDio.options.baseUrl != addr.url) {
-          mainDio.options.baseUrl = addr.url;
-          Logger.infoWithTag('API', 'switched base URL to: ${addr.url}');
-        }
-      }
+      final baseUrl = addr?.status == ServerAddressStatus.ok ? addr!.url : '';
+      ref.read(dioProvider).options.baseUrl = baseUrl;
     },
   );
 

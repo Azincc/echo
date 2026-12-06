@@ -98,20 +98,20 @@ class Logger {
     dynamic error,
     StackTrace? stackTrace,
   }) {
-    // Always buffer (even in release) so that log export captures warn/error.
+    if (!_shouldLog(level)) return;
     final now = DateTime.now().toIso8601String();
     final levelText = level.name.toUpperCase();
     final tagText = (tag == null || tag.isEmpty) ? '' : '[$tag]';
 
-    final mainLine = '[$now][$levelText]$tagText $message';
+    final mainLine = '[$now][$levelText]$tagText ${_redact(message)}';
     _addToBuffer(mainLine);
 
     final includeErrorDetails = !kReleaseMode;
     final errorText = includeErrorDetails
-        ? error?.toString()
+        ? (error == null ? null : _redact(error.toString()))
         : (error == null ? null : '<redacted:${error.runtimeType}>');
     final stackTraceText = includeErrorDetails
-        ? stackTrace?.toString()
+        ? (stackTrace == null ? null : _redact(stackTrace.toString()))
         : (stackTrace == null ? null : '<omitted in release>');
 
     if (errorText != null) {
@@ -123,8 +123,6 @@ class Logger {
       _addToBuffer(stLine);
     }
 
-    // Console output gated by log level.
-    if (!_shouldLog(level)) return;
     debugPrint(mainLine);
     if (errorText != null) {
       debugPrint('[$now][$levelText]$tagText error=$errorText');
@@ -133,6 +131,14 @@ class Logger {
       debugPrint('[$now][$levelText]$tagText stackTrace=$stackTraceText');
     }
   }
+
+  static final _signedQuery = RegExp(
+    r'([?&](?:apiKey|u|t|s|p|password|token)=)[^&#\s]*',
+    caseSensitive: false,
+  );
+
+  static String _redact(String text) =>
+      text.replaceAllMapped(_signedQuery, (match) => '${match[1]}<redacted>');
 
   static void _addToBuffer(String line) {
     if (_buffer.length >= _maxBufferSize) {

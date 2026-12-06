@@ -30,6 +30,8 @@ class AddressPool {
   ServerAddress? _publishedActive;
   final _reportedAddresses = <(String, String, String), ServerAddress>{};
   Future<ServerAddress?>? _probeAllFuture;
+  bool _probeRefresh = false;
+  (String, String, String)? _probeExcludedRoute;
   Completer<void>? _routeDecision;
   final _verifiedRoutes = <(String, String, String)>{};
   int _addressGeneration = 0;
@@ -178,6 +180,8 @@ class AddressPool {
       return inFlight;
     }
 
+    _probeRefresh = networkChanged;
+    _probeExcludedRoute = failedAddress?.routeIdentity;
     final decision = _routeDecision = Completer<void>();
     final future = _probeAllInternal(
       networkChanged: networkChanged,
@@ -217,11 +221,15 @@ class AddressPool {
     if (knownFailure != null && knownFailure.isLocked && !autoFallback) {
       return null;
     }
-    if (refresh && isProbingAll && _routeDecision?.isCompleted == true) {
-      // The active route can fail after an earlier decision while backups
-      // from that round are still running.
+    if (refresh &&
+        isProbingAll &&
+        (!_probeRefresh ||
+            _probeExcludedRoute != knownFailure?.routeIdentity ||
+            _routeDecision!.isCompleted)) {
+      // An ordinary round can still accept a ping from the failed stream route.
       _addressGeneration++;
       _probeAllFuture = null;
+      _finishRouteDecision(_routeDecision);
     }
     unawaited(_probeAll(networkChanged: refresh, failedAddress: knownFailure));
     while (true) {
@@ -573,7 +581,12 @@ class AddressPool {
   ServerAddress? _getNextAvailable() {
     // Find first OK address
     final okAddress = _addresses
-        .where((a) => a.status == ServerAddressStatus.ok && !a.isLocked)
+        .where(
+          (a) =>
+              a.status == ServerAddressStatus.ok &&
+              !a.isLocked &&
+              a.id != _activeAddress?.id,
+        )
         .firstOrNull;
     if (okAddress != null) return okAddress;
 
@@ -582,8 +595,8 @@ class AddressPool {
       final currentIndex = _addresses.indexWhere(
         (a) => a.id == _activeAddress!.id,
       );
-      if (currentIndex != -1 && currentIndex < _addresses.length - 1) {
-        return _addresses[currentIndex + 1];
+      if (currentIndex != -1 && _addresses.length > 1) {
+        return _addresses[(currentIndex + 1) % _addresses.length];
       }
     } else if (_addresses.isNotEmpty) {
       return _addresses.first;

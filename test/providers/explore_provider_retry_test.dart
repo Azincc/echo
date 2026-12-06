@@ -94,6 +94,119 @@ void main() {
     },
   );
 
+  test(
+    'Embed album search keeps track order and uses album pagination',
+    () async {
+      final pages = <int>[];
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            expect(request.uri.path, '/v1/external-tracks');
+            expect(request.headers['X-API-Key'], embedConfig.apiKey);
+            expect(request.queryParameters['type'], 'album');
+            expect(request.queryParameters['query'], 'Genshin');
+            final page = request.queryParameters['page'] as int;
+            pages.add(page);
+            final ids = page == 1 ? [17, 4] : [9];
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'type': 'album',
+                  'has_more': page == 1,
+                  'tracks': [
+                    for (final id in ids)
+                      {'id': id, 'name': '曲目$id', 'album': '原神-皎月云间之梦'},
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final gd = _MockGdMusicApiClient();
+      final container = _container(
+        client: gd,
+        embedConfig: embedConfig,
+        embed: EmbedServiceClient(dio),
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(exploreRemoteSearchProvider.notifier);
+      await notifier.search(
+        keyword: 'Genshin',
+        source: 'netease',
+        type: ExploreSearchType.album,
+      );
+      await notifier.loadNextPage();
+      await notifier.loadNextPage();
+      final state = container.read(exploreRemoteSearchProvider);
+      expect(pages, [1, 2]);
+      expect(state.songs.map((song) => song.previewTrackId), ['17', '4', '9']);
+      expect(state.hasMore, isFalse);
+      expect(state.error, isNull);
+      verifyZeroInteractions(gd);
+    },
+  );
+
+  test('a song-only Embed cannot return song matches as an album', () async {
+    final dio = Dio();
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              statusCode: 200,
+              data: {
+                'provider': 'netease_enhanced',
+                'tracks': [
+                  {'id': 88, 'name': 'Wrong song', 'album': '19'},
+                ],
+              },
+            ),
+          );
+        },
+      ),
+    );
+    final gd = _MockGdMusicApiClient();
+    when(
+      () => gd.searchSongs(
+        keyword: '19',
+        source: 'netease_album',
+        count: 30,
+        page: 1,
+      ),
+    ).thenAnswer(
+      (_) async => [
+        Song(
+          id: 'native',
+          title: 'Album track',
+          album: '19',
+          previewSource: 'netease',
+        ),
+      ],
+    );
+    final container = _container(
+      client: gd,
+      embedConfig: embedConfig,
+      embed: EmbedServiceClient(dio),
+    );
+    addTearDown(container.dispose);
+    await container
+        .read(exploreRemoteSearchProvider.notifier)
+        .search(
+          keyword: '19',
+          source: 'netease',
+          type: ExploreSearchType.album,
+        );
+    expect(
+      container.read(exploreRemoteSearchProvider).songs.single.id,
+      'native',
+    );
+  });
+
   for (final code in [404, 502]) {
     test(
       'HTTP $code from Embed only uses direct search for a legacy server',

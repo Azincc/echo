@@ -125,13 +125,12 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
   Future<void> _fetchPage(int page, int generation) async {
     final request = state;
     if (request.source == 'netease' &&
-        (request.searchType == ExploreSearchType.song ||
-            request.searchType == ExploreSearchType.artist)) {
+        request.searchType != ExploreSearchType.playlist) {
       final config = _ref.read(activeEmbedServiceConfigProvider);
       if (config.isEnabledAndConfigured) {
         try {
           // Embed owns the ordered retries. Give both providers time to respond.
-          final songs = await _ref
+          final result = await _ref
               .read(embedServiceClientProvider)
               .searchExternalTracks(
                 config: config,
@@ -139,10 +138,21 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
                 query: request.query,
                 page: page,
                 limit: exploreRemotePageSize,
+                album: request.searchType == ExploreSearchType.album,
               );
           if (!mounted || generation != _generation) return;
-          if (songs != null) {
-            _acceptPage(page, _catalogPage(request, songs));
+          if (result != null) {
+            // Album pages contain the selected album's ordered tracklist, even
+            // when its localized title differs from the search term.
+            _acceptPage(
+              page,
+              request.searchType == ExploreSearchType.artist
+                  ? (
+                      songs: _catalogPage(request, result.songs).songs,
+                      hasMore: result.hasMore,
+                    )
+                  : result,
+            );
             return;
           }
         } catch (error) {

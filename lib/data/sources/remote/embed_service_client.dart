@@ -501,13 +501,14 @@ class EmbedServiceClient {
     }
   }
 
-  /// A 404 from an older Embed installation allows the caller to use legacy GD search.
-  Future<List<Song>?> searchExternalTracks({
+  /// Returns null when the installed Embed does not support this search mode.
+  Future<({List<Song> songs, bool hasMore})?> searchExternalTracks({
     required EmbedServiceConfig config,
     required String query,
     required String source,
     required int page,
     required int limit,
+    bool album = false,
   }) async {
     const path = '/v1/external-tracks';
     try {
@@ -516,6 +517,7 @@ class EmbedServiceClient {
         queryParameters: {
           'query': query,
           'source': source,
+          if (album) 'type': 'album',
           'page': page,
           'limit': limit,
         },
@@ -524,9 +526,20 @@ class EmbedServiceClient {
           receiveTimeout: const Duration(seconds: 30),
         ),
       );
-      final rows = _asMap(response.data)?['tracks'];
+      final body = _asMap(response.data);
+      final rows = body?['tracks'];
       if (rows is! List) throw const FormatException('Embed 未返回歌曲列表');
-      return GdMusicApiClient.parseSearchSongs(rows, source);
+      // Song-only versions accept unknown query parameters and return a song page.
+      if (album && body?['type'] != 'album') return null;
+      final hasMore = body?['has_more'];
+      if (album && hasMore is! bool) {
+        throw const FormatException('Embed 未返回专辑分页信息');
+      }
+      final songs = GdMusicApiClient.parseSearchSongs(rows, source);
+      return (
+        songs: songs,
+        hasMore: hasMore is bool ? hasMore : songs.length >= limit,
+      );
     } on DioException catch (error) {
       if (error.response?.statusCode == 404) return null;
       throw Exception(_formatDioError(error, config.baseUrl, path));

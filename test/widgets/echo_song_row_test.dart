@@ -81,6 +81,47 @@ void main() {
     },
   );
 
+  testWidgets(
+    'minimal rows follow the selected density and show playback state',
+    (tester) async {
+      final track = Song(id: '1', title: 'Track', artist: 'Artist');
+      for (final density in EchoDensity.values) {
+        final playing = density == EchoDensity.compact;
+        await tester.pumpWidget(
+          MaterialApp(
+            themeAnimationDuration: Duration.zero,
+            theme: AppTheme.light(
+              density: density,
+              appearance: const EchoAppearance(
+                songRowStyle: EchoSongRowStyle.minimal,
+              ),
+            ),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: EchoSongRow(
+                  song: track,
+                  isCurrent: true,
+                  isPlaying: playing,
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          tester.getSize(find.byType(EchoSongRow)).height,
+          EchoInteraction.forDensity(density).songRowHeight,
+        );
+        expect(
+          tester
+              .widget<PlayingIndicator>(find.byType(PlayingIndicator))
+              .isPlaying,
+          playing,
+        );
+      }
+    },
+  );
+
   testWidgets('legacy row maps its long-press menu to a visible more target', (
     tester,
   ) async {

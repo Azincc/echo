@@ -79,6 +79,7 @@ class App extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     final themeSettings = ref.watch(themeSettingsProvider);
+    final appearance = themeSettings.appearance;
 
     return MaterialApp.router(
       scrollBehavior: const MaterialScrollBehavior().copyWith(
@@ -86,8 +87,20 @@ class App extends ConsumerWidget {
         scrollbars: false,
       ),
       title: 'echoes',
-      theme: AppTheme.light(seedColor: themeSettings.seedColor),
-      darkTheme: AppTheme.dark(seedColor: themeSettings.seedColor),
+      theme: AppTheme.light(
+        seedColor: themeSettings.seedColor,
+        palette: appearance.palette,
+        cornerStyle: appearance.cornerStyle,
+        density: appearance.density,
+        appearance: appearance.appearance,
+      ),
+      darkTheme: AppTheme.dark(
+        seedColor: themeSettings.seedColor,
+        palette: appearance.palette,
+        cornerStyle: appearance.cornerStyle,
+        density: appearance.density,
+        appearance: appearance.appearance,
+      ),
       themeMode: themeSettings.mode,
       routerConfig: router,
       scaffoldMessengerKey: rootScaffoldMessengerKey,
@@ -98,27 +111,33 @@ class App extends ConsumerWidget {
         });
         final mediaQueryData = MediaQuery.of(context);
         Widget content = child!;
-        if (_isDesktopScaledPlatform()) {
-          final desktopTextScale = _resolveDesktopTextScale(mediaQueryData);
-          final desktopVisualDensity = _resolveDesktopVisualDensity(
-            desktopTextScale,
-          );
 
-          // High-DPI desktop windows can feel oversized with the default
-          // metrics. Apply a mild adaptive scale-down for Windows/macOS while
-          // leaving smaller desktop windows untouched.
+        // High-DPI desktop windows can feel oversized with the default
+        // metrics. Apply a mild adaptive scale-down for Windows/macOS while
+        // leaving smaller desktop windows untouched. The in-app text scale
+        // composes with the platform scaler instead of replacing it, so
+        // non-linear system font scaling keeps working.
+        final desktopTextScale = _isDesktopScaledPlatform()
+            ? _resolveDesktopTextScale(mediaQueryData)
+            : 1.0;
+        final combinedTextScale = appearance.textScale * desktopTextScale;
+        if (combinedTextScale != 1.0) {
           content = MediaQuery(
             data: mediaQueryData.copyWith(
-              textScaler: TextScaler.linear(
-                mediaQueryData.textScaler.scale(1.0) * desktopTextScale,
+              textScaler: _ScaledTextScaler(
+                mediaQueryData.textScaler,
+                combinedTextScale,
               ),
             ),
-            child: Theme(
-              data: Theme.of(
-                context,
-              ).copyWith(visualDensity: desktopVisualDensity),
-              child: content,
+            child: content,
+          );
+        }
+        if (desktopTextScale < 1.0) {
+          content = Theme(
+            data: Theme.of(context).copyWith(
+              visualDensity: _resolveDesktopVisualDensity(desktopTextScale),
             ),
+            child: content,
           );
         }
 
@@ -129,6 +148,31 @@ class App extends ConsumerWidget {
       },
     );
   }
+}
+
+/// Multiplies an existing scaler so in-app text scaling composes with the
+/// platform's font scaling, including Android's non-linear curve.
+class _ScaledTextScaler extends TextScaler {
+  const _ScaledTextScaler(this._base, this._factor);
+
+  final TextScaler _base;
+  final double _factor;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ScaledTextScaler &&
+      other._base == _base &&
+      other._factor == _factor;
+
+  @override
+  int get hashCode => Object.hash(_base, _factor);
+
+  @override
+  double scale(double fontSize) => _base.scale(fontSize) * _factor;
+
+  @override
+  @Deprecated('Use scale instead')
+  double get textScaleFactor => _base.textScaleFactor * _factor;
 }
 
 /// 路由配置

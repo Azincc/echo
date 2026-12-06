@@ -1,5 +1,135 @@
 import 'package:flutter/material.dart';
 
+import 'echo_appearance.dart';
+
+/// One neutral colour family for Echo's application chrome.
+///
+/// A palette only replaces the quiet surfaces and inks. Accent, content tint,
+/// error, warning, and scrim stay shared so semantic meaning never depends on
+/// the chosen family. Every ink is normalized for contrast in
+/// [EchoColors.light] and [EchoColors.dark].
+@immutable
+class EchoNeutralPalette {
+  const EchoNeutralPalette({
+    required this.lightCanvas,
+    required this.lightSurface,
+    required this.lightRaised,
+    required this.lightInk,
+    required this.lightMuted,
+    required this.lightDivider,
+    required this.darkCanvas,
+    required this.darkSurface,
+    required this.darkRaised,
+    required this.darkInk,
+    required this.darkMuted,
+    required this.darkDivider,
+  });
+
+  /// Echo's shipped cool-neutral chrome.
+  static const EchoNeutralPalette neutral = EchoNeutralPalette(
+    lightCanvas: EchoColors.dayCanvas,
+    lightSurface: EchoColors.daySurface,
+    lightRaised: EchoColors.dayRaised,
+    lightInk: EchoColors.dayInk,
+    lightMuted: EchoColors.dayMuted,
+    lightDivider: EchoColors.dayDivider,
+    darkCanvas: EchoColors.nightCanvas,
+    darkSurface: EchoColors.nightSurface,
+    darkRaised: EchoColors.nightRaised,
+    darkInk: EchoColors.nightInk,
+    darkMuted: EchoColors.nightMuted,
+    darkDivider: EchoColors.nightDivider,
+  );
+
+  /// Warm paper and sand neutrals.
+  static const EchoNeutralPalette warm = EchoNeutralPalette(
+    lightCanvas: Color(0xFFF7F4F0),
+    lightSurface: Color(0xFFFFFFFF),
+    lightRaised: Color(0xFFEDE7E0),
+    lightInk: Color(0xFF1D1A17),
+    lightMuted: Color(0xFF6B625A),
+    lightDivider: Color(0xFFE0D8CF),
+    darkCanvas: Color(0xFF120F0D),
+    darkSurface: Color(0xFF1A1613),
+    darkRaised: Color(0xFF251F1B),
+    darkInk: Color(0xFFF5F1EC),
+    darkMuted: Color(0xFFB5ABA0),
+    darkDivider: Color(0xFF332C26),
+  );
+
+  /// Ink-blue neutrals.
+  static const EchoNeutralPalette cool = EchoNeutralPalette(
+    lightCanvas: Color(0xFFF2F6FA),
+    lightSurface: Color(0xFFFFFFFF),
+    lightRaised: Color(0xFFE4EBF3),
+    lightInk: Color(0xFF111821),
+    lightMuted: Color(0xFF5A6675),
+    lightDivider: Color(0xFFD2DBE6),
+    darkCanvas: Color(0xFF0A0E14),
+    darkSurface: Color(0xFF111722),
+    darkRaised: Color(0xFF1A2230),
+    darkInk: Color(0xFFEDF2F8),
+    darkMuted: Color(0xFFA2AFBE),
+    darkDivider: Color(0xFF27313F),
+  );
+
+  /// Maximum separation between ink and surface.
+  static const EchoNeutralPalette contrast = EchoNeutralPalette(
+    lightCanvas: Color(0xFFFFFFFF),
+    lightSurface: Color(0xFFFFFFFF),
+    lightRaised: Color(0xFFECECEC),
+    lightInk: Color(0xFF000000),
+    lightMuted: Color(0xFF474747),
+    lightDivider: Color(0xFFC4C4C4),
+    darkCanvas: Color(0xFF000000),
+    darkSurface: Color(0xFF0A0A0A),
+    darkRaised: Color(0xFF1E1E1E),
+    darkInk: Color(0xFFFFFFFF),
+    darkMuted: Color(0xFFBDBDBD),
+    darkDivider: Color(0xFF303030),
+  );
+
+  /// True black for OLED panels. Light mode keeps the neutral family because
+  /// pure black has no daylight counterpart.
+  static const EchoNeutralPalette amoled = EchoNeutralPalette(
+    lightCanvas: EchoColors.dayCanvas,
+    lightSurface: EchoColors.daySurface,
+    lightRaised: EchoColors.dayRaised,
+    lightInk: EchoColors.dayInk,
+    lightMuted: EchoColors.dayMuted,
+    lightDivider: EchoColors.dayDivider,
+    darkCanvas: Color(0xFF000000),
+    darkSurface: Color(0xFF000000),
+    darkRaised: Color(0xFF141414),
+    darkInk: Color(0xFFF5F5F5),
+    darkMuted: Color(0xFFB0B0B0),
+    darkDivider: Color(0xFF222222),
+  );
+
+  factory EchoNeutralPalette.forId(EchoPaletteId id) {
+    return switch (id) {
+      EchoPaletteId.neutral => neutral,
+      EchoPaletteId.warm => warm,
+      EchoPaletteId.cool => cool,
+      EchoPaletteId.contrast => contrast,
+      EchoPaletteId.amoled => amoled,
+    };
+  }
+
+  final Color lightCanvas;
+  final Color lightSurface;
+  final Color lightRaised;
+  final Color lightInk;
+  final Color lightMuted;
+  final Color lightDivider;
+  final Color darkCanvas;
+  final Color darkSurface;
+  final Color darkRaised;
+  final Color darkInk;
+  final Color darkMuted;
+  final Color darkDivider;
+}
+
 /// Stable, semantic colors for Echo's quiet application chrome.
 ///
 /// Material color roles are deliberately absent here. Framework roles are
@@ -68,24 +198,34 @@ class EchoColors extends ThemeExtension<EchoColors> {
   final Color onDisabled;
   final Color scrim;
 
-  factory EchoColors.light({Color accent = defaultAccent}) {
-    final resolvedAccent = ensureColorContrast(accent, background: dayCanvas);
+  factory EchoColors.light({
+    Color accent = defaultAccent,
+    EchoNeutralPalette palette = EchoNeutralPalette.neutral,
+  }) {
+    final canvas = palette.lightCanvas;
+    final surface = palette.lightSurface;
+    final raised = palette.lightRaised;
+    final surfaces = <Color>[canvas, surface, raised];
+    final resolvedAccent = ensureColorContrastAcross(
+      accent,
+      backgrounds: surfaces,
+    );
     final resolvedContentTint = ensureColorContrast(
       contentTintFallback,
-      background: dayCanvas,
+      background: canvas,
       minimumRatio: 3,
     );
     final resolvedError = ensureColorContrastAcross(
       clearError,
-      backgrounds: const <Color>[dayCanvas, daySurface, dayRaised],
+      backgrounds: surfaces,
     );
     final resolvedWarning = ensureColorContrastAcross(
       measuredWarning,
-      backgrounds: const <Color>[dayCanvas, daySurface, dayRaised],
+      backgrounds: surfaces,
     );
     final resolvedControlBoundary = ensureColorContrastAcross(
-      dayMuted,
-      backgrounds: const <Color>[dayCanvas, daySurface, dayRaised],
+      palette.lightMuted,
+      backgrounds: surfaces,
       minimumRatio: 3,
     );
 
@@ -94,41 +234,54 @@ class EchoColors extends ThemeExtension<EchoColors> {
       onAccent: readableOn(resolvedAccent),
       contentTint: resolvedContentTint,
       onContentTint: readableOn(resolvedContentTint),
-      canvas: dayCanvas,
-      surface: daySurface,
-      raised: dayRaised,
-      ink: dayInk,
-      muted: dayMuted,
-      divider: dayDivider,
+      canvas: canvas,
+      surface: surface,
+      raised: raised,
+      ink: ensureColorContrastAcross(palette.lightInk, backgrounds: surfaces),
+      muted: ensureColorContrastAcross(
+        palette.lightMuted,
+        backgrounds: surfaces,
+      ),
+      divider: palette.lightDivider,
       controlBoundary: resolvedControlBoundary,
       error: resolvedError,
       onError: readableOn(resolvedError),
       warning: resolvedWarning,
       onWarning: readableOn(resolvedWarning),
-      disabled: dayRaised,
-      onDisabled: ensureColorContrast(dayMuted, background: dayRaised),
+      disabled: raised,
+      onDisabled: ensureColorContrast(palette.lightMuted, background: raised),
       scrim: stageScrim,
     );
   }
 
-  factory EchoColors.dark({Color accent = defaultAccent}) {
-    final resolvedAccent = ensureColorContrast(accent, background: nightCanvas);
+  factory EchoColors.dark({
+    Color accent = defaultAccent,
+    EchoNeutralPalette palette = EchoNeutralPalette.neutral,
+  }) {
+    final canvas = palette.darkCanvas;
+    final surface = palette.darkSurface;
+    final raised = palette.darkRaised;
+    final surfaces = <Color>[canvas, surface, raised];
+    final resolvedAccent = ensureColorContrastAcross(
+      accent,
+      backgrounds: surfaces,
+    );
     final resolvedContentTint = ensureColorContrast(
       contentTintFallback,
-      background: nightCanvas,
+      background: canvas,
       minimumRatio: 3,
     );
     final resolvedError = ensureColorContrastAcross(
       clearError,
-      backgrounds: const <Color>[nightCanvas, nightSurface, nightRaised],
+      backgrounds: surfaces,
     );
     final resolvedWarning = ensureColorContrastAcross(
       measuredWarning,
-      backgrounds: const <Color>[nightCanvas, nightSurface, nightRaised],
+      backgrounds: surfaces,
     );
     final resolvedControlBoundary = ensureColorContrastAcross(
-      nightMuted,
-      backgrounds: const <Color>[nightCanvas, nightSurface, nightRaised],
+      palette.darkMuted,
+      backgrounds: surfaces,
       minimumRatio: 3,
     );
 
@@ -137,19 +290,22 @@ class EchoColors extends ThemeExtension<EchoColors> {
       onAccent: readableOn(resolvedAccent),
       contentTint: resolvedContentTint,
       onContentTint: readableOn(resolvedContentTint),
-      canvas: nightCanvas,
-      surface: nightSurface,
-      raised: nightRaised,
-      ink: nightInk,
-      muted: nightMuted,
-      divider: nightDivider,
+      canvas: canvas,
+      surface: surface,
+      raised: raised,
+      ink: ensureColorContrastAcross(palette.darkInk, backgrounds: surfaces),
+      muted: ensureColorContrastAcross(
+        palette.darkMuted,
+        backgrounds: surfaces,
+      ),
+      divider: palette.darkDivider,
       controlBoundary: resolvedControlBoundary,
       error: resolvedError,
       onError: readableOn(resolvedError),
       warning: resolvedWarning,
       onWarning: readableOn(resolvedWarning),
-      disabled: nightRaised,
-      onDisabled: ensureColorContrast(nightMuted, background: nightRaised),
+      disabled: raised,
+      onDisabled: ensureColorContrast(palette.darkMuted, background: raised),
       scrim: stageScrim,
     );
   }
@@ -272,6 +428,50 @@ class EchoColors extends ThemeExtension<EchoColors> {
     }
     return Color.alphaBlend(color, backdrop).withAlpha(0xFF);
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is EchoColors &&
+      other.accent == accent &&
+      other.onAccent == onAccent &&
+      other.contentTint == contentTint &&
+      other.onContentTint == onContentTint &&
+      other.canvas == canvas &&
+      other.surface == surface &&
+      other.raised == raised &&
+      other.ink == ink &&
+      other.muted == muted &&
+      other.divider == divider &&
+      other.controlBoundary == controlBoundary &&
+      other.error == error &&
+      other.onError == onError &&
+      other.warning == warning &&
+      other.onWarning == onWarning &&
+      other.disabled == disabled &&
+      other.onDisabled == onDisabled &&
+      other.scrim == scrim;
+
+  @override
+  int get hashCode => Object.hash(
+    accent,
+    onAccent,
+    contentTint,
+    onContentTint,
+    canvas,
+    surface,
+    raised,
+    ink,
+    muted,
+    divider,
+    controlBoundary,
+    error,
+    onError,
+    warning,
+    onWarning,
+    disabled,
+    onDisabled,
+    scrim,
+  );
 
   @override
   EchoColors copyWith({

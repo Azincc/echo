@@ -1,4 +1,8 @@
+import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
+import 'package:echoes/data/models/appearance_settings.dart';
+import 'package:echoes/data/sources/local_storage.dart';
+import 'package:echoes/features/settings/pages/theme_settings_page.dart';
 import 'package:echoes/data/models/music_library.dart';
 import 'package:echoes/data/models/provider_config.dart';
 import 'package:echoes/data/models/server_address.dart';
@@ -12,6 +16,7 @@ import 'package:echoes/providers/auth_provider.dart';
 import 'package:echoes/providers/download_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/lyrics_cover_provider.dart';
+import 'package:echoes/providers/theme_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +34,99 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
+
+  test(
+    'appearance persistence handles every preference and legacy invalid scales',
+    () async {
+      const selected = AppearanceSettings(
+        cornerStyle: EchoCornerStyle.soft,
+        density: EchoDensity.compact,
+        palette: EchoPaletteId.warm,
+        textScale: 1.2,
+        songRowStyle: EchoSongRowStyle.detailed,
+      );
+      await LocalStorage.setAppearanceSettings(selected);
+      expect(await LocalStorage.getAppearanceSettings(), selected);
+      expect(
+        await LocalStorage.getThemeSeedColorValue(),
+        EchoColors.defaultAccent.toARGB32(),
+      );
+      for (final raw in ['NaN', 'Infinity', '-Infinity', null]) {
+        expect(AppearanceSettings.fromJson({'textScale': raw}).textScale, 1.0);
+      }
+      expect(
+        AppearanceSettings.fromJson({'textScale': 3}).textScale,
+        AppearanceSettings.maxTextScale,
+      );
+      SharedPreferences.setMockInitialValues({
+        'theme_mode': 2,
+        'theme_seed_color': 'invalid',
+        'appearance_settings_v1': false,
+      });
+      expect(await LocalStorage.getThemeModeSetting(), 'system');
+      expect(
+        await LocalStorage.getThemeSeedColorValue(),
+        EchoColors.defaultAccent.toARGB32(),
+      );
+      expect(
+        await LocalStorage.getAppearanceSettings(),
+        const AppearanceSettings(),
+      );
+    },
+  );
+
+  test('editing during initial load retains other saved preferences', () async {
+    await LocalStorage.setAppearanceSettings(
+      const AppearanceSettings(palette: EchoPaletteId.cool),
+    );
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(themeSettingsProvider.notifier);
+    await Future.wait([
+      notifier.setDensity(EchoDensity.compact),
+      notifier.setCornerStyle(EchoCornerStyle.soft),
+    ]);
+
+    const expected = AppearanceSettings(
+      palette: EchoPaletteId.cool,
+      density: EchoDensity.compact,
+      cornerStyle: EchoCornerStyle.soft,
+    );
+    expect(container.read(themeSettingsProvider).appearance, expected);
+    expect(await LocalStorage.getAppearanceSettings(), expected);
+  });
+
+  testWidgets(
+    'accessible text size actions persist and reset the displayed scale',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const ThemeSettingsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byType(EchoSlider),
+        480,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.byType(EchoSlider));
+      tester.semantics.increase(find.semantics.byLabel('文字大小'));
+      await tester.pumpAndSettle();
+      expect(
+        (await LocalStorage.getAppearanceSettings()).textScale,
+        greaterThan(1.0),
+      );
+      await tester.ensureVisible(find.text('恢复 100%'));
+      await tester.tap(find.text('恢复 100%'));
+      await tester.pumpAndSettle();
+      expect((await LocalStorage.getAppearanceSettings()).textScale, 1.0);
+      expect(find.text('100%'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'settings page groups sections cleanly and adapts library row for single vs multiple libraries',
@@ -226,31 +324,32 @@ void main() {
     },
   );
 
-  testWidgets('cache management page switches cache limits with segmented bar', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          audioCacheSizeProvider.overrideWith((_) async => 128 * 1024 * 1024),
-          imageCacheSizeProvider.overrideWith((_) async => 0),
-          lyricsCacheCountProvider.overrideWith((_) async => 24),
-          downloadedSongsProvider.overrideWith((_) async => const []),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: const CacheManagementPage(),
+  testWidgets(
+    'cache management page switches cache limits with segmented bar',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            audioCacheSizeProvider.overrideWith((_) async => 128 * 1024 * 1024),
+            imageCacheSizeProvider.overrideWith((_) async => 0),
+            lyricsCacheCountProvider.overrideWith((_) async => 24),
+            downloadedSongsProvider.overrideWith((_) async => const []),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const CacheManagementPage(),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('128.0 MB'), findsOneWidget);
-    expect(find.text('24 条歌词'), findsOneWidget);
+      expect(find.text('128.0 MB'), findsOneWidget);
+      expect(find.text('24 条歌词'), findsOneWidget);
 
-    await tester.tap(find.bySemanticsLabel('缓存上限 4 GB'));
-    await tester.pumpAndSettle();
-    expect(find.text('上限 4.0 GB'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.tap(find.bySemanticsLabel('缓存上限 4 GB'));
+      await tester.pumpAndSettle();
+      expect(find.text('上限 4.0 GB'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

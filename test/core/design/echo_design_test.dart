@@ -3,6 +3,7 @@ import 'dart:ui' show SemanticsAction, Tristate;
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -29,17 +30,31 @@ void main() {
 
       for (final candidate in candidates) {
         for (final palette in <EchoColors>[
-          EchoColors.light(accent: candidate),
-          EchoColors.dark(accent: candidate),
+          for (final id in EchoPaletteId.values) ...[
+            EchoColors.light(
+              accent: candidate,
+              palette: EchoNeutralPalette.forId(id),
+            ),
+            EchoColors.dark(
+              accent: candidate,
+              palette: EchoNeutralPalette.forId(id),
+            ),
+          ],
         ]) {
           expect(
             EchoColors.contrastRatio(palette.onAccent, palette.accent),
             greaterThanOrEqualTo(4.5),
           );
-          expect(
-            EchoColors.contrastRatio(palette.accent, palette.canvas),
-            greaterThanOrEqualTo(4.5),
-          );
+          for (final background in [
+            palette.canvas,
+            palette.surface,
+            palette.raised,
+          ]) {
+            expect(
+              EchoColors.contrastRatio(palette.accent, background),
+              greaterThanOrEqualTo(4.5),
+            );
+          }
         }
       }
     });
@@ -244,6 +259,36 @@ void main() {
   });
 
   group('Echo interaction primitives', () {
+    testWidgets('slider commits keyboard adjustments in reading direction', (
+      tester,
+    ) async {
+      final committed = <double>[];
+      var value = 50.0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: StatefulBuilder(
+              builder: (_, setState) => EchoSlider(
+                value: value,
+                min: 0,
+                max: 100,
+                semanticLabel: '文字大小',
+                onChanged: (next) => setState(() => value = next),
+                onChangeEnd: committed.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      expect(committed, [45, 50]);
+    });
+
     testWidgets('buttons expose 48dp targets and activate', (tester) async {
       var activations = 0;
       await tester.pumpWidget(

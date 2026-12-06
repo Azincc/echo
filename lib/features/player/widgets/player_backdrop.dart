@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/design/media/echo_media_visuals.dart';
+import '../../../core/design/echo_design.dart';
 import 'player_palette_transition.dart';
 
 /// The two spatial states used by the shared player background Hero.
@@ -20,15 +20,29 @@ class EchoPlayerBackdrop extends StatelessWidget {
   final EchoMediaVisuals visuals;
   final EchoPlayerBackdropMode mode;
 
+  /// Context-free material used when no token scope is available.
   BoxDecoration get decoration =>
       _PlayerBackdropSpec(visuals: visuals, mode: mode).decoration;
 
+  BoxDecoration decorationFor(BuildContext context, EchoMediaVisuals frame) {
+    return _PlayerBackdropSpec(
+      visuals: frame,
+      mode: mode,
+      radius: context.echoRadii.surface.topLeft.x,
+    ).decoration;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final radius = context.echoRadii.surface.topLeft.x;
     final palette = PlayerPaletteTransition.paletteOf(context);
     if (palette == null) {
       return DecoratedBox(
-        decoration: decoration,
+        decoration: _PlayerBackdropSpec(
+          visuals: visuals,
+          mode: mode,
+          radius: radius,
+        ).decoration,
         child: const SizedBox.expand(),
       );
     }
@@ -36,7 +50,11 @@ class EchoPlayerBackdrop extends StatelessWidget {
       valueListenable: palette,
       child: const SizedBox.expand(),
       builder: (_, frame, child) => DecoratedBox(
-        decoration: _PlayerBackdropSpec(visuals: frame, mode: mode).decoration,
+        decoration: _PlayerBackdropSpec(
+          visuals: frame,
+          mode: mode,
+          radius: radius,
+        ).decoration,
         child: child,
       ),
     );
@@ -66,6 +84,8 @@ Widget playerBackgroundFlightShuttleBuilder(
   final toBackdrop = toChild is EchoPlayerBackdrop ? toChild : null;
   if (fromBackdrop == null || toBackdrop == null) return toChild;
 
+  final fromRadius = fromHeroContext.echoRadii.surface.topLeft.x;
+  final toRadius = toHeroContext.echoRadii.surface.topLeft.x;
   final startPalette =
       PlayerPaletteTransition.paletteOf(fromHeroContext)?.value ??
       fromBackdrop.visuals;
@@ -73,11 +93,13 @@ Widget playerBackgroundFlightShuttleBuilder(
   final start = _PlayerBackdropSpec(
     visuals: startPalette,
     mode: fromBackdrop.mode,
+    radius: fromRadius,
   ).decoration;
   var targetPalette = destination?.value ?? toBackdrop.visuals;
   var end = _PlayerBackdropSpec(
     visuals: targetPalette,
     mode: toBackdrop.mode,
+    radius: toRadius,
   ).decoration;
 
   return AnimatedBuilder(
@@ -94,6 +116,7 @@ Widget playerBackgroundFlightShuttleBuilder(
         end = _PlayerBackdropSpec(
           visuals: palette,
           mode: toBackdrop.mode,
+          radius: toRadius,
         ).decoration;
       }
       return RepaintBoundary(
@@ -118,12 +141,19 @@ bool _reduceMotion(BuildContext context) {
 }
 
 class _PlayerBackdropSpec {
-  const _PlayerBackdropSpec({required this.visuals, required this.mode});
+  const _PlayerBackdropSpec({
+    required this.visuals,
+    required this.mode,
+    this.radius = 16,
+  });
 
   final EchoMediaVisuals visuals;
   final EchoPlayerBackdropMode mode;
 
-  static const BorderRadius _miniRadius = BorderRadius.all(Radius.circular(16));
+  /// Corner radius of the compact surface, resolved from the corner-style
+  /// token so MiniPlayer and its content clip share one shape.
+  final double radius;
+
   static const List<double> _gradientStops = <double>[0, 0.48, 1];
 
   List<Color> get colors => switch (mode) {
@@ -140,7 +170,7 @@ class _PlayerBackdropSpec {
   };
 
   BorderRadius get borderRadius => switch (mode) {
-    EchoPlayerBackdropMode.mini => _miniRadius,
+    EchoPlayerBackdropMode.mini => BorderRadius.all(Radius.circular(radius)),
     EchoPlayerBackdropMode.stage => BorderRadius.zero,
   };
 

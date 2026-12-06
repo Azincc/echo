@@ -1,3 +1,4 @@
+import 'package:echoes/core/design/tokens/echo_appearance.dart';
 import 'package:echoes/core/design/tokens/echo_breakpoints.dart';
 import 'package:echoes/core/design/tokens/echo_interaction.dart';
 import 'package:echoes/core/design/tokens/echo_motion.dart';
@@ -10,17 +11,53 @@ import 'package:flutter/material.dart';
 /// Flutter compatibility theme backed entirely by Echo semantic tokens.
 ///
 /// Visible component silhouettes belong to Echo components, not this class.
+/// Personalization enters here: the selected palette, corner style, density,
+/// and content preferences resolve into the token extensions every Echo widget
+/// reads. Default arguments reproduce the shipped baseline exactly.
 abstract final class AppTheme {
-  static ThemeData light({Color? seedColor}) {
-    return _build(Brightness.light, seedColor);
+  static ThemeData light({
+    Color? seedColor,
+    EchoPaletteId palette = EchoPaletteId.neutral,
+    EchoCornerStyle cornerStyle = EchoCornerStyle.standard,
+    EchoDensity density = EchoDensity.standard,
+    EchoAppearance appearance = EchoAppearance.standard,
+  }) {
+    return _build(
+      Brightness.light,
+      seedColor,
+      palette,
+      cornerStyle,
+      density,
+      appearance,
+    );
   }
 
-  static ThemeData dark({Color? seedColor}) {
-    return _build(Brightness.dark, seedColor);
+  static ThemeData dark({
+    Color? seedColor,
+    EchoPaletteId palette = EchoPaletteId.neutral,
+    EchoCornerStyle cornerStyle = EchoCornerStyle.standard,
+    EchoDensity density = EchoDensity.standard,
+    EchoAppearance appearance = EchoAppearance.standard,
+  }) {
+    return _build(
+      Brightness.dark,
+      seedColor,
+      palette,
+      cornerStyle,
+      density,
+      appearance,
+    );
   }
 
-  static ThemeData _build(Brightness brightness, Color? seedColor) {
-    final colors = AppColorScheme.colorsFor(brightness, seedColor);
+  static ThemeData _build(
+    Brightness brightness,
+    Color? seedColor,
+    EchoPaletteId palette,
+    EchoCornerStyle cornerStyle,
+    EchoDensity density,
+    EchoAppearance appearance,
+  ) {
+    final colors = AppColorScheme.colorsFor(brightness, seedColor, palette);
     final typography = EchoTypography.standard(colors);
     final colorScheme = AppColorScheme.materialBridge(colors, brightness);
     final textTheme = TextTheme(
@@ -66,11 +103,12 @@ abstract final class AppTheme {
       extensions: <ThemeExtension<dynamic>>[
         colors,
         typography,
-        EchoSpacing.standard,
-        EchoRadii.standard,
+        EchoSpacing.forDensity(density),
+        EchoRadii.forStyle(cornerStyle),
         EchoMotion.standard,
-        EchoInteraction.standard,
+        EchoInteraction.forDensity(density),
         EchoBreakpoints.standard,
+        appearance,
       ],
     );
   }

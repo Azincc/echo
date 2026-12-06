@@ -26,6 +26,7 @@ export 'echo_context.dart';
 export 'layout/echo_shell_obstruction.dart';
 export 'media/echo_media_color_scope.dart';
 export 'media/echo_media_visuals.dart';
+export 'tokens/echo_appearance.dart';
 export 'tokens/echo_breakpoints.dart';
 export 'tokens/echo_colors.dart';
 export 'tokens/echo_interaction.dart';

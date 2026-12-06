@@ -76,6 +76,49 @@ void main() {
     expect(stageDecoration.boxShadow, isEmpty);
   });
 
+  testWidgets('stage keeps contrast-safe stops for varied seeds', (
+    tester,
+  ) async {
+    final seeds = <Color>[
+      const Color(0xFF2F6F8F),
+      const Color(0xFFFFE36B),
+      const Color(0xFF172039),
+      const Color(0xFF415938),
+    ];
+
+    for (final seed in seeds) {
+      final frame = EchoMediaVisuals.fallback(seed: seed);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EchoPlayerBackdrop(
+            key: const Key('seeded-backdrop'),
+            visuals: frame,
+            mode: EchoPlayerBackdropMode.stage,
+          ),
+        ),
+      );
+
+      final decoration = _backdropDecoration(
+        tester,
+        const Key('seeded-backdrop'),
+      );
+      final gradient = decoration.gradient! as LinearGradient;
+      expect(gradient.colors, hasLength(3), reason: '$seed');
+      for (final color in gradient.colors) {
+        expect(
+          EchoColors.contrastRatio(frame.foreground, color),
+          greaterThanOrEqualTo(4.5),
+          reason: 'foreground on $color for $seed',
+        );
+        expect(
+          EchoColors.contrastRatio(frame.controlAccent, color),
+          greaterThanOrEqualTo(3),
+          reason: 'control accent on $color for $seed',
+        );
+      }
+    }
+  });
+
   testWidgets(
     'background Hero uses one contrast-safe material flight in both directions',
     (tester) async {

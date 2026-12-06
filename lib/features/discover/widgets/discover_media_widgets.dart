@@ -24,7 +24,9 @@ class DiscoverSongTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 72),
+      constraints: BoxConstraints(
+        minHeight: context.echoInteraction.expandedSongRowHeight,
+      ),
       child: EchoSongRow(
         song: song,
         contentPadding: EdgeInsets.symmetric(vertical: context.echoSpacing.xxs),
@@ -150,6 +152,25 @@ class DiscoverRecentAlbumRail extends StatelessWidget {
   }
 }
 
+class _AlbumCardSurface extends StatelessWidget {
+  const _AlbumCardSurface({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.echoColors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: context.echoRadii.surface,
+        border: Border.all(color: colors.divider),
+      ),
+      child: child,
+    );
+  }
+}
+
 class DiscoverRecentAlbumCard extends StatelessWidget {
   const DiscoverRecentAlbumCard({
     super.key,
@@ -192,12 +213,7 @@ class DiscoverRecentAlbumCard extends StatelessWidget {
         onLongPress: onLongPress,
         minimumSize: Size(width, height),
         borderRadius: context.echoRadii.surface,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: context.echoColors.surface,
-            borderRadius: context.echoRadii.surface,
-            border: Border.all(color: context.echoColors.divider),
-          ),
+        child: _AlbumCardSurface(
           child: Padding(
             padding: EdgeInsets.all(context.echoSpacing.sm),
             child: Row(
@@ -443,12 +459,7 @@ class _DiscoverFrequentAlbumGroup extends StatelessWidget {
         explicitChildNodes: true,
         child: ClipRRect(
           borderRadius: radius,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: context.echoColors.surface,
-              borderRadius: radius,
-              border: Border.all(color: context.echoColors.divider),
-            ),
+          child: _AlbumCardSurface(
             child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: spacing.sm,
@@ -461,8 +472,7 @@ class _DiscoverFrequentAlbumGroup extends StatelessWidget {
                     index < albums.length;
                     index++
                   ) ...<Widget>[
-                    if (index > 0)
-                      EchoDivider(color: context.echoColors.divider),
+                    if (index > 0) const EchoDivider(),
                     Expanded(
                       child: EchoAlbumRow(
                         album: albums[index],
@@ -584,7 +594,9 @@ class DiscoverSongLoading extends StatelessWidget {
               SizedBox(
                 width: itemWidth,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 72),
+                  constraints: BoxConstraints(
+                    minHeight: context.echoInteraction.expandedSongRowHeight,
+                  ),
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                       vertical: context.echoSpacing.xxs,
@@ -665,12 +677,7 @@ class DiscoverRecentAlbumLoading extends StatelessWidget {
             itemBuilder: (context, index) => SizedBox(
               width: cardWidth,
               height: cardHeight,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: context.echoColors.surface,
-                  borderRadius: context.echoRadii.surface,
-                  border: Border.all(color: context.echoColors.divider),
-                ),
+              child: _AlbumCardSurface(
                 child: Padding(
                   padding: EdgeInsets.all(context.echoSpacing.sm),
                   child: Row(
@@ -813,12 +820,7 @@ class DiscoverFrequentAlbumLoading extends StatelessWidget {
                 width: tileWidth,
                 child: ClipRRect(
                   borderRadius: context.echoRadii.surface,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: context.echoColors.surface,
-                      borderRadius: context.echoRadii.surface,
-                      border: Border.all(color: context.echoColors.divider),
-                    ),
+                  child: _AlbumCardSurface(
                     child: Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: context.echoSpacing.sm,
@@ -831,8 +833,7 @@ class DiscoverFrequentAlbumLoading extends StatelessWidget {
                             itemIndex < groupItemCount;
                             itemIndex++
                           ) ...<Widget>[
-                            if (itemIndex > 0)
-                              EchoDivider(color: context.echoColors.divider),
+                            if (itemIndex > 0) const EchoDivider(),
                             const Expanded(child: _DiscoverAlbumRowSkeleton()),
                           ],
                         ],

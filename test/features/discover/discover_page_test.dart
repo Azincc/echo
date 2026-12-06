@@ -384,6 +384,65 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('album loading cards follow a live day and night theme change', (
+    tester,
+  ) async {
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        home: const Scaffold(
+          body: Column(
+            children: [
+              DiscoverRecentAlbumLoading(),
+              DiscoverFrequentAlbumLoading(),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    void expectCards(Color surface, Color divider) {
+      for (final rail in [
+        DiscoverRecentAlbumLoading,
+        DiscoverFrequentAlbumLoading,
+      ]) {
+        final decorations = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: find.byType(rail),
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .where((decoration) => decoration.border != null);
+        expect(decorations, isNotEmpty);
+        for (final decoration in decorations) {
+          expect(decoration.color, surface);
+          expect(decoration.border, Border.all(color: divider));
+        }
+      }
+    }
+
+    expectCards(EchoColors.daySurface, EchoColors.dayDivider);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+    await tester.pump(kThemeAnimationDuration);
+    await tester.pump();
+    expect(
+      tester
+          .element(find.byType(DiscoverRecentAlbumLoading))
+          .echoColors
+          .surface,
+      EchoColors.nightSurface,
+    );
+    expectCards(EchoColors.nightSurface, EchoColors.nightDivider);
+  });
+
   testWidgets('random loading mirrors the wide two-column song rhythm', (
     tester,
   ) async {

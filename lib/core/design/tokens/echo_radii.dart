@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'echo_appearance.dart';
+
 /// Semantic corner shapes. Consumers receive complete border radii so no
 /// component needs to reinterpret raw radius numbers.
 @immutable
@@ -20,11 +22,54 @@ class EchoRadii extends ThemeExtension<EchoRadii> {
     pill: BorderRadius.all(Radius.circular(999)),
   );
 
+  /// The radii for one user-selected corner language.
+  ///
+  /// [EchoCornerStyle.standard] returns the shipped [standard] instance so the
+  /// default theme stays identical to the pre-personalization baseline.
+  factory EchoRadii.forStyle(EchoCornerStyle style) {
+    return switch (style) {
+      EchoCornerStyle.standard => standard,
+      EchoCornerStyle.sharp => const EchoRadii(
+        detail: BorderRadius.all(Radius.circular(2)),
+        control: BorderRadius.all(Radius.circular(4)),
+        surface: BorderRadius.all(Radius.circular(6)),
+        scene: BorderRadius.all(Radius.circular(8)),
+        pill: BorderRadius.all(Radius.circular(999)),
+      ),
+      EchoCornerStyle.soft => const EchoRadii(
+        detail: BorderRadius.all(Radius.circular(8)),
+        control: BorderRadius.all(Radius.circular(18)),
+        surface: BorderRadius.all(Radius.circular(24)),
+        scene: BorderRadius.all(Radius.circular(32)),
+        pill: BorderRadius.all(Radius.circular(999)),
+      ),
+      EchoCornerStyle.pill => const EchoRadii(
+        detail: BorderRadius.all(Radius.circular(12)),
+        control: BorderRadius.all(Radius.circular(24)),
+        surface: BorderRadius.all(Radius.circular(28)),
+        scene: BorderRadius.all(Radius.circular(40)),
+        pill: BorderRadius.all(Radius.circular(999)),
+      ),
+    };
+  }
+
   final BorderRadius detail;
   final BorderRadius control;
   final BorderRadius surface;
   final BorderRadius scene;
   final BorderRadius pill;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EchoRadii &&
+      other.detail == detail &&
+      other.control == control &&
+      other.surface == surface &&
+      other.scene == scene &&
+      other.pill == pill;
+
+  @override
+  int get hashCode => Object.hash(detail, control, surface, scene, pill);
 
   @override
   EchoRadii copyWith({

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'tokens/echo_appearance.dart';
 import 'tokens/echo_breakpoints.dart';
 import 'tokens/echo_colors.dart';
 import 'tokens/echo_interaction.dart';
@@ -43,6 +44,11 @@ extension EchoDesignContext on BuildContext {
   EchoBreakpoints get echoBreakpoints {
     return Theme.of(this).extension<EchoBreakpoints>() ??
         EchoBreakpoints.standard;
+  }
+
+  EchoAppearance get echoAppearance {
+    return Theme.of(this).extension<EchoAppearance>() ??
+        EchoAppearance.standard;
   }
 
   bool get echoReduceMotion {

@@ -65,6 +65,12 @@ spacing:
   lg: "24px"
   xl: "32px"
   xxl: "48px"
+personalization:
+  cornerStyle: ["sharp", "standard", "soft", "pill"]
+  density: ["compact", "standard", "comfortable"]
+  palette: ["neutral", "warm", "cool", "contrast", "amoled"]
+  textScale: "0.85-1.30"
+  songRowStyle: ["minimal", "standard", "detailed"]
 components:
   button-primary:
     backgroundColor: "{colors.echo-accent}"
@@ -273,7 +279,7 @@ Echo 以色调层级、边缘和空间位置表达深度，默认不依赖阴影
 - **Do** 让封面成为全屏播放器、MiniPlayer 和媒体详情头部的局部光源。
 - **Do** 在普通浏览、资料库、下载和设置中使用稳定中性色与清楚的信息层级。
 - **Do** 用 Echo Moss 只表达主要操作、当前选择和焦点，并保证文字对比度至少 4.5:1。
-- **Do** 使用 4/8/12/16/24/32/48dp 间距节奏和 4/12/16/24dp 圆角规则。
+- **Do** 默认使用 4/8/12/16/24/32/48dp 间距节奏和 4/12/16/24dp 圆角规则；用户选择其它风格时由 token 统一换算，页面不出现裸数值。
 - **Do** 保证主要触控目标不小于 48dp，手势提供按钮或菜单替代入口。
 - **Do** 使用 160/220/300ms 动效层级，并为减少动态效果提供交叉淡化或即时切换。
 - **Do** 将加载、空内容、弱网、离线、失败、禁用和部分数据作为每个页面的正式设计状态。
@@ -295,3 +301,34 @@ Echo 以色调层级、边缘和空间位置表达深度，默认不依赖阴影
 - **Don't** 在每个页面和区域标题上方重复小号全大写眉题、编号标签或装饰状态点。
 - **Don't** 在普通列表和滚动容器上使用实时模糊、重阴影或持续动画。
 - **Don't** 只靠颜色、触觉或手势表达唯一状态与操作。
+- **Don't** 让个性化绕过 token：任何新维度都必须先落进 `EchoColors`、`EchoRadii`、`EchoSpacing`、`EchoInteraction`、`EchoAppearance` 或 MediaQuery 文字缩放，再由组件消费。
+
+## 7. Personalization
+
+个性化是 token 的一等输入。用户的选择在 `AppTheme` 中解析成 `ThemeExtension`，组件只读取 `context.echo*`，因此任何维度都不会退化成散落的硬编码分支。所有维度的默认值都精确复现第 1–6 节描述的基线界面。
+
+### 可调维度
+
+| 维度 | 选项 | 影响的 token | 不可破坏的约束 |
+|---|---|---|---|
+| 圆角风格 | 硬朗 / 标准 / 柔和 / 胶囊 | `EchoRadii.forStyle` | 语义层级不变：detail < control < surface < scene |
+| 界面密度 | 紧凑 / 标准 / 宽松 | `EchoSpacing.forDensity`、`EchoInteraction.forDensity` | 触控目标始终 ≥ 48dp |
+| 配色方案 | 中性灰 / 暖砂 / 墨蓝 / 高对比 / 纯黑 | `EchoNeutralPalette` → `EchoColors` | 文字 ≥ 4.5:1、控件边界 ≥ 3:1 由对比度归一化保证 |
+| 文字大小 | 85%–130% | MediaQuery `TextScaler` 乘法叠加 | 与系统缩放复合，不替换平台的非线性曲线 |
+| 歌曲行信息 | 精简 / 标准 / 详细 | `EchoAppearance.songRowStyle` | 播放、收藏、下载、试听状态始终可见且可朗读 |
+
+### 个性化不变量
+
+- **Contrast Before Choice.** 任何调色板与风格都必须先通过 `EchoColors` 的对比度归一化，再进入界面。
+- **Accent Keeps Its Role.** 强调色仍然只表达主要操作、当前选择与焦点；配色方案不改变语义色。
+- **Album Light Stays Local.** 封面色只出现在全屏播放器、MiniPlayer 与媒体详情头部，壳层与列表保持中性。
+- **One System Per Screen.** 同一屏内所有组件使用同一套 token，不允许某几个组件单独响应某个设置。
+- **Defaults Are The Baseline.** 关闭或重置个性化后，界面必须与本文件描述的基线逐像素一致。
+
+### 实现位置
+
+- 词汇与内容偏好：`lib/core/design/tokens/echo_appearance.dart`
+- 数值 token 工厂：`EchoRadii.forStyle`、`EchoSpacing.forDensity`、`EchoInteraction.forDensity`、`EchoNeutralPalette.forId`
+- 主题装配：`lib/core/theme/app_theme.dart`、`lib/core/theme/color_scheme.dart`
+- 持久化与状态：`lib/data/models/appearance_settings.dart`、`lib/providers/theme_provider.dart`
+- 设置入口：`lib/features/settings/pages/theme_settings_page.dart`

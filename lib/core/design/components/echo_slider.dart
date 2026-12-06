@@ -12,9 +12,11 @@ class EchoSlider extends StatelessWidget {
     required this.onChanged,
     required this.semanticLabel,
     this.semanticValue,
+    this.semanticValueFormatter,
     this.secondaryValue,
     this.onChangeStart,
     this.onChangeEnd,
+    this.onChangeCancel,
     this.activeColor,
     this.secondaryColor,
     this.inactiveColor,
@@ -27,9 +29,11 @@ class EchoSlider extends StatelessWidget {
   final ValueChanged<double>? onChanged;
   final String semanticLabel;
   final String? semanticValue;
+  final String Function(double)? semanticValueFormatter;
   final double? secondaryValue;
   final ValueChanged<double>? onChangeStart;
   final ValueChanged<double>? onChangeEnd;
+  final VoidCallback? onChangeCancel;
   final Color? activeColor;
   final Color? secondaryColor;
   final Color? inactiveColor;
@@ -47,21 +51,36 @@ class EchoSlider extends StatelessWidget {
         : _progress(secondaryValue!);
     final enabled = onChanged != null;
 
-    return Semantics(
+    final increased = (value + step).clamp(min, max);
+    final decreased = (value - step).clamp(min, max);
+    String format(double next) =>
+        semanticValueFormatter?.call(next) ?? next.toStringAsFixed(0);
+    void commit(double next) {
+      onChangeStart?.call(value);
+      onChanged!(next);
+      onChangeEnd?.call(next);
+    }
+
+    void increase() {
+      if (increased != value) commit(increased);
+    }
+
+    void decrease() {
+      if (decreased != value) commit(decreased);
+    }
+
+    final slider = Semantics(
       container: true,
       slider: true,
       enabled: enabled,
       label: semanticLabel,
-      value: semanticValue ?? value.toStringAsFixed(0),
-      increasedValue: (value + step).clamp(min, max).toStringAsFixed(0),
-      decreasedValue: (value - step).clamp(min, max).toStringAsFixed(0),
-      onIncrease: enabled
-          ? () => onChanged!((value + step).clamp(min, max).toDouble())
-          : null,
-      onDecrease: enabled
-          ? () => onChanged!((value - step).clamp(min, max).toDouble())
-          : null,
-      child: ExcludeSemantics(
+      value: semanticValue ?? format(value),
+      increasedValue: enabled && increased != value ? format(increased) : null,
+      decreasedValue: enabled && decreased != value ? format(decreased) : null,
+      onIncrease: enabled && increased != value ? increase : null,
+      onDecrease: enabled && decreased != value ? decrease : null,
+      child: Focus(
+        canRequestFocus: enabled,
         child: LayoutBuilder(
           builder: (context, constraints) {
             const thumbSize = 22.0;
@@ -71,44 +90,47 @@ class EchoSlider extends StatelessWidget {
                 .toDouble();
             final thumbStart = travel * progress;
             final colors = context.echoColors;
+            final focused = Focus.of(context).hasPrimaryFocus;
             final resolvedActive = activeColor ?? colors.accent;
             final resolvedSecondary =
                 secondaryColor ?? resolvedActive.withValues(alpha: 0.42);
             final resolvedInactive = inactiveColor ?? colors.controlBoundary;
             final resolvedThumb = thumbColor ?? colors.ink;
 
-            void update(double dx) {
-              if (!enabled || width <= thumbSize) return;
+            double valueAt(double dx) {
+              if (travel == 0) return value;
               final direction = Directionality.of(context);
               final local = direction == TextDirection.rtl ? width - dx : dx;
               final nextProgress = ((local - thumbSize / 2) / travel)
                   .clamp(0.0, 1.0)
                   .toDouble();
-              onChanged!(min + (max - min) * nextProgress);
+              return min + (max - min) * nextProgress;
             }
 
             return GestureDetector(
+              excludeFromSemantics: true,
               behavior: HitTestBehavior.opaque,
-              onTapDown: enabled
+              onTapUp: enabled
+                  ? (details) {
+                      HapticFeedback.selectionClick();
+                      commit(valueAt(details.localPosition.dx));
+                    }
+                  : null,
+              onHorizontalDragStart: enabled
                   ? (details) {
                       HapticFeedback.selectionClick();
                       onChangeStart?.call(value);
-                      update(details.localPosition.dx);
-                    }
-                  : null,
-              onTapUp: enabled ? (_) => onChangeEnd?.call(value) : null,
-              onHorizontalDragStart: enabled
-                  ? (details) {
-                      onChangeStart?.call(value);
-                      update(details.localPosition.dx);
+                      onChanged!(valueAt(details.localPosition.dx));
                     }
                   : null,
               onHorizontalDragUpdate: enabled
-                  ? (details) => update(details.localPosition.dx)
+                  ? (details) => onChanged!(valueAt(details.localPosition.dx))
                   : null,
               onHorizontalDragEnd: enabled
-                  ? (_) => onChangeEnd?.call(value)
+                  ? (details) =>
+                        onChangeEnd?.call(valueAt(details.localPosition.dx))
                   : null,
+              onHorizontalDragCancel: enabled ? onChangeCancel : null,
               child: SizedBox(
                 height: context.echoInteraction.minimumTouchTarget,
                 child: Stack(
@@ -152,7 +174,10 @@ class EchoSlider extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: enabled ? resolvedThumb : colors.onDisabled,
                           shape: BoxShape.circle,
-                          border: Border.all(color: colors.surface, width: 3),
+                          border: Border.all(
+                            color: focused ? colors.accent : colors.surface,
+                            width: 3,
+                          ),
                           boxShadow: <BoxShadow>[
                             BoxShadow(
                               color: colors.scrim.withValues(alpha: 0.22),
@@ -171,6 +196,21 @@ class EchoSlider extends StatelessWidget {
           },
         ),
       ),
+    );
+    if (!enabled) return slider;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowRight): rtl
+            ? decrease
+            : increase,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): rtl
+            ? increase
+            : decrease,
+        const SingleActivator(LogicalKeyboardKey.arrowUp): increase,
+        const SingleActivator(LogicalKeyboardKey.arrowDown): decrease,
+      },
+      child: slider,
     );
   }
 }

@@ -30,7 +30,7 @@ class EchoSettingsSection extends StatelessWidget {
 class EchoSettingRow extends StatelessWidget {
   const EchoSettingRow({
     super.key,
-    required this.icon,
+    this.icon,
     required this.title,
     this.description,
     this.value,
@@ -44,7 +44,9 @@ class EchoSettingRow extends StatelessWidget {
     this.semanticLabel,
   });
 
-  final IconData icon;
+  /// Optional leading glyph. Rows whose trailing control already states the
+  /// state, such as single-choice rows, leave this null.
+  final IconData? icon;
   final String title;
   final String? description;
   final String? value;
@@ -117,11 +119,15 @@ class EchoSettingRow extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
-                  SizedBox.square(
-                    dimension: 40,
-                    child: Center(child: Icon(icon, size: 22, color: accent)),
-                  ),
-                  SizedBox(width: spacing.sm),
+                  if (icon != null) ...<Widget>[
+                    SizedBox.square(
+                      dimension: 40,
+                      child: Center(
+                        child: Icon(icon!, size: 22, color: accent),
+                      ),
+                    ),
+                    SizedBox(width: spacing.sm),
+                  ],
                   Expanded(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -242,14 +248,17 @@ class EchoChoiceRow extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     this.description,
-    this.icon = AppIcons.radio,
+    this.icon,
   });
 
   final String title;
   final String? description;
   final bool selected;
   final VoidCallback onPressed;
-  final IconData icon;
+
+  /// Optional leading glyph. The trailing radio already states selection, so
+  /// single-choice rows stay icon-free unless a caller names one.
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {

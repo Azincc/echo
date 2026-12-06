@@ -1,3 +1,4 @@
+import 'package:echoes/core/design/tokens/echo_appearance.dart';
 import 'package:echoes/core/design/tokens/echo_colors.dart';
 import 'package:flutter/material.dart';
 
@@ -8,18 +9,34 @@ import 'package:flutter/material.dart';
 abstract final class AppColorScheme {
   static const Color defaultSeedColor = EchoColors.defaultAccent;
 
-  static EchoColors lightColors([Color? accent]) {
-    return EchoColors.light(accent: accent ?? defaultSeedColor);
+  static EchoColors lightColors([
+    Color? accent,
+    EchoPaletteId palette = EchoPaletteId.neutral,
+  ]) {
+    return EchoColors.light(
+      accent: accent ?? defaultSeedColor,
+      palette: EchoNeutralPalette.forId(palette),
+    );
   }
 
-  static EchoColors darkColors([Color? accent]) {
-    return EchoColors.dark(accent: accent ?? defaultSeedColor);
+  static EchoColors darkColors([
+    Color? accent,
+    EchoPaletteId palette = EchoPaletteId.neutral,
+  ]) {
+    return EchoColors.dark(
+      accent: accent ?? defaultSeedColor,
+      palette: EchoNeutralPalette.forId(palette),
+    );
   }
 
-  static EchoColors colorsFor(Brightness brightness, [Color? accent]) {
+  static EchoColors colorsFor(
+    Brightness brightness, [
+    Color? accent,
+    EchoPaletteId palette = EchoPaletteId.neutral,
+  ]) {
     return brightness == Brightness.dark
-        ? darkColors(accent)
-        : lightColors(accent);
+        ? darkColors(accent, palette)
+        : lightColors(accent, palette);
   }
 
   static ColorScheme materialBridge(EchoColors colors, Brightness brightness) {

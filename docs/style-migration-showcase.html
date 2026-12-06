@@ -1,0 +1,1371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Echoes 项目风格迁移选型工作台</title>
+  <style>
+    :root {
+      --page-bg: #0b0d10;
+      --page-panel: #13171c;
+      --page-panel-2: #1b2128;
+      --page-ink: #eef2f6;
+      --page-muted: #939ea9;
+      --page-line: #262e37;
+      --brand: #3b8258;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--page-bg);
+      color: var(--page-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(16px);
+      background: rgba(11, 13, 16, 0.86);
+      border-bottom: 1px solid var(--page-line);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .topbar-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(59, 130, 88, 0.18);
+      color: #6ee7a0;
+      border: 1px solid rgba(110, 231, 160, 0.25);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      background: var(--page-panel);
+      border: 1px solid var(--page-line);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--page-muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .seg-btn:hover { color: var(--page-ink); }
+    .seg-btn.active {
+      background: var(--page-panel-2);
+      color: var(--page-ink);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+    }
+
+    .workspace {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr) 360px;
+      gap: 24px;
+      align-items: start;
+    }
+
+    @media (max-width: 1240px) {
+      .workspace { grid-template-columns: 280px minmax(0, 1fr); }
+      .inspector { grid-column: 1 / -1; }
+    }
+
+    @media (max-width: 860px) {
+      .workspace { grid-template-columns: 1fr; padding: 16px; }
+    }
+
+    /* Left selector rail */
+    .style-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .style-card {
+      background: var(--page-panel);
+      border: 1px solid var(--page-line);
+      border-radius: 14px;
+      padding: 14px;
+      cursor: pointer;
+      text-align: left;
+      color: inherit;
+      transition: border-color 0.18s ease, transform 0.16s ease, background 0.18s ease;
+      position: relative;
+    }
+
+    .style-card:hover {
+      border-color: #3e4b59;
+      transform: translateY(-1px);
+    }
+
+    .style-card.active {
+      border-color: var(--active-accent, #6ee7a0);
+      background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
+    }
+
+    .style-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .style-name { font-size: 14px; font-weight: 700; }
+    .style-tag {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--page-panel-2);
+      color: var(--page-muted);
+    }
+
+    .style-desc {
+      font-size: 12px;
+      color: var(--page-muted);
+      margin-bottom: 10px;
+    }
+
+    .swatch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .swatches {
+      display: flex;
+      gap: 5px;
+    }
+
+    .swatch-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.18);
+    }
+
+    .cost-pill {
+      font-size: 11px;
+      color: var(--page-muted);
+    }
+
+    /* Center Stage */
+    .stage-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .compare-bar {
+      width: 100%;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--page-panel);
+      border: 1px solid var(--page-line);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+    }
+
+    .compare-bar.visible { display: flex; }
+
+    .compare-select {
+      background: var(--page-panel-2);
+      color: var(--page-ink);
+      border: 1px solid var(--page-line);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    .phones-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      justify-content: center;
+      width: 100%;
+    }
+
+    /* Phone Simulator Frame */
+    .phone-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .phone-caption {
+      font-size: 12px;
+      color: var(--page-muted);
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .phone-frame {
+      width: 366px;
+      height: 760px;
+      border-radius: 42px;
+      padding: 11px;
+      background: #20252b;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255,255,255,0.12);
+      position: relative;
+    }
+
+    .phone-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 32px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      background: var(--c-canvas);
+      color: var(--c-ink);
+      font-family: var(--f-body);
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    /* Dynamic Decorative Layer per Theme */
+    .screen-ambient {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: var(--ambient-opacity, 0);
+      background: var(--ambient-bg, none);
+      transition: opacity 0.3s ease;
+      z-index: 0;
+    }
+
+    .status-bar {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 22px 6px;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 16px 10px;
+    }
+
+    .app-title {
+      font-family: var(--f-display);
+      font-size: var(--t-headline-size, 23px);
+      font-weight: var(--t-headline-weight, 700);
+      letter-spacing: var(--t-headline-track, -0.02em);
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--r-control);
+      background: var(--btn-ghost-bg, transparent);
+      border: var(--surface-border);
+      color: var(--c-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    .screen-body {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 16px 16px;
+      scrollbar-width: none;
+    }
+    .screen-body::-webkit-scrollbar { display: none; }
+
+    /* Shared App Subcomponents driven by Theme CSS Vars */
+    .hero-banner {
+      background: var(--hero-bg);
+      border: var(--surface-border);
+      border-radius: var(--r-scene);
+      padding: 14px;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      box-shadow: var(--surface-shadow);
+      backdrop-filter: blur(var(--blur-px, 0px));
+      margin-bottom: 18px;
+    }
+
+    .cover-art {
+      width: 76px;
+      height: 76px;
+      border-radius: var(--r-control);
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(135deg, var(--art-1), var(--art-2));
+      box-shadow: var(--art-shadow);
+      display: flex;
+      align-items: flex-end;
+      padding: 6px;
+    }
+
+    .cover-art::after {
+      content: "";
+      position: absolute;
+      width: 120%;
+      height: 120%;
+      top: -30%;
+      left: -10%;
+      background: radial-gradient(circle, rgba(255,255,255,0.34) 0%, transparent 62%);
+    }
+
+    .cover-vinyl-hole {
+      display: var(--vinyl-hole, none);
+      position: absolute;
+      inset: 50% auto auto 50%;
+      transform: translate(-50%, -50%);
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--c-surface);
+      border: 3px solid rgba(0,0,0,0.45);
+      z-index: 2;
+    }
+
+    .chip-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      overflow-x: auto;
+    }
+
+    .filter-chip {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: var(--r-pill);
+      background: var(--c-raised);
+      color: var(--c-muted);
+      border: var(--surface-border);
+      white-space: nowrap;
+    }
+
+    .filter-chip.active {
+      background: var(--c-accent);
+      color: var(--c-on-accent);
+      border-color: transparent;
+    }
+
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin: 6px 0 10px;
+    }
+
+    .sec-title {
+      font-family: var(--f-display);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: var(--t-sec-track, 0);
+      text-transform: var(--t-sec-case, none);
+    }
+
+    .sec-more { font-size: 12px; color: var(--c-muted); }
+
+    .album-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .album-tile {
+      background: var(--tile-bg);
+      border: var(--tile-border);
+      border-radius: var(--r-surface);
+      padding: var(--tile-pad, 0px);
+    }
+
+    .album-tile-art {
+      width: 100%;
+      aspect-ratio: 1.35 / 1;
+      border-radius: var(--r-control);
+      margin-bottom: 7px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .album-tile-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .album-tile-sub { font-size: 11px; color: var(--c-muted); font-family: var(--f-meta); }
+
+    .song-list {
+      display: flex;
+      flex-direction: column;
+      gap: var(--row-gap, 4px);
+    }
+
+    .song-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 8px 10px;
+      border-radius: var(--r-control);
+      background: var(--row-bg);
+      border-bottom: var(--row-divider);
+      border: var(--row-box-border, none);
+    }
+
+    .song-thumb {
+      width: 42px;
+      height: 42px;
+      border-radius: var(--r-detail);
+      flex-shrink: 0;
+    }
+
+    .song-meta { flex: 1; min-width: 0; }
+    .song-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .song-sub { font-size: 11px; color: var(--c-muted); font-family: var(--f-meta); }
+    .song-dur { font-size: 12px; color: var(--c-muted); font-family: var(--f-meta); font-variant-numeric: tabular-nums; }
+
+    .quality-tag {
+      display: inline-block;
+      font-size: 9px;
+      font-family: var(--f-meta);
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--c-raised);
+      color: var(--c-accent);
+      border: 1px solid currentColor;
+      margin-right: 5px;
+      vertical-align: 1px;
+    }
+
+    /* MiniPlayer & Bottom Nav */
+    .shell-bottom {
+      position: relative;
+      z-index: 4;
+      padding: 6px 10px 10px;
+      background: var(--bottom-wrap-bg);
+      backdrop-filter: blur(var(--blur-px, 0px));
+      border-top: var(--bottom-top-line);
+    }
+
+    .mini-player {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: var(--r-surface);
+      background: var(--mini-bg);
+      border: var(--surface-border);
+      box-shadow: var(--mini-shadow);
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+
+    .play-pill {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--r-control);
+      background: var(--c-accent);
+      color: var(--c-on-accent);
+      border: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .bottom-nav {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      padding-top: 2px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px;
+      border-radius: var(--r-control);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--c-muted);
+      cursor: pointer;
+    }
+
+    .nav-item.active {
+      color: var(--c-ink);
+      background: var(--nav-active-bg);
+    }
+
+    /* Right Inspector */
+    .inspector {
+      background: var(--page-panel);
+      border: 1px solid var(--page-line);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .ins-section {
+      border-top: 1px solid var(--page-line);
+      padding-top: 14px;
+    }
+
+    .ins-section:first-child { border-top: none; padding-top: 0; }
+    .ins-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--page-muted); margin-bottom: 8px; font-weight: 700; }
+
+    .meter-list { display: flex; flex-direction: column; gap: 8px; }
+    .meter-row { display: grid; grid-template-columns: 78px 1fr 32px; align-items: center; gap: 8px; font-size: 12px; }
+    .meter-track { height: 6px; background: var(--page-panel-2); border-radius: 999px; overflow: hidden; }
+    .meter-fill { height: 100%; background: var(--brand); border-radius: 999px; transition: width 0.25s ease; }
+
+    .pros-cons { display: grid; gap: 8px; font-size: 12px; }
+    .pc-box { background: var(--page-panel-2); border-radius: 10px; padding: 10px 12px; }
+    .pc-box strong { display: block; margin-bottom: 4px; font-size: 12px; }
+    .pc-box ul { padding-left: 16px; color: var(--page-muted); }
+
+    .code-block {
+      background: #090b0e;
+      border: 1px solid var(--page-line);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.55;
+      color: #c9d6e3;
+      overflow-x: auto;
+      max-height: 250px;
+      white-space: pre;
+    }
+
+    .copy-btn {
+      width: 100%;
+      margin-top: 8px;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--page-line);
+      background: var(--page-panel-2);
+      color: var(--page-ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: #4c5c6d; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-title">
+      <strong style="font-size:16px;">Echoes 风格迁移选型工作台</strong>
+      <span class="badge">已归档的早期草案 · 当前规范见 <a href="../DESIGN.md">DESIGN.md</a></span>
+    </div>
+    <div class="toolbar">
+      <div class="seg-group" id="sceneTabs" aria-label="预览页面切换">
+        <button class="seg-btn active" data-scene="discover">音乐流 (Discover)</button>
+        <button class="seg-btn" data-scene="player">全屏播放器 (Player)</button>
+        <button class="seg-btn" data-scene="album">专辑详情 (Album)</button>
+      </div>
+      <div class="seg-group" id="modeTabs" aria-label="明暗外观切换">
+        <button class="seg-btn active" data-mode="dark">深色 Night</button>
+        <button class="seg-btn" data-mode="light">浅色 Day</button>
+      </div>
+      <div class="seg-group">
+        <button class="seg-btn" id="compareToggle">并排对比: 关</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="style-list" id="styleList" aria-label="候选视觉风格列表"></aside>
+
+    <section class="stage-wrap">
+      <div class="compare-bar" id="compareBar">
+        <span>右侧对比目标风格：</span>
+        <select class="compare-select" id="compareSelect"></select>
+      </div>
+      <div class="phones-grid" id="phonesGrid"></div>
+    </section>
+
+    <aside class="inspector" id="inspector"></aside>
+  </main>
+
+  <script id="presetsData">
+    const MOCK_ALBUMS = [
+      { title: "In Rainbows", artist: "Radiohead", year: "2007", fmt: "FLAC 24/96", c1: "#d95b26", c2: "#2d1a3a" },
+      { title: "Random Access Memories", artist: "Daft Punk", year: "2013", fmt: "FLAC 24/88", c1: "#29627d", c2: "#0e151f" },
+      { title: "万能青年旅店", artist: "万能青年旅店", year: "2010", fmt: "FLAC 16/44", c1: "#9e7b32", c2: "#221d16" },
+      { title: "Untrue", artist: "Burial", year: "2007", fmt: "ALAC", c1: "#4a5d73", c2: "#141920" }
+    ];
+
+    const MOCK_SONGS = [
+      { title: "Weird Fishes / Arpeggi", artist: "Radiohead · In Rainbows", dur: "05:18", fmt: "FLAC", c1: "#d95b26", c2: "#3b1c2e", active: true },
+      { title: "杀死那个石家庄人", artist: "万能青年旅店 · 同名专辑", dur: "05:44", fmt: "FLAC", c1: "#9e7b32", c2: "#282218", active: false },
+      { title: "Giorgio by Moroder", artist: "Daft Punk · RAM", dur: "09:04", fmt: "24bit", c1: "#29627d", c2: "#121b26", active: false },
+      { title: "Archangel", artist: "Burial · Untrue", dur: "03:58", fmt: "OPUS", c1: "#4a5d73", c2: "#181e26", active: false }
+    ];
+
+    const STYLE_PRESETS = [
+      {
+        id: "echo-quiet",
+        name: "1. 安静试听室 (当前基线)",
+        badge: "Baseline",
+        cost: "0 天 (已落地)",
+        summary: "Echo Listening System：中性克制壳层 + 局部封面染色 (Album Light, Quiet Chrome)，默认平面无冗余卡片。",
+        reference: "Echo DESIGN.md / Apple Music 克制版",
+        migrationType: "保持现有 EchoColors + EchoRadii + EchoSurface 体系",
+        scores: { immersion: 78, efficiency: 90, performance: 95, uniqueness: 76, lowCost: 100 },
+        pros: ["明暗对比度严格满足 WCAG AA，长列表滚动零模糊开销", "单手操作友好，弱网/离线/大字号鲁棒性最强"],
+        cons: ["浏览页克制偏冷静，第一眼视觉冲击力较温和"],
+        swatches: ["#0C0F12", "#1E2429", "#3B8258", "#F2F5F7"],
+        vars: {
+          dark: {
+            "--c-canvas": "#0C0F12", "--c-surface": "#14181C", "--c-raised": "#1E2429",
+            "--c-ink": "#F2F5F7", "--c-muted": "#AAB2B9", "--c-accent": "#3B8258", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "linear-gradient(135deg, rgba(85,111,96,0.28), rgba(20,24,28,0.95))",
+            "--mini-bg": "#14181C", "--bottom-wrap-bg": "rgba(12,15,18,0.96)",
+            "--bottom-top-line": "1px solid #2A3238", "--surface-border": "1px solid rgba(255,255,255,0.06)",
+            "--surface-shadow": "none", "--mini-shadow": "0 8px 24px rgba(4,8,12,0.35)",
+            "--tile-bg": "transparent", "--tile-border": "none", "--tile-pad": "0px",
+            "--row-bg": "transparent", "--row-divider": "1px solid rgba(42,50,56,0.55)", "--row-gap": "2px",
+            "--nav-active-bg": "#1E2429", "--ambient-opacity": "0"
+          },
+          light: {
+            "--c-canvas": "#F5F7F8", "--c-surface": "#FFFFFF", "--c-raised": "#E9EDF0",
+            "--c-ink": "#16191C", "--c-muted": "#626A72", "--c-accent": "#3B8258", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "linear-gradient(135deg, rgba(59,130,88,0.14), #FFFFFF)",
+            "--mini-bg": "#FFFFFF", "--bottom-wrap-bg": "rgba(245,247,248,0.96)",
+            "--bottom-top-line": "1px solid #D9DEE2", "--surface-border": "1px solid #D9DEE2",
+            "--surface-shadow": "none", "--mini-shadow": "0 8px 20px rgba(15,23,30,0.08)",
+            "--tile-bg": "transparent", "--tile-border": "none", "--tile-pad": "0px",
+            "--row-bg": "transparent", "--row-divider": "1px solid #E5E9EC", "--row-gap": "2px",
+            "--nav-active-bg": "#E9EDF0", "--ambient-opacity": "0"
+          },
+          common: {
+            "--f-display": "system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-body": "system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-meta": "system-ui, -apple-system, sans-serif",
+            "--r-detail": "6px", "--r-control": "12px", "--r-surface": "16px", "--r-scene": "22px", "--r-pill": "999px",
+            "--art-1": "#3B8258", "--art-2": "#1f3a3d", "--art-shadow": "0 10px 24px rgba(0,0,0,0.28)",
+            "--blur-px": "0px", "--vinyl-hole": "none"
+          }
+        },
+        dartTokens: `// 保持现有 lib/core/design/tokens/ 架构
+static const echoAccent = Color(0xFF3B8258);
+static const nightCanvas = Color(0xFF0C0F12);
+static const nightSurface = Color(0xFF14181C);
+// Radii: control 12dp, surface 16dp, scene 24dp`
+      },
+      {
+        id: "fluid-glass",
+        name: "2. 液态空间流光 (Fluid Spatial)",
+        badge: "高沉浸热门",
+        cost: "3–5 天 (中等)",
+        summary: "受 iOS 26 Liquid Glass 与 Apple Music 启发，弥散封面网格光晕贯穿层叠磨砂胶囊，强调通透空气感与流体动效。",
+        reference: "Apple Music / iOS Spatial Glass",
+        migrationType: "扩展 EchoSurface 支持 BackdropFilter + 弥散 Mesh 背景层",
+        scores: { immersion: 96, efficiency: 80, performance: 72, uniqueness: 85, lowCost: 75 },
+        pros: ["音乐氛围感极强，封面色彩自然晕染至悬浮胶囊导航与 MiniPlayer", "现代旗舰感突出，非常适合展示高分辨率专辑封面与逐字歌词"],
+        cons: ["多层 BackdropFilter 在中低端 Android 上需提供降级开关", "浅色模式下需精细控制半透明白底的可读对比度"],
+        swatches: ["#090B14", "#242B42", "#FF4D79", "#A78BFA"],
+        vars: {
+          dark: {
+            "--c-canvas": "#090B14", "--c-surface": "rgba(28, 33, 52, 0.58)", "--c-raised": "rgba(255, 255, 255, 0.10)",
+            "--c-ink": "#F8FAFC", "--c-muted": "#B4C0D4", "--c-accent": "#FF4D79", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "linear-gradient(135deg, rgba(255,77,121,0.26), rgba(99,102,241,0.22))",
+            "--mini-bg": "rgba(30, 36, 56, 0.68)", "--bottom-wrap-bg": "rgba(12, 15, 28, 0.62)",
+            "--bottom-top-line": "1px solid rgba(255,255,255,0.14)", "--surface-border": "1px solid rgba(255,255,255,0.16)",
+            "--surface-shadow": "0 14px 34px rgba(0,0,0,0.28)", "--mini-shadow": "0 12px 32px rgba(0,0,0,0.42)",
+            "--tile-bg": "rgba(255,255,255,0.05)", "--tile-border": "1px solid rgba(255,255,255,0.10)", "--tile-pad": "8px",
+            "--row-bg": "rgba(255,255,255,0.04)", "--row-divider": "none", "--row-gap": "6px",
+            "--nav-active-bg": "rgba(255,255,255,0.14)", "--ambient-opacity": "1",
+            "--ambient-bg": "radial-gradient(circle at 18% 15%, rgba(255,77,121,0.34), transparent 46%), radial-gradient(circle at 85% 32%, rgba(99,102,241,0.30), transparent 50%), radial-gradient(circle at 50% 90%, rgba(16,185,129,0.20), transparent 45%)"
+          },
+          light: {
+            "--c-canvas": "#EEF2FF", "--c-surface": "rgba(255, 255, 255, 0.66)", "--c-raised": "rgba(255, 255, 255, 0.78)",
+            "--c-ink": "#0F172A", "--c-muted": "#475569", "--c-accent": "#E11D48", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "linear-gradient(135deg, rgba(244,63,94,0.18), rgba(99,102,241,0.16))",
+            "--mini-bg": "rgba(255, 255, 255, 0.78)", "--bottom-wrap-bg": "rgba(238, 242, 255, 0.72)",
+            "--bottom-top-line": "1px solid rgba(255,255,255,0.8)", "--surface-border": "1px solid rgba(255,255,255,0.85)",
+            "--surface-shadow": "0 12px 28px rgba(30,41,59,0.08)", "--mini-shadow": "0 10px 26px rgba(30,41,59,0.12)",
+            "--tile-bg": "rgba(255,255,255,0.55)", "--tile-border": "1px solid rgba(255,255,255,0.8)", "--tile-pad": "8px",
+            "--row-bg": "rgba(255,255,255,0.52)", "--row-divider": "none", "--row-gap": "6px",
+            "--nav-active-bg": "rgba(255,255,255,0.9)", "--ambient-opacity": "1",
+            "--ambient-bg": "radial-gradient(circle at 15% 12%, rgba(244,63,94,0.22), transparent 45%), radial-gradient(circle at 85% 28%, rgba(99,102,241,0.22), transparent 48%)"
+          },
+          common: {
+            "--f-display": "system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-body": "system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-meta": "system-ui, -apple-system, sans-serif",
+            "--r-detail": "10px", "--r-control": "999px", "--r-surface": "22px", "--r-scene": "28px", "--r-pill": "999px",
+            "--art-1": "#FF4D79", "--art-2": "#4F46E5", "--art-shadow": "0 14px 30px rgba(255,77,121,0.32)",
+            "--blur-px": "18px", "--vinyl-hole": "none"
+          }
+        },
+        dartTokens: `// Fluid Spatial Token 演进方案
+static const spatialAccent = Color(0xFFFF4D79);
+// EchoRadii.spatial: 全面胶囊化与大圆角容器
+const EchoRadii(
+  detail: BorderRadius.all(Radius.circular(10)),
+  control: BorderRadius.all(Radius.circular(999)),
+  surface: BorderRadius.all(Radius.circular(22)),
+  scene: BorderRadius.all(Radius.circular(28)),
+  pill: BorderRadius.all(Radius.circular(999)),
+);`
+      },
+      {
+        id: "editorial-vinyl",
+        name: "3. 黑胶杂志画册 (Editorial Vinyl)",
+        badge: "高辨识度推荐",
+        cost: "2–3 天 (低成本高收益)",
+        summary: "专为自建私有库收藏家打造：暖调羊皮纸/黑曜石底色 + 衬线大标题与等宽曲目编号，像翻阅实体黑胶内页 (Liner Notes)。",
+        reference: "Roon / Blue Note Records / Kinfolk",
+        migrationType: "零布局破坏：仅替换 EchoColors 暖色盘 + EchoTypography 衬线标题 + 锐利圆角",
+        scores: { immersion: 90, efficiency: 88, performance: 96, uniqueness: 96, lowCost: 92 },
+        pros: ["与 Navidrome 自建专辑库的气质高度契合，彻底摆脱千篇一律的流媒体公模感", "纯靠字体排印、细线与暖色调取胜，完全不牺牲滚动性能"],
+        cons: ["需引入或指定高质量中英衬线字体（如 Noto Serif SC / Newsreader）以保证标题韵味"],
+        swatches: ["#161412", "#F4EFE6", "#C85A32", "#D9CFC1"],
+        vars: {
+          dark: {
+            "--c-canvas": "#141210", "--c-surface": "#1D1A17", "--c-raised": "#28231E",
+            "--c-ink": "#F3EDE2", "--c-muted": "#A89E91", "--c-accent": "#D4653B", "--c-on-accent": "#FFF9F2",
+            "--hero-bg": "#1D1A17",
+            "--mini-bg": "#1F1B18", "--bottom-wrap-bg": "#141210",
+            "--bottom-top-line": "1px solid #332D26", "--surface-border": "1px solid #332D26",
+            "--surface-shadow": "none", "--mini-shadow": "0 10px 28px rgba(0,0,0,0.45)",
+            "--tile-bg": "transparent", "--tile-border": "none", "--tile-pad": "0px",
+            "--row-bg": "transparent", "--row-divider": "1px solid #2A251F", "--row-gap": "0px",
+            "--nav-active-bg": "#28231E", "--ambient-opacity": "0"
+          },
+          light: {
+            "--c-canvas": "#F5F0E6", "--c-surface": "#FCF9F2", "--c-raised": "#EAE2D3",
+            "--c-ink": "#1C1814", "--c-muted": "#6E6458", "--c-accent": "#B84A24", "--c-on-accent": "#FFFDF9",
+            "--hero-bg": "#FCF9F2",
+            "--mini-bg": "#FCF9F2", "--bottom-wrap-bg": "#F5F0E6",
+            "--bottom-top-line": "1px solid #D8CEBE", "--surface-border": "1px solid #D8CEBE",
+            "--surface-shadow": "none", "--mini-shadow": "0 8px 20px rgba(45,35,20,0.08)",
+            "--tile-bg": "transparent", "--tile-border": "none", "--tile-pad": "0px",
+            "--row-bg": "transparent", "--row-divider": "1px solid #E2D9C8", "--row-gap": "0px",
+            "--nav-active-bg": "#EAE2D3", "--ambient-opacity": "0"
+          },
+          common: {
+            "--f-display": "Georgia, 'Noto Serif SC', 'Songti SC', 'STSong', serif",
+            "--f-body": "system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-meta": "'JetBrains Mono', Consolas, monospace",
+            "--r-detail": "2px", "--r-control": "4px", "--r-surface": "6px", "--r-scene": "8px", "--r-pill": "4px",
+            "--art-1": "#B84A24", "--art-2": "#2A211B", "--art-shadow": "0 6px 16px rgba(0,0,0,0.26)",
+            "--blur-px": "0px", "--vinyl-hole": "block"
+          }
+        },
+        dartTokens: `// Editorial Vinyl Token 演进方案 (仅改 Token 即可全站生效)
+static const terracottaAccent = Color(0xFFD4653B);
+static const paperLightCanvas = Color(0xFFF5F0E6);
+static const obsidianDarkCanvas = Color(0xFF141210);
+// EchoTypography: display/headline 切换衬线体，metadata 启用等宽字体
+// EchoRadii: 收紧为 2dp / 4dp / 6dp 画册直角比例`
+      },
+      {
+        id: "hifi-hardware",
+        name: "4. 精密声学硬件 (Tactile Hi-Fi)",
+        badge: "极客发烧友",
+        cost: "4–6 天 (中等)",
+        summary: "致敬 Teenage Engineering 与博朗音响：哑光阳极氧化铝/石墨灰面板、微拟物实体按键触感、工业橙信号灯与采样率参数矩阵。",
+        reference: "Teenage Engineering / Braun / Hiby OS",
+        migrationType: "定制 EchoButton / EchoSlider 微拟物边框高光 + 等宽数码参数栏",
+        scores: { immersion: 84, efficiency: 92, performance: 94, uniqueness: 98, lowCost: 70 },
+        pros: ["无损音频（FLAC 24bit/96kHz、码率、多线路状态）呈现极佳，发烧友最爱", "按键边界与触控反馈极其明确，机械秩序感拉满"],
+        cons: ["偏硬朗工业极客风，对偏好柔和极简的大众用户可能略显硬核"],
+        swatches: ["#1A1C1E", "#E4E6E8", "#FF5A1F", "#9BA3AB"],
+        vars: {
+          dark: {
+            "--c-canvas": "#16181A", "--c-surface": "#1F2226", "--c-raised": "#2A2E33",
+            "--c-ink": "#ECEFF2", "--c-muted": "#8C959E", "--c-accent": "#FF5A1F", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "linear-gradient(180deg, #24282D 0%, #1B1E22 100%)",
+            "--mini-bg": "#22262A", "--bottom-wrap-bg": "#16181A",
+            "--bottom-top-line": "1px solid #343940", "--surface-border": "1px solid #363B42",
+            "--surface-shadow": "inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 10px rgba(0,0,0,0.35)",
+            "--mini-shadow": "inset 0 1px 0 rgba(255,255,255,0.1), 0 8px 18px rgba(0,0,0,0.5)",
+            "--tile-bg": "#1F2226", "--tile-border": "1px solid #32373E", "--tile-pad": "8px",
+            "--row-bg": "#1D2024", "--row-divider": "none", "--row-box-border": "1px solid #2C3138", "--row-gap": "6px",
+            "--nav-active-bg": "#2A2E33", "--ambient-opacity": "0"
+          },
+          light: {
+            "--c-canvas": "#E3E5E8", "--c-surface": "#F0F2F4", "--c-raised": "#D6D9DE",
+            "--c-ink": "#151719", "--c-muted": "#5C646D", "--c-accent": "#FF5014", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "linear-gradient(180deg, #F7F8FA 0%, #E9ECEF 100%)",
+            "--mini-bg": "#F4F5F7", "--bottom-wrap-bg": "#E3E5E8",
+            "--bottom-top-line": "1px solid #C6CBD2", "--surface-border": "1px solid #C4C9D0",
+            "--surface-shadow": "inset 0 1px 0 #FFFFFF, 0 2px 5px rgba(0,0,0,0.06)",
+            "--mini-shadow": "inset 0 1px 0 #FFFFFF, 0 6px 16px rgba(0,0,0,0.10)",
+            "--tile-bg": "#EFF1F3", "--tile-border": "1px solid #C8CDD4", "--tile-pad": "8px",
+            "--row-bg": "#EFF1F3", "--row-divider": "none", "--row-box-border": "1px solid #CFD4DC", "--row-gap": "6px",
+            "--nav-active-bg": "#D6D9DE", "--ambient-opacity": "0"
+          },
+          common: {
+            "--f-display": "'JetBrains Mono', system-ui, 'PingFang SC', sans-serif",
+            "--f-body": "system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-meta": "'JetBrains Mono', Consolas, monospace",
+            "--r-detail": "4px", "--r-control": "6px", "--r-surface": "10px", "--r-scene": "12px", "--r-pill": "6px",
+            "--art-1": "#FF5A1F", "--art-2": "#2B3036", "--art-shadow": "0 4px 10px rgba(0,0,0,0.35)",
+            "--blur-px": "0px", "--vinyl-hole": "none", "--t-sec-case": "uppercase", "--t-sec-track": "0.06em"
+          }
+        },
+        dartTokens: `// Tactile Hi-Fi Token 演进方案
+static const signalOrange = Color(0xFFFF5A1F);
+static const anodizedLight = Color(0xFFE3E5E8); // 博朗铝灰
+static const graphiteDark = Color(0xFF16181A);
+// EchoSurface 增加顶边 1px 内高光 (inner highlight) 模拟实体键帽`
+      },
+      {
+        id: "nordic-bento",
+        name: "5. 现代便当盒矩阵 (Nordic Bento)",
+        badge: "跨端一致性最佳",
+        cost: "3–4 天 (中低)",
+        summary: "Linear / Raycast 式的精密模块化网格与 1px 微边框表面系统，信息分区清晰，特别适合手机 + 桌面宽屏双端统一。",
+        reference: "Linear / Arc / Spotify Desktop Bento",
+        migrationType: "升级分组容器为 1px 低对比度描边 Bento 模块，优化宽屏多列密度",
+        scores: { immersion: 76, efficiency: 97, performance: 95, uniqueness: 80, lowCost: 86 },
+        pros: ["多音乐库切换、下载队列、复杂筛选与桌面端宽屏适配极具秩序感", "1px 微边框在 OLED 深色与浅色下均干净利落，开发维护极简单"],
+        cons: ["工具理性较强，感性情绪氛围不如流光玻璃或黑胶杂志"],
+        swatches: ["#0B0C10", "#151821", "#6366F1", "#E2E8F0"],
+        vars: {
+          dark: {
+            "--c-canvas": "#090A0F", "--c-surface": "#12151E", "--c-raised": "#1A1E2B",
+            "--c-ink": "#F1F5F9", "--c-muted": "#8B95A9", "--c-accent": "#6366F1", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "#12151E",
+            "--mini-bg": "#151924", "--bottom-wrap-bg": "#0C0E14",
+            "--bottom-top-line": "1px solid #232838", "--surface-border": "1px solid #242A3B",
+            "--surface-shadow": "0 2px 8px rgba(0,0,0,0.22)", "--mini-shadow": "0 8px 24px rgba(0,0,0,0.4)",
+            "--tile-bg": "#12151E", "--tile-border": "1px solid #222736", "--tile-pad": "10px",
+            "--row-bg": "#12151E", "--row-divider": "none", "--row-box-border": "1px solid #1E2330", "--row-gap": "6px",
+            "--nav-active-bg": "#1C2130", "--ambient-opacity": "0"
+          },
+          light: {
+            "--c-canvas": "#F8FAFC", "--c-surface": "#FFFFFF", "--c-raised": "#F1F5F9",
+            "--c-ink": "#0F172A", "--c-muted": "#64748B", "--c-accent": "#4F46E5", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "#FFFFFF",
+            "--mini-bg": "#FFFFFF", "--bottom-wrap-bg": "#FFFFFF",
+            "--bottom-top-line": "1px solid #E2E8F0", "--surface-border": "1px solid #E2E8F0",
+            "--surface-shadow": "0 1px 3px rgba(15,23,42,0.04)", "--mini-shadow": "0 8px 20px rgba(15,23,42,0.08)",
+            "--tile-bg": "#FFFFFF", "--tile-border": "1px solid #E2E8F0", "--tile-pad": "10px",
+            "--row-bg": "#FFFFFF", "--row-divider": "none", "--row-box-border": "1px solid #EDF2F7", "--row-gap": "6px",
+            "--nav-active-bg": "#F1F5F9", "--ambient-opacity": "0"
+          },
+          common: {
+            "--f-display": "Inter, system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-body": "Inter, system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-meta": "Inter, system-ui, sans-serif",
+            "--r-detail": "8px", "--r-control": "10px", "--r-surface": "14px", "--r-scene": "16px", "--r-pill": "8px",
+            "--art-1": "#6366F1", "--art-2": "#1E1B4B", "--art-shadow": "none",
+            "--blur-px": "0px", "--vinyl-hole": "none"
+          }
+        },
+        dartTokens: `// Nordic Bento Token 演进方案
+static const indigoAccent = Color(0xFF6366F1);
+static const slateNightCanvas = Color(0xFF090A0F);
+static const bentoBorderDark = Color(0xFF242A3B);
+// 统一使用 1dp hairline 边框容器替代阴影分层`
+      },
+      {
+        id: "oled-sonic",
+        name: "6. 纯黑声波霓虹 (OLED Sonic)",
+        badge: "夜间省电沉浸",
+        cost: "2–3 天 (低成本)",
+        summary: "面向 OLED 屏幕与夜间听歌打造的 #000000 纯黑无边画布 + 高饱和封面电光荧光色与大胆紧凑字重，受 Plexamp 启发。",
+        reference: "Plexamp / Tidal Dark / Nothing OS",
+        migrationType: "新增真纯黑 OLED 主题档位 + 提高动态取色饱和度上限",
+        scores: { immersion: 93, efficiency: 86, performance: 98, uniqueness: 89, lowCost: 90 },
+        pros: ["OLED 屏幕极致省电且黑位无限深邃，夜间通勤/睡前听歌零眩光", "可作为独立『纯黑 OLED 模式』与现有设计系统共存"],
+        cons: ["浅色模式表现相对常规，核心魅力集中在深色纯黑态"],
+        swatches: ["#000000", "#111315", "#00F5A0", "#00D9F5"],
+        vars: {
+          dark: {
+            "--c-canvas": "#000000", "--c-surface": "#0B0D10", "--c-raised": "#16191F",
+            "--c-ink": "#FFFFFF", "--c-muted": "#8E96A4", "--c-accent": "#00E599", "--c-on-accent": "#001A10",
+            "--hero-bg": "linear-gradient(135deg, rgba(0,229,153,0.18), rgba(0,194,255,0.08))",
+            "--mini-bg": "#0E1116", "--bottom-wrap-bg": "#000000",
+            "--bottom-top-line": "1px solid #1B2028", "--surface-border": "1px solid rgba(0,229,153,0.24)",
+            "--surface-shadow": "0 0 24px rgba(0,229,153,0.08)", "--mini-shadow": "0 0 28px rgba(0,229,153,0.16)",
+            "--tile-bg": "#0A0C0F", "--tile-border": "1px solid #191D24", "--tile-pad": "8px",
+            "--row-bg": "transparent", "--row-divider": "1px solid #14171D", "--row-gap": "2px",
+            "--nav-active-bg": "rgba(0,229,153,0.14)", "--ambient-opacity": "1",
+            "--ambient-bg": "radial-gradient(circle at 50% 0%, rgba(0,229,153,0.16), transparent 42%)"
+          },
+          light: {
+            "--c-canvas": "#FFFFFF", "--c-surface": "#F4F6F8", "--c-raised": "#EAECEF",
+            "--c-ink": "#000000", "--c-muted": "#555E68", "--c-accent": "#00A870", "--c-on-accent": "#FFFFFF",
+            "--hero-bg": "linear-gradient(135deg, rgba(0,168,112,0.14), rgba(0,194,255,0.08))",
+            "--mini-bg": "#F4F6F8", "--bottom-wrap-bg": "#FFFFFF",
+            "--bottom-top-line": "1px solid #E2E6EA", "--surface-border": "1px solid #DCE1E7",
+            "--surface-shadow": "none", "--mini-shadow": "0 8px 20px rgba(0,0,0,0.08)",
+            "--tile-bg": "#F8F9FA", "--tile-border": "1px solid #E6E9ED", "--tile-pad": "8px",
+            "--row-bg": "transparent", "--row-divider": "1px solid #ECEFF2", "--row-gap": "2px",
+            "--nav-active-bg": "rgba(0,168,112,0.12)", "--ambient-opacity": "0"
+          },
+          common: {
+            "--f-display": "system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-body": "system-ui, -apple-system, 'PingFang SC', sans-serif",
+            "--f-meta": "'JetBrains Mono', Consolas, monospace",
+            "--r-detail": "6px", "--r-control": "14px", "--r-surface": "18px", "--r-scene": "24px", "--r-pill": "999px",
+            "--art-1": "#00E599", "--art-2": "#0061FF", "--art-shadow": "0 10px 28px rgba(0,229,153,0.25)",
+            "--blur-px": "0px", "--vinyl-hole": "none", "--t-headline-weight": "800", "--t-headline-track": "-0.04em"
+          }
+        },
+        dartTokens: `// OLED Sonic Token 演进方案 (可作为第三种外观模式接入 ThemeSettings)
+static const oledCanvas = Color(0xFF000000);
+static const sonicAccent = Color(0xFF00E599);
+static const onSonicAccent = Color(0xFF001A10);
+// PaletteGenerator 放宽暗色模式下 vibrant 色相饱和度裁剪`
+      }
+    ];
+  </script>
+  <script id="appLogic">
+    const state = {
+      primaryId: "editorial-vinyl",
+      compareId: "echo-quiet",
+      compareMode: false,
+      colorMode: "dark",
+      scene: "discover",
+      playing: true
+    };
+
+    function getPreset(id) {
+      return STYLE_PRESETS.find(p => p.id === id) || STYLE_PRESETS[0];
+    }
+
+    function buildStyleAttr(preset, mode) {
+      const merged = { ...preset.vars.common, ...preset.vars[mode] };
+      return Object.entries(merged).map(([k, v]) => `${k}:${v}`).join(";");
+    }
+
+    function renderDiscoverBody() {
+      return `
+        <div class="app-top">
+          <span class="app-title">音乐流</span>
+          <div style="display:flex;gap:8px;">
+            <button class="icon-btn" title="切换音乐库">≣</button>
+            <button class="icon-btn" title="搜索">⌕</button>
+          </div>
+        </div>
+        <div class="screen-body">
+          <div class="chip-row">
+            <span class="filter-chip active">主库 · Navidrome</span>
+            <span class="filter-chip">最近常听</span>
+            <span class="filter-chip">已缓存离线</span>
+          </div>
+
+          <div class="hero-banner" data-goto="album" style="cursor:pointer;">
+            <div class="cover-art">
+              <span class="cover-vinyl-hole"></span>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:11px;color:var(--c-accent);font-weight:700;margin-bottom:3px;">继续上次试听 · 无损直连</div>
+              <div style="font-family:var(--f-display);font-size:16px;font-weight:700;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">In Rainbows</div>
+              <div style="font-size:12px;color:var(--c-muted);margin-bottom:8px;">Radiohead · 10 首 · 24bit/96kHz</div>
+              <span style="display:inline-block;padding:5px 12px;border-radius:var(--r-control);background:var(--c-accent);color:var(--c-on-accent);font-size:11px;font-weight:700;">▶ 立即播放</span>
+            </div>
+          </div>
+
+          <div class="sec-head">
+            <span class="sec-title">近期添加专辑</span>
+            <span class="sec-more" data-goto="album" style="cursor:pointer;">查看全部 →</span>
+          </div>
+          <div class="album-grid">
+            ${MOCK_ALBUMS.slice(0, 2).map(a => `
+              <div class="album-tile" data-goto="album" style="cursor:pointer;">
+                <div class="album-tile-art" style="background:linear-gradient(135deg, ${a.c1}, ${a.c2});"></div>
+                <div class="album-tile-title">${a.title}</div>
+                <div class="album-tile-sub">${a.artist} · ${a.fmt}</div>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="sec-head">
+            <span class="sec-title">随机单曲漫游</span>
+            <span class="sec-more">换一批</span>
+          </div>
+          <div class="song-list">
+            ${MOCK_SONGS.map(s => `
+              <div class="song-row" data-goto="player" style="cursor:pointer;${s.active ? 'outline:1px solid var(--c-accent);' : ''}">
+                <div class="song-thumb" style="background:linear-gradient(135deg, ${s.c1}, ${s.c2});"></div>
+                <div class="song-meta">
+                  <div class="song-title" style="${s.active ? 'color:var(--c-accent);' : ''}">${s.title}</div>
+                  <div class="song-sub"><span class="quality-tag">${s.fmt}</span>${s.artist}</div>
+                </div>
+                <div class="song-dur">${s.dur}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+        ${renderBottomShell("discover")}
+      `;
+    }
+
+    function renderAlbumBody() {
+      return `
+        <div class="app-top">
+          <button class="icon-btn" data-goto="discover" title="返回">←</button>
+          <span style="font-size:13px;font-weight:600;color:var(--c-muted);">专辑详情</span>
+          <button class="icon-btn" title="更多">⋯</button>
+        </div>
+        <div class="screen-body">
+          <div style="display:flex;flex-direction:column;align-items:center;text-align:center;padding:8px 0 18px;">
+            <div class="cover-art" style="width:148px;height:148px;margin-bottom:14px;">
+              <span class="cover-vinyl-hole"></span>
+            </div>
+            <div style="font-family:var(--f-display);font-size:21px;font-weight:700;margin-bottom:4px;">In Rainbows</div>
+            <div style="font-size:13px;color:var(--c-muted);margin-bottom:12px;">Radiohead · 2007 · Alternative · FLAC 24/96</div>
+            <div style="display:flex;gap:10px;width:100%;justify-content:center;">
+              <button data-goto="player" style="flex:1;max-width:150px;padding:10px 14px;border:none;border-radius:var(--r-control);background:var(--c-accent);color:var(--c-on-accent);font-weight:700;font-size:13px;cursor:pointer;">▶ 顺序播放</button>
+              <button style="padding:10px 16px;border:var(--surface-border);border-radius:var(--r-control);background:var(--c-raised);color:var(--c-ink);font-weight:600;font-size:13px;cursor:pointer;">↓ 离线缓存</button>
+            </div>
+          </div>
+
+          <div class="sec-head">
+            <span class="sec-title">曲目列表 (10)</span>
+            <span class="sec-more">总长 42:39</span>
+          </div>
+          <div class="song-list">
+            ${[
+              ["01", "15 Step", "03:57", false],
+              ["02", "Bodysnatchers", "04:02", false],
+              ["03", "Nude", "04:15", false],
+              ["04", "Weird Fishes / Arpeggi", "05:18", true],
+              ["05", "All I Need", "03:48", false]
+            ].map(([idx, title, dur, active]) => `
+              <div class="song-row" data-goto="player" style="cursor:pointer;">
+                <span style="width:22px;font-family:var(--f-meta);font-size:12px;color:${active ? 'var(--c-accent)' : 'var(--c-muted)'};font-weight:700;">${active ? '▶' : idx}</span>
+                <div class="song-meta">
+                  <div class="song-title" style="${active ? 'color:var(--c-accent);' : ''}">${title}</div>
+                  <div class="song-sub"><span class="quality-tag">96kHz</span>2485 kbps · 已缓存</div>
+                </div>
+                <div class="song-dur">${dur}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+        ${renderBottomShell("library")}
+      `;
+    }
+
+    function renderPlayerBody() {
+      return `
+        <div class="app-top">
+          <button class="icon-btn" data-goto="discover" title="收起播放器">⌄</button>
+          <div style="text-align:center;">
+            <div style="font-size:10px;color:var(--c-muted);font-family:var(--f-meta);">NAVIDROME · 主线路直连</div>
+            <div style="font-size:12px;font-weight:700;">正在播放专辑</div>
+          </div>
+          <button class="icon-btn" title="队列">☰</button>
+        </div>
+        <div class="screen-body" style="display:flex;flex-direction:column;justify-content:space-between;padding-bottom:20px;">
+          <div style="display:flex;justify-content:center;margin:8px 0 14px;">
+            <div class="cover-art" style="width:216px;height:216px;border-radius:var(--r-scene);">
+              <span class="cover-vinyl-hole" style="width:28px;height:28px;"></span>
+            </div>
+          </div>
+
+          <div style="background:var(--c-raised);border:var(--surface-border);border-radius:var(--r-surface);padding:10px 14px;margin-bottom:14px;">
+            <div style="font-size:12px;color:var(--c-muted);opacity:0.65;margin-bottom:4px;">In the deepest ocean</div>
+            <div style="font-family:var(--f-display);font-size:15px;font-weight:700;color:var(--c-ink);margin-bottom:4px;">The bottom of the sea, your eyes</div>
+            <div style="font-size:12px;color:var(--c-muted);opacity:0.65;">They turn me...</div>
+          </div>
+
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <div>
+                <div style="font-family:var(--f-display);font-size:20px;font-weight:700;">Weird Fishes / Arpeggi</div>
+                <div style="font-size:13px;color:var(--c-muted);">Radiohead · In Rainbows</div>
+              </div>
+              <span class="quality-tag" style="font-size:10px;padding:3px 7px;">FLAC 24/96</span>
+            </div>
+
+            <div style="margin-bottom:18px;">
+              <div style="height:6px;border-radius:999px;background:var(--c-raised);overflow:hidden;border:var(--surface-border);">
+                <div style="width:44%;height:100%;background:var(--c-accent);border-radius:999px;"></div>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--c-muted);font-family:var(--f-meta);margin-top:5px;">
+                <span>02:18</span>
+                <span>1980 kbps</span>
+                <span>05:18</span>
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:space-around;align-items:center;">
+              <button class="icon-btn">⇄</button>
+              <button class="icon-btn" style="width:44px;height:44px;font-size:17px;">⏮</button>
+              <button class="play-pill" data-toggle-play="1" style="width:62px;height:62px;font-size:20px;box-shadow:var(--mini-shadow);">${state.playing ? '❚❚' : '▶'}</button>
+              <button class="icon-btn" style="width:44px;height:44px;font-size:17px;">⏭</button>
+              <button class="icon-btn">词</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderBottomShell(activeTab) {
+      return `
+        <div class="shell-bottom">
+          <div class="mini-player" data-goto="player">
+            <div class="song-thumb" style="width:38px;height:38px;background:linear-gradient(135deg, var(--art-1), var(--art-2));"></div>
+            <div class="song-meta">
+              <div class="song-title" style="font-size:13px;">Weird Fishes / Arpeggi</div>
+              <div class="song-sub">Radiohead · 02:18 / 05:18</div>
+            </div>
+            <button class="play-pill" data-toggle-play="1">${state.playing ? '❚❚' : '▶'}</button>
+          </div>
+          <div class="bottom-nav">
+            <div class="nav-item ${activeTab === 'discover' ? 'active' : ''}" data-goto="discover">◉ 音乐流</div>
+            <div class="nav-item ${activeTab === 'library' ? 'active' : ''}" data-goto="album">▤ 我的音乐库</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPhoneColumn(preset, labelPrefix) {
+      const styleStr = buildStyleAttr(preset, state.colorMode);
+      const sceneHtml = state.scene === "player"
+        ? renderPlayerBody()
+        : state.scene === "album"
+          ? renderAlbumBody()
+          : renderDiscoverBody();
+
+      return `
+        <div class="phone-column">
+          <div class="phone-caption">${labelPrefix}${preset.name}</div>
+          <div class="phone-frame">
+            <div class="phone-screen" style="${styleStr}">
+              <div class="screen-ambient"></div>
+              <div class="status-bar">
+                <span>16:52</span>
+                <span style="font-size:11px;opacity:0.8;">5G · FLAC · 98%</span>
+              </div>
+              ${sceneHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStyleList() {
+      const list = document.getElementById("styleList");
+      list.innerHTML = STYLE_PRESETS.map(p => `
+        <button class="style-card ${p.id === state.primaryId ? 'active' : ''}"
+                style="--active-accent:${p.swatches[2]};"
+                data-select-style="${p.id}">
+          <div class="style-card-head">
+            <span class="style-name">${p.name}</span>
+            <span class="style-tag">${p.badge}</span>
+          </div>
+          <div class="style-desc">${p.summary}</div>
+          <div class="swatch-row">
+            <div class="swatches">
+              ${p.swatches.map(c => `<span class="swatch-dot" style="background:${c}"></span>`).join("")}
+            </div>
+            <span class="cost-pill">工期: ${p.cost}</span>
+          </div>
+        </button>
+      `).join("");
+    }
+
+    function renderInspector() {
+      const p = getPreset(state.primaryId);
+      const labels = [
+        ["音乐沉浸度", p.scores.immersion],
+        ["浏览信息效率", p.scores.efficiency],
+        ["低端机流畅度", p.scores.performance],
+        ["品牌辨识度", p.scores.uniqueness],
+        ["迁移性价比", p.scores.lowCost]
+      ];
+      document.getElementById("inspector").innerHTML = `
+        <div class="ins-section">
+          <div class="ins-label">当前检视方案</div>
+          <div style="font-size:17px;font-weight:700;margin-bottom:4px;">${p.name}</div>
+          <div style="font-size:12px;color:var(--page-muted);margin-bottom:8px;">参考锚点：${p.reference}</div>
+          <div style="font-size:12px;background:var(--page-panel-2);padding:8px 10px;border-radius:8px;border-left:3px solid ${p.swatches[2]};">
+            <strong>架构改造方式：</strong>${p.migrationType}
+          </div>
+        </div>
+
+        <div class="ins-section">
+          <div class="ins-label">五维能力评估</div>
+          <div class="meter-list">
+            ${labels.map(([name, val]) => `
+              <div class="meter-row">
+                <span>${name}</span>
+                <div class="meter-track"><div class="meter-fill" style="width:${val}%;background:${p.swatches[2]};"></div></div>
+                <span style="text-align:right;font-variant-numeric:tabular-nums;">${val}</span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="ins-section">
+          <div class="ins-label">优势与取舍权衡</div>
+          <div class="pros-cons">
+            <div class="pc-box">
+              <strong style="color:#6ee7a0;">✓ 核心优势</strong>
+              <ul>${p.pros.map(i => `<li>${i}</li>`).join("")}</ul>
+            </div>
+            <div class="pc-box">
+              <strong style="color:#fbbf24;">! 注意事项</strong>
+              <ul>${p.cons.map(i => `<li>${i}</li>`).join("")}</ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="ins-section">
+          <div class="ins-label">Flutter Token 迁移映射示意</div>
+          <pre class="code-block" id="dartSnippet">${p.dartTokens}</pre>
+          <button class="copy-btn" id="copyTokenBtn">复制该风格 Flutter Token 草案</button>
+        </div>
+      `;
+    }
+
+    function renderStage() {
+      const compareBar = document.getElementById("compareBar");
+      compareBar.classList.toggle("visible", state.compareMode);
+
+      const select = document.getElementById("compareSelect");
+      select.innerHTML = STYLE_PRESETS.map(p =>
+        `<option value="${p.id}" ${p.id === state.compareId ? "selected" : ""}>${p.name}</option>`
+      ).join("");
+
+      const grid = document.getElementById("phonesGrid");
+      const primary = getPreset(state.primaryId);
+      if (!state.compareMode) {
+        grid.innerHTML = renderPhoneColumn(primary, "当前预览 · ");
+      } else {
+        const secondary = getPreset(state.compareId);
+        grid.innerHTML =
+          renderPhoneColumn(primary, "方案 A · ") +
+          renderPhoneColumn(secondary, "方案 B · ");
+      }
+    }
+
+    function renderAll() {
+      renderStyleList();
+      renderStage();
+      renderInspector();
+    }
+
+    document.addEventListener("click", (e) => {
+      const styleBtn = e.target.closest("[data-select-style]");
+      if (styleBtn) {
+        state.primaryId = styleBtn.dataset.selectStyle;
+        renderAll();
+        return;
+      }
+
+      const playBtn = e.target.closest("[data-toggle-play]");
+      if (playBtn) {
+        e.stopPropagation();
+        state.playing = !state.playing;
+        renderStage();
+        return;
+      }
+
+      const gotoEl = e.target.closest("[data-goto]");
+      if (gotoEl) {
+        state.scene = gotoEl.dataset.goto;
+        document.querySelectorAll("#sceneTabs .seg-btn").forEach(b => {
+          b.classList.toggle("active", b.dataset.scene === state.scene);
+        });
+        renderStage();
+        return;
+      }
+
+      if (e.target.id === "copyTokenBtn") {
+        const text = getPreset(state.primaryId).dartTokens;
+        navigator.clipboard?.writeText(text);
+        e.target.textContent = "✓ 已复制到剪贴板";
+        setTimeout(() => { e.target.textContent = "复制该风格 Flutter Token 草案"; }, 1600);
+      }
+    });
+
+    document.getElementById("sceneTabs").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-scene]");
+      if (!btn) return;
+      state.scene = btn.dataset.scene;
+      document.querySelectorAll("#sceneTabs .seg-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderStage();
+    });
+
+    document.getElementById("modeTabs").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-mode]");
+      if (!btn) return;
+      state.colorMode = btn.dataset.mode;
+      document.querySelectorAll("#modeTabs .seg-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderStage();
+    });
+
+    document.getElementById("compareToggle").addEventListener("click", (e) => {
+      state.compareMode = !state.compareMode;
+      e.target.classList.toggle("active", state.compareMode);
+      e.target.textContent = `并排对比: ${state.compareMode ? "开" : "关"}`;
+      renderStage();
+    });
+
+    document.getElementById("compareSelect").addEventListener("change", (e) => {
+      state.compareId = e.target.value;
+      renderStage();
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

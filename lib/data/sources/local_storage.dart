@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/design/tokens/echo_colors.dart';
 import '../../core/utils/logger.dart';
+import '../models/appearance_settings.dart';
 import '../models/server_config.dart';
 import '../models/audio_quality.dart';
 import '../models/replay_gain_settings.dart';
@@ -15,6 +17,7 @@ class LocalStorage {
   static const String _keyPlaybackSession = 'playback_session_v1';
   static const String _keyThemeMode = 'theme_mode';
   static const String _keyThemeSeedColor = 'theme_seed_color';
+  static const String _keyAppearanceSettings = 'appearance_settings_v1';
   static const String _keyMobileCacheSavedBytesByLibrary =
       'mobile_cache_saved_bytes_by_library_v1';
   static const String _keyMaxCacheSizeBytes = 'max_cache_size_bytes';
@@ -199,7 +202,8 @@ class LocalStorage {
   /// 读取主题模式（system / light / dark）
   static Future<String> getThemeModeSetting() async {
     final prefs = await SharedPreferences.getInstance();
-    final mode = prefs.getString(_keyThemeMode) ?? 'system';
+    final raw = prefs.get(_keyThemeMode);
+    final mode = raw is String ? raw : 'system';
     switch (mode) {
       case 'light':
       case 'dark':
@@ -222,7 +226,8 @@ class LocalStorage {
   /// 读取主题主色（ARGB int）
   static Future<int> getThemeSeedColorValue() async {
     final prefs = await SharedPreferences.getInstance();
-    final color = prefs.getInt(_keyThemeSeedColor) ?? 0xFF4CAF50;
+    final raw = prefs.get(_keyThemeSeedColor);
+    final color = raw is int ? raw : EchoColors.defaultAccent.toARGB32();
     Logger.debugWithTag(
       _logTag,
       'theme seed color loaded: 0x${color.toRadixString(16)}',
@@ -238,6 +243,37 @@ class LocalStorage {
       _logTag,
       'theme seed color saved: 0x${color.toRadixString(16)}',
     );
+  }
+
+  /// 读取外观个性化设置（圆角、密度、配色方案、文字缩放等）
+  static Future<AppearanceSettings> getAppearanceSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.get(_keyAppearanceSettings);
+    if (raw is! String || raw.isEmpty) {
+      Logger.debugWithTag(_logTag, 'appearance settings not found');
+      return const AppearanceSettings();
+    }
+
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      Logger.debugWithTag(_logTag, 'appearance settings loaded');
+      return AppearanceSettings.fromJson(map);
+    } catch (e) {
+      Logger.warnWithTag(_logTag, 'failed to parse appearance settings', e);
+      return const AppearanceSettings();
+    }
+  }
+
+  /// 保存外观个性化设置
+  static Future<void> setAppearanceSettings(
+    AppearanceSettings settings,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _keyAppearanceSettings,
+      jsonEncode(settings.toJson()),
+    );
+    Logger.infoWithTag(_logTag, 'appearance settings saved');
   }
 
   /// 读取指定音乐库的“移动网络缓存命中节省流量”累计值（字节）

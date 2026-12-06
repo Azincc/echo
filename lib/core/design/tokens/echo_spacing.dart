@@ -2,6 +2,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import 'echo_appearance.dart';
+
 /// The 4dp-based spacing rhythm used throughout Echo.
 @immutable
 class EchoSpacing extends ThemeExtension<EchoSpacing> {
@@ -25,6 +27,33 @@ class EchoSpacing extends ThemeExtension<EchoSpacing> {
     xxl: 48,
   );
 
+  /// The spacing rhythm for one user-selected density.
+  ///
+  /// [EchoDensity.standard] returns the shipped [standard] instance.
+  factory EchoSpacing.forDensity(EchoDensity density) {
+    return switch (density) {
+      EchoDensity.standard => standard,
+      EchoDensity.compact => const EchoSpacing(
+        xxs: 4,
+        xs: 6,
+        sm: 10,
+        md: 14,
+        lg: 20,
+        xl: 28,
+        xxl: 40,
+      ),
+      EchoDensity.comfortable => const EchoSpacing(
+        xxs: 4,
+        xs: 10,
+        sm: 14,
+        md: 20,
+        lg: 28,
+        xl: 40,
+        xxl: 56,
+      ),
+    };
+  }
+
   final double xxs;
   final double xs;
   final double sm;
@@ -32,6 +61,20 @@ class EchoSpacing extends ThemeExtension<EchoSpacing> {
   final double lg;
   final double xl;
   final double xxl;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EchoSpacing &&
+      other.xxs == xxs &&
+      other.xs == xs &&
+      other.sm == sm &&
+      other.md == md &&
+      other.lg == lg &&
+      other.xl == xl &&
+      other.xxl == xxl;
+
+  @override
+  int get hashCode => Object.hash(xxs, xs, sm, md, lg, xl, xxl);
 
   @override
   EchoSpacing copyWith({

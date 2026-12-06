@@ -2,6 +2,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import 'echo_appearance.dart';
+
 /// Shared physical metrics for touch, focus, and high-frequency media rows.
 @immutable
 class EchoInteraction extends ThemeExtension<EchoInteraction> {
@@ -31,6 +33,28 @@ class EchoInteraction extends ThemeExtension<EchoInteraction> {
     disabledOpacity: 0.56,
   );
 
+  /// The metrics for one user-selected density.
+  ///
+  /// [minimumTouchTarget] never drops below 48dp: density changes rhythm and
+  /// row height, never the reachable size of a control.
+  factory EchoInteraction.forDensity(EchoDensity density) {
+    return switch (density) {
+      EchoDensity.standard => standard,
+      EchoDensity.compact => standard.copyWith(
+        songRowHeight: 56,
+        expandedSongRowHeight: 64,
+      ),
+      EchoDensity.comfortable => standard.copyWith(
+        buttonHeight: 52,
+        inputHeight: 52,
+        songRowHeight: 72,
+        expandedSongRowHeight: 80,
+        iconSize: 26,
+        smallIconSize: 24,
+      ),
+    };
+  }
+
   final double minimumTouchTarget;
   final double buttonHeight;
   final double inputHeight;
@@ -43,6 +67,34 @@ class EchoInteraction extends ThemeExtension<EchoInteraction> {
   final double disabledOpacity;
 
   Size get minimumTouchSize => Size.square(minimumTouchTarget);
+
+  @override
+  bool operator ==(Object other) =>
+      other is EchoInteraction &&
+      other.minimumTouchTarget == minimumTouchTarget &&
+      other.buttonHeight == buttonHeight &&
+      other.inputHeight == inputHeight &&
+      other.songRowHeight == songRowHeight &&
+      other.expandedSongRowHeight == expandedSongRowHeight &&
+      other.iconSize == iconSize &&
+      other.smallIconSize == smallIconSize &&
+      other.focusRingWidth == focusRingWidth &&
+      other.pressedScale == pressedScale &&
+      other.disabledOpacity == disabledOpacity;
+
+  @override
+  int get hashCode => Object.hash(
+    minimumTouchTarget,
+    buttonHeight,
+    inputHeight,
+    songRowHeight,
+    expandedSongRowHeight,
+    iconSize,
+    smallIconSize,
+    focusRingWidth,
+    pressedScale,
+    disabledOpacity,
+  );
 
   @override
   EchoInteraction copyWith({

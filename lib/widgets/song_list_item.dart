@@ -20,10 +20,7 @@ class EchoSongRow extends StatelessWidget {
     this.rank,
     this.coverArtId,
     this.loadArtwork = true,
-    this.contentPadding = const EdgeInsets.symmetric(
-      horizontal: 16,
-      vertical: 8,
-    ),
+    this.contentPadding,
     this.onPressed,
     this.onLongPress,
     this.onMorePressed,
@@ -47,7 +44,7 @@ class EchoSongRow extends StatelessWidget {
   final int? rank;
   final String? coverArtId;
   final bool loadArtwork;
-  final EdgeInsetsGeometry contentPadding;
+  final EdgeInsetsGeometry? contentPadding;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
   final VoidCallback? onMorePressed;
@@ -79,12 +76,26 @@ class EchoSongRow extends StatelessWidget {
             song.durationString,
             if (selected) '已选择',
           ].join('，')
-        : _buildSemanticLabel(artistText);
+        : _buildSemanticLabel(context, artistText);
+    final metrics = context.echoInteraction;
+    final padding =
+        contentPadding ??
+        EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.md,
+          vertical: (metrics.songRowHeight - metrics.minimumTouchTarget) / 2,
+        );
+    final contentHeight = (metrics.songRowHeight - padding.vertical).clamp(
+      metrics.minimumTouchTarget,
+      double.infinity,
+    );
+    final leading = _buildLeading(context);
     final mainContent = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
-        _buildLeading(context),
-        SizedBox(width: context.echoSpacing.sm),
+        if (leading != null) ...<Widget>[
+          leading,
+          SizedBox(width: context.echoSpacing.sm),
+        ],
         Expanded(child: _buildDetails(context, artistText)),
       ],
     );
@@ -95,7 +106,7 @@ class EchoSongRow extends StatelessWidget {
             selected: selectionMode ? selected : (isCurrent ? true : null),
             onPressed: mainAction,
             onLongPress: mainLongPress,
-            minimumSize: const Size(0, 48),
+            minimumSize: Size(0, contentHeight),
             borderRadius: context.echoRadii.control,
             child: mainContent,
           )
@@ -105,14 +116,14 @@ class EchoSongRow extends StatelessWidget {
             label: semanticLabel,
             child: ExcludeSemantics(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
+                constraints: BoxConstraints(minHeight: contentHeight),
                 child: mainContent,
               ),
             ),
           );
 
     return Container(
-      margin: contentPadding,
+      margin: padding,
       decoration: BoxDecoration(
         color: selectionMode && selected
             ? context.echoColors.accent.withValues(alpha: 0.1)
@@ -146,6 +157,9 @@ class EchoSongRow extends StatelessWidget {
 
   Widget _buildDetails(BuildContext context, String artistText) {
     final showFullText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final rowStyle = context.echoAppearance.songRowStyle;
+    // Large text always keeps the full, wrapping layout regardless of style.
+    final compact = rowStyle == EchoSongRowStyle.minimal && !showFullText;
     final statusMarkers = <Widget>[
       if (_favorite)
         const _SongStatusMarker(icon: AppIcons.heart, label: '已收藏'),
@@ -160,7 +174,7 @@ class EchoSongRow extends StatelessWidget {
       children: <Widget>[
         Text(
           song.title,
-          maxLines: showFullText ? null : 2,
+          maxLines: compact ? 1 : (showFullText ? null : 2),
           overflow: showFullText ? TextOverflow.visible : TextOverflow.ellipsis,
           style: context.echoTypography.title.copyWith(
             color: isCurrent
@@ -170,8 +184,13 @@ class EchoSongRow extends StatelessWidget {
         ),
         SizedBox(height: context.echoSpacing.xxs),
         EchoMetadataLine(
-          items: <String?>[artistText, song.durationString],
-          maxLines: showFullText ? null : 2,
+          items: <String?>[
+            artistText,
+            if (rowStyle == EchoSongRowStyle.detailed) song.album,
+            if (rowStyle != EchoSongRowStyle.minimal) song.durationString,
+            if (rowStyle == EchoSongRowStyle.detailed) _qualityLabel(song),
+          ],
+          maxLines: compact ? 1 : (showFullText ? null : 2),
         ),
         if (statusMarkers.isNotEmpty) ...<Widget>[
           SizedBox(height: context.echoSpacing.xxs),
@@ -187,8 +206,18 @@ class EchoSongRow extends StatelessWidget {
     );
   }
 
-  Widget _buildLeading(BuildContext context) {
+  Widget? _buildLeading(BuildContext context) {
     return switch (variant) {
+      EchoSongRowVariant.standard
+          when context.echoAppearance.songRowStyle ==
+              EchoSongRowStyle.minimal =>
+        isCurrent
+            ? PlayingIndicator(
+                isPlaying: isPlaying,
+                size: 20,
+                color: context.echoColors.accent,
+              )
+            : null,
       EchoSongRowVariant.standard => SizedBox.square(
         dimension: _coverSize,
         child: Stack(
@@ -238,17 +267,35 @@ class EchoSongRow extends StatelessWidget {
     };
   }
 
-  String _buildSemanticLabel(String artistText) {
+  String _buildSemanticLabel(BuildContext context, String artistText) {
+    final rowStyle = context.echoAppearance.songRowStyle;
     return <String>[
       if (isCurrent) isPlaying ? '正在播放' : '当前歌曲，已暂停',
       song.title,
       artistText,
+      if (rowStyle == EchoSongRowStyle.detailed &&
+          song.album?.trim().isNotEmpty == true)
+        song.album!.trim(),
       song.durationString,
+      if (rowStyle == EchoSongRowStyle.detailed && _qualityLabel(song) != null)
+        _qualityLabel(song)!,
       if (_favorite) '已收藏',
       if (isDownloaded) '已下载',
       if (_preview) '试听',
     ].join('，');
   }
+}
+
+/// The stream facts a detailed row shows next to artist, album, and duration.
+String? _qualityLabel(Song song) {
+  final parts = <String>[
+    if (song.suffix?.trim().isNotEmpty == true) song.suffix!.trim().toUpperCase(),
+    if (song.bitRate != null && song.bitRate! > 0) '${song.bitRate} kbps',
+    if (song.bitDepth != null && song.bitDepth! > 0) '${song.bitDepth} bit',
+    if (song.samplingRate != null && song.samplingRate! > 0)
+      '${(song.samplingRate! / 1000).toStringAsFixed(song.samplingRate! % 1000 == 0 ? 0 : 1)} kHz',
+  ];
+  return parts.isEmpty ? null : parts.join(' ');
 }
 
 class _NumberLeading extends StatelessWidget {
@@ -373,10 +420,7 @@ class SongListItem extends ConsumerWidget {
     required this.variant,
     this.coverArtId,
     this.loadArtwork = true,
-    this.contentPadding = const EdgeInsets.symmetric(
-      horizontal: 16,
-      vertical: 8,
-    ),
+    this.contentPadding,
     this.onTap,
     this.onLongPress,
     this.onMorePressed,
@@ -395,7 +439,7 @@ class SongListItem extends ConsumerWidget {
   final SongListItemVariant variant;
   final String? coverArtId;
   final bool loadArtwork;
-  final EdgeInsetsGeometry contentPadding;
+  final EdgeInsetsGeometry? contentPadding;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onMorePressed;

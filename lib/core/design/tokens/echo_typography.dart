@@ -67,6 +67,20 @@ class EchoTypography extends ThemeExtension<EchoTypography> {
   }
 
   @override
+  bool operator ==(Object other) =>
+      other is EchoTypography &&
+      other.display == display &&
+      other.headline == headline &&
+      other.title == title &&
+      other.body == body &&
+      other.label == label &&
+      other.metadata == metadata;
+
+  @override
+  int get hashCode =>
+      Object.hash(display, headline, title, body, label, metadata);
+
+  @override
   EchoTypography copyWith({
     TextStyle? display,
     TextStyle? headline,

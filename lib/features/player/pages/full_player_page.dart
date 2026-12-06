@@ -33,9 +33,55 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
       );
 
   bool _dragging = false;
+  bool _holdsUserGesture = false;
+  bool _popping = false;
+  bool _disposed = false;
+  AnimationStatusListener? _settleListener;
+
+  void _detachSettleListener() {
+    final listener = _settleListener;
+    if (listener == null) return;
+    _settleListener = null;
+    controller?.removeStatusListener(listener);
+  }
+
+  void _beginUserGesture() {
+    if (_holdsUserGesture || _disposed) return;
+    final nav = navigator;
+    if (nav == null || !nav.mounted) return;
+    _holdsUserGesture = true;
+    nav.didStartUserGesture();
+  }
+
+  void _releaseUserGesture() {
+    _detachSettleListener();
+    if (!_holdsUserGesture) return;
+    _holdsUserGesture = false;
+    final nav = navigator;
+    if (nav != null && nav.mounted) {
+      nav.didStopUserGesture();
+    }
+  }
+
+  void _releaseOrTrackUserGesture() {
+    if (!_holdsUserGesture) return;
+    final animation = controller;
+    if (!_disposed && animation != null && animation.isAnimating) {
+      _detachSettleListener();
+      void settled(AnimationStatus status) {
+        if (status.isAnimating) return;
+        _releaseUserGesture();
+      }
+
+      _settleListener = settled;
+      animation.addStatusListener(settled);
+      return;
+    }
+    _releaseUserGesture();
+  }
 
   void updateDrag(double distance, double height) {
-    if (!isCurrent || height <= 0) return;
+    if (_disposed || !isCurrent || height <= 0) return;
     if (!_dragging) {
       if (distance <= 0 ||
           isFirst ||
@@ -45,7 +91,7 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
       }
       _dragging = true;
       if (transitionDuration == Duration.zero) return;
-      navigator!.didStartUserGesture();
+      _beginUserGesture();
       controller!.reverse();
       controller!.stop();
     }
@@ -57,9 +103,14 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
   void endDrag({required bool dismiss}) {
     if (!_dragging) return;
     _dragging = false;
-    final nav = navigator!;
+    final nav = navigator;
+    if (_disposed || nav == null) {
+      _releaseUserGesture();
+      return;
+    }
     if (transitionDuration == Duration.zero) {
       if (isCurrent && dismiss) nav.pop();
+      _releaseUserGesture();
       return;
     }
     final animation = controller!;
@@ -68,17 +119,48 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
     } else if (isActive) {
       animation.forward();
     }
-    if (!animation.isAnimating) {
-      nav.didStopUserGesture();
-      return;
-    }
-    void settled(AnimationStatus status) {
-      if (status.isAnimating) return;
-      animation.removeStatusListener(settled);
-      nav.didStopUserGesture();
-    }
+    _releaseOrTrackUserGesture();
+  }
 
-    animation.addStatusListener(settled);
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    if (nextRoute != null && isActive && (_dragging || _holdsUserGesture)) {
+      _dragging = false;
+      if (!_disposed && controller != null) {
+        controller!.value = controller!.upperBound;
+      }
+      _releaseUserGesture();
+    }
+    super.didChangeNext(nextRoute);
+  }
+
+  @override
+  bool didPop(void result) {
+    _dragging = false;
+    _popping = true;
+    final popped = super.didPop(result);
+    _popping = false;
+    _releaseOrTrackUserGesture();
+    return popped;
+  }
+
+  @override
+  void didComplete(void result) {
+    _dragging = false;
+    if (_popping) {
+      _releaseOrTrackUserGesture();
+    } else {
+      _releaseUserGesture();
+    }
+    super.didComplete(result);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _dragging = false;
+    _releaseUserGesture();
+    super.dispose();
   }
 }
 
@@ -163,6 +245,8 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     if (_isClosingRoute || !mounted) return;
     _isClosingRoute = true;
     final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    var didPop = false;
 
     try {
       final motion = context.echoMotion;
@@ -172,20 +256,28 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
         if (settleDuration == Duration.zero) {
           _lyricsController.value = 0;
         } else {
-          await _lyricsController.animateBack(
-            0,
-            duration: settleDuration,
-            curve: motion.easeOut,
-          );
+          try {
+            await _lyricsController
+                .animateBack(0, duration: settleDuration, curve: motion.easeOut)
+                .orCancel;
+          } on TickerCanceled {
+            // A reduced-motion change can complete the collapse immediately.
+            if (!mounted || _lyricsController.value != 0) return;
+          }
         }
         if (!mounted) return;
         await WidgetsBinding.instance.endOfFrame;
       }
 
       if (!mounted) return;
-      navigator.pop();
-    } catch (_) {
-      _isClosingRoute = false;
+      if (route?.isCurrent ?? true) {
+        navigator.pop();
+        didPop = true;
+      }
+    } finally {
+      if (!didPop) {
+        _isClosingRoute = false;
+      }
     }
   }
 
@@ -216,31 +308,10 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
   Widget _dismissSurface(Widget child) {
     final route = ModalRoute.of(context);
     if (route is! FullPlayerRoute) return child;
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      excludeFromSemantics: true,
-      dragStartBehavior: DragStartBehavior.down,
-      onVerticalDragStart: (_) => _dismissDistance = 0,
-      onVerticalDragUpdate: (details) {
-        _dismissDistance = (_dismissDistance + details.delta.dy).clamp(
-          0.0,
-          MediaQuery.sizeOf(context).height,
-        );
-        route.updateDrag(_dismissDistance, MediaQuery.sizeOf(context).height);
-      },
-      onVerticalDragCancel: () => route.endDrag(dismiss: false),
-      onVerticalDragEnd: (details) {
-        final velocity = details.primaryVelocity ?? 0;
-        final threshold = (MediaQuery.sizeOf(context).height * .22).clamp(
-          56.0,
-          144.0,
-        );
-        route.endDrag(
-          dismiss: velocity.abs() >= 700
-              ? velocity > 0 && _dismissDistance > 12
-              : _dismissDistance >= threshold,
-        );
-      },
+    return _FullPlayerDismissSurface(
+      route: route,
+      onDistanceChanged: (distance) => _dismissDistance = distance,
+      getDistance: () => _dismissDistance,
       child: child,
     );
   }
@@ -280,6 +351,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
   }
 
   void _toggleLyrics() {
+    if (_isClosingRoute) return;
     final next = !_showLyrics;
     setState(() => _showLyrics = next);
     if (context.echoReduceMotion) {
@@ -1610,6 +1682,84 @@ class _PlayerIconButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _FullPlayerDismissSurface extends StatefulWidget {
+  const _FullPlayerDismissSurface({
+    required this.route,
+    required this.onDistanceChanged,
+    required this.getDistance,
+    required this.child,
+  });
+
+  final FullPlayerRoute route;
+  final ValueChanged<double> onDistanceChanged;
+  final ValueGetter<double> getDistance;
+  final Widget child;
+
+  @override
+  State<_FullPlayerDismissSurface> createState() =>
+      _FullPlayerDismissSurfaceState();
+}
+
+class _FullPlayerDismissSurfaceState extends State<_FullPlayerDismissSurface> {
+  bool _ownsDrag = false;
+
+  @override
+  void dispose() {
+    if (_ownsDrag) {
+      _ownsDrag = false;
+      final route = widget.route;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        route.endDrag(dismiss: false);
+      });
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
+      dragStartBehavior: DragStartBehavior.down,
+      onVerticalDragStart: (_) {
+        _ownsDrag = true;
+        widget.onDistanceChanged(0);
+      },
+      onVerticalDragUpdate: (details) {
+        if (!_ownsDrag) return;
+        final height = MediaQuery.sizeOf(context).height;
+        final next = (widget.getDistance() + details.delta.dy).clamp(
+          0.0,
+          height,
+        );
+        widget.onDistanceChanged(next);
+        widget.route.updateDrag(next, height);
+      },
+      onVerticalDragCancel: () {
+        if (!_ownsDrag) return;
+        _ownsDrag = false;
+        widget.route.endDrag(dismiss: false);
+      },
+      onVerticalDragEnd: (details) {
+        if (!_ownsDrag) return;
+        _ownsDrag = false;
+        final velocity = details.primaryVelocity ?? 0;
+        final distance = widget.getDistance();
+        final threshold = (MediaQuery.sizeOf(context).height * .22).clamp(
+          56.0,
+          144.0,
+        );
+        widget.route.endDrag(
+          dismiss: velocity.abs() >= 700
+              ? velocity > 0 && distance > 12
+              : distance >= threshold,
+        );
+      },
+      child: widget.child,
     );
   }
 }

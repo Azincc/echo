@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:echoes/widgets/main_scaffold.dart';
 import 'package:echoes/widgets/echo_app_shell/echo_network_status_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -49,6 +50,143 @@ void main() {
         expect(find.text('Home detail'), findsOneWidget);
         expect(homeDetail.popGestureEnabled, isTrue);
       },
+    );
+
+    testWidgets(
+      'switching tabs during an Android predictive back gesture does not lock touch',
+      (tester) async {
+        await _pumpMainScaffold(tester);
+        Future<EchoPageRoute<void>> openDetail(String page) async {
+          final context = tester.element(find.text('$page root'));
+          final route = EchoPageRoute<void>(
+            context: context,
+            builder: (_) => _BranchPage('$page detail'),
+          );
+          Navigator.of(context).push(route);
+          await tester.pumpAndSettle();
+          return route;
+        }
+
+        final homeDetail = await openDetail('Home');
+        final branchNavigator = homeDetail.navigator!;
+
+        Future<void> backEvent(String method, [double? progress]) async {
+          final message = const StandardMethodCodec().encodeMethodCall(
+            MethodCall(
+              method,
+              progress == null
+                  ? null
+                  : <String, Object>{
+                      'touchOffset': <double>[5, 200],
+                      'progress': progress,
+                      'swipeEdge': 0,
+                    },
+            ),
+          );
+          await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            SystemChannels.backGesture.name,
+            message,
+            (_) {},
+          );
+          await tester.pump();
+        }
+
+        await backEvent('startBackGesture', 0);
+        await backEvent('updateBackGestureProgress', 0.45);
+        expect(homeDetail.animation!.value, closeTo(0.55, 0.001));
+        expect(branchNavigator.userGestureInProgress, isTrue);
+
+        // User taps the Library tab in the root shell while Home detail is mid-gesture.
+        await tester.tap(find.bySemanticsLabel('我的'));
+        await tester.pumpAndSettle();
+        expect(find.text('Library root'), findsOneWidget);
+        expect(branchNavigator.userGestureInProgress, isFalse);
+
+        final libraryDetail = await openDetail('Library');
+        await backEvent('startBackGesture', 0);
+        await backEvent('updateBackGestureProgress', 0.45);
+        await backEvent('commitBackGesture');
+        await tester.pumpAndSettle();
+        expect(find.text('Library root'), findsOneWidget);
+        expect(libraryDetail.isCurrent, isFalse);
+
+        // Return to Home branch and verify detail recovered and back pops to interactive root.
+        await tester.tap(find.bySemanticsLabel('音乐流'));
+        await tester.pumpAndSettle();
+        expect(find.text('Home detail'), findsOneWidget);
+        expect(homeDetail.animation!.value, 1.0);
+        expect(branchNavigator.userGestureInProgress, isFalse);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Home root'), findsOneWidget);
+        expect(branchNavigator.userGestureInProgress, isFalse);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'opening a root route during a branch predictive back gesture recovers the branch route',
+      (tester) async {
+        await _pumpMainScaffold(tester);
+        final homeContext = tester.element(find.text('Home root'));
+        final detailRoute = EchoPageRoute<void>(
+          context: homeContext,
+          builder: (_) => const _BranchPage('Home detail'),
+        );
+        Navigator.of(homeContext).push(detailRoute);
+        await tester.pumpAndSettle();
+        final branchNavigator = detailRoute.navigator!;
+
+        final startMsg = const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('startBackGesture', <String, Object>{
+            'touchOffset': <double>[5, 200],
+            'progress': 0.0,
+            'swipeEdge': 0,
+          }),
+        );
+        final updateMsg = const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('updateBackGestureProgress', <String, Object>{
+            'touchOffset': <double>[5, 200],
+            'progress': 0.45,
+            'swipeEdge': 0,
+          }),
+        );
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.backGesture.name,
+          startMsg,
+          (_) {},
+        );
+        await tester.pump();
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.backGesture.name,
+          updateMsg,
+          (_) {},
+        );
+        await tester.pump();
+        expect(branchNavigator.userGestureInProgress, isTrue);
+
+        // Cover the shell on the root navigator while the branch route is mid-gesture.
+        final rootNavigator = Navigator.of(
+          tester.element(find.byType(MainScaffold)),
+        );
+        rootNavigator.push(
+          EchoPageRoute<void>(
+            context: tester.element(find.byType(MainScaffold)),
+            builder: (_) => const _BranchPage('Root overlay'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Root overlay'), findsOneWidget);
+        expect(branchNavigator.userGestureInProgress, isFalse);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Home detail'), findsOneWidget);
+        expect(detailRoute.animation!.value, 1.0);
+        expect(branchNavigator.userGestureInProgress, isFalse);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
     test('checks the root and branch before switching home or leaving', () {

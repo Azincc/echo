@@ -242,6 +242,243 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  testWidgets(
+    'interrupted predictive back gesture does not freeze route halfway or lock touch',
+    (tester) async {
+      var homeTaps = 0;
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => homeTaps++,
+                child: const Text('home tap'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final route = EchoPageRoute<void>(
+        context: navigator.currentContext!,
+        builder: (_) => const Scaffold(body: Center(child: Text('detail'))),
+      );
+      navigator.currentState!.push(route);
+      await tester.pumpAndSettle();
+
+      await _backEvent(tester, 'startBackGesture', 0);
+      await _backEvent(tester, 'updateBackGestureProgress', 0.45);
+      expect(route.animation!.value, closeTo(0.55, 0.001));
+      expect(navigator.currentState!.userGestureInProgress, isTrue);
+
+      // A new back gesture starts before cancel/commit finished the active one.
+      await _backEvent(tester, 'startBackGesture', 0);
+      await tester.pumpAndSettle();
+      expect(route.animation!.value, 1.0);
+      expect(navigator.currentState!.userGestureInProgress, isFalse);
+
+      await _backEvent(tester, 'commitBackGesture');
+      await tester.pumpAndSettle();
+      expect(find.text('detail'), findsNothing);
+      expect(navigator.currentState!.userGestureInProgress, isFalse);
+
+      await tester.tap(find.text('home tap'));
+      await tester.pump();
+      expect(homeTaps, 1);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'popping or removing EchoPageRoute mid-gesture releases navigator userGestureInProgress',
+    (tester) async {
+      var homeTaps = 0;
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => homeTaps++,
+                child: const Text('home tap'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final firstRoute = EchoPageRoute<void>(
+        context: navigator.currentContext!,
+        builder: (_) => const Scaffold(body: Center(child: Text('detail-1'))),
+      );
+      navigator.currentState!.push(firstRoute);
+      await tester.pumpAndSettle();
+
+      await _backEvent(tester, 'startBackGesture', 0);
+      await _backEvent(tester, 'updateBackGestureProgress', 0.45);
+      expect(navigator.currentState!.userGestureInProgress, isTrue);
+
+      await navigator.currentState!.maybePop();
+      await tester.pumpAndSettle();
+      expect(find.text('detail-1'), findsNothing);
+      expect(navigator.currentState!.userGestureInProgress, isFalse);
+
+      await tester.tap(find.text('home tap'));
+      await tester.pump();
+      expect(homeTaps, 1);
+
+      final secondRoute = EchoPageRoute<void>(
+        context: navigator.currentContext!,
+        builder: (_) => const Scaffold(body: Center(child: Text('detail-2'))),
+      );
+      navigator.currentState!.push(secondRoute);
+      await tester.pumpAndSettle();
+
+      await _backEvent(tester, 'startBackGesture', 0);
+      await _backEvent(tester, 'updateBackGestureProgress', 0.45);
+      await _backEvent(tester, 'cancelBackGesture');
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(navigator.currentState!.userGestureInProgress, isTrue);
+
+      navigator.currentState!.removeRoute(secondRoute);
+      await tester.pumpAndSettle();
+      expect(find.text('detail-2'), findsNothing);
+      expect(navigator.currentState!.userGestureInProgress, isFalse);
+
+      await tester.tap(find.text('home tap'));
+      await tester.pump();
+      expect(homeTaps, 2);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'pushing another route during predictive back recovers the covered route',
+    (tester) async {
+      var detail1Taps = 0;
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('home')),
+        ),
+      );
+      final detail1 = EchoPageRoute<void>(
+        context: navigator.currentContext!,
+        builder: (_) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () => detail1Taps++,
+              child: const Text('detail-1 tap'),
+            ),
+          ),
+        ),
+      );
+      navigator.currentState!.push(detail1);
+      await tester.pumpAndSettle();
+
+      await _backEvent(tester, 'startBackGesture', 0);
+      await _backEvent(tester, 'updateBackGestureProgress', 0.45);
+      expect(detail1.animation!.value, closeTo(0.55, 0.001));
+
+      final detail2 = EchoPageRoute<void>(
+        context: navigator.currentContext!,
+        builder: (_) => const Scaffold(body: Text('detail-2')),
+      );
+      navigator.currentState!.push(detail2);
+      await tester.pumpAndSettle();
+
+      await _backEvent(tester, 'cancelBackGesture');
+      await tester.pumpAndSettle();
+
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(detail1.animation!.value, 1.0);
+      expect(navigator.currentState!.userGestureInProgress, isFalse);
+
+      await tester.tap(find.text('detail-1 tap'));
+      await tester.pump();
+      expect(detail1Taps, 1);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'non-artwork commit keeps popGestureInProgress through commit and double start at 0 still works',
+    (tester) async {
+      final route = await _pushDetail(tester);
+      final navigator = route.navigator!;
+
+      await _backEvent(tester, 'startBackGesture', 0);
+      expect(navigator.userGestureInProgress, isTrue);
+
+      // A second startBackGesture at progress 0 must re-arm rather than cancel itself.
+      await _backEvent(tester, 'startBackGesture', 0);
+      await _backEvent(tester, 'updateBackGestureProgress', 0.45);
+      expect(route.animation!.value, closeTo(0.55, 0.001));
+      expect(route.popGestureInProgress, isTrue);
+
+      await _backEvent(tester, 'commitBackGesture');
+      expect(route.popGestureInProgress, isTrue);
+      expect(navigator.userGestureInProgress, isTrue);
+
+      await tester.pumpAndSettle();
+      expect(find.text('detail'), findsNothing);
+      expect(navigator.userGestureInProgress, isFalse);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'app lifecycle pause mid-gesture recovers route and unlocks touch',
+    (tester) async {
+      var detailTaps = 0;
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('home')),
+        ),
+      );
+      final route = EchoPageRoute<void>(
+        context: navigator.currentContext!,
+        builder: (_) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () => detailTaps++,
+              child: const Text('detail tap'),
+            ),
+          ),
+        ),
+      );
+      navigator.currentState!.push(route);
+      await tester.pumpAndSettle();
+
+      await _backEvent(tester, 'startBackGesture', 0);
+      await _backEvent(tester, 'updateBackGestureProgress', 0.5);
+      expect(navigator.currentState!.userGestureInProgress, isTrue);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      // Android may finish the abandoned gesture after the app has resumed.
+      await _backEvent(tester, 'commitBackGesture');
+      await tester.pumpAndSettle();
+      expect(route.isCurrent, isTrue);
+      expect(route.animation!.value, 1.0);
+      expect(navigator.currentState!.userGestureInProgress, isFalse);
+
+      await tester.tap(find.text('detail tap'));
+      await tester.pump();
+      expect(detailTaps, 1);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }
 
 Future<void> _backEvent(

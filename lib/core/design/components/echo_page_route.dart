@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../echo_context.dart';
 
@@ -32,6 +36,17 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
 
   bool _hasArtworkFlight = false;
   Matrix4? _releasedPageTransform;
+  bool _backGestureActive = false;
+  bool _holdsUserGesture = false;
+  bool _popping = false;
+  bool _deferGestureRelease = false;
+  bool _disposed = false;
+  int _gestureGeneration = 0;
+  bool _startAcceptedInCurrentTurn = false;
+  AnimationStatusListener? _userGestureSettleListener;
+  _EchoBackGestureObserver? _backGestureObserver;
+  ValueListenable<bool>? _tickerModeNotifier;
+  Animation<double>? _parentSecondaryAnimation;
 
   // Keep Android's commit fade on the outgoing page while the Navigator
   // runs the confirmed pop (and its ordinary Hero flights).
@@ -39,28 +54,291 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
   bool get popGestureInProgress =>
       _releasedPageTransform != null || super.popGestureInProgress;
 
+  void _attachBackGestureGuards() {
+    if (_backGestureObserver == null) {
+      final observer = _EchoBackGestureObserver(
+        onStartBackGesture: _handleBindingStartBackGesture,
+        onLifecycleStateChanged: _handleAppLifecycleStateChanged,
+      );
+      _backGestureObserver = observer;
+      WidgetsBinding.instance.addObserver(observer);
+    }
+    final nav = navigator;
+    if (nav != null && nav.mounted) {
+      if (_tickerModeNotifier == null) {
+        final notifier = TickerMode.getNotifier(nav.context);
+        _tickerModeNotifier = notifier;
+        notifier.addListener(_handleTickerModeChanged);
+      }
+      if (_parentSecondaryAnimation == null) {
+        final secondary = ModalRoute.of(nav.context)?.secondaryAnimation;
+        if (secondary != null) {
+          _parentSecondaryAnimation = secondary;
+          secondary.addListener(_handleParentSecondaryChanged);
+        }
+      }
+    }
+  }
+
+  void _detachBackGestureObserver() {
+    final observer = _backGestureObserver;
+    if (observer == null) return;
+    _backGestureObserver = null;
+    WidgetsBinding.instance.removeObserver(observer);
+  }
+
+  void _detachNavigationGuards() {
+    final notifier = _tickerModeNotifier;
+    if (notifier != null) {
+      _tickerModeNotifier = null;
+      notifier.removeListener(_handleTickerModeChanged);
+    }
+    final secondary = _parentSecondaryAnimation;
+    if (secondary != null) {
+      _parentSecondaryAnimation = null;
+      secondary.removeListener(_handleParentSecondaryChanged);
+    }
+  }
+
+  void _detachSettleListener() {
+    final listener = _userGestureSettleListener;
+    if (listener == null) return;
+    _userGestureSettleListener = null;
+    controller?.removeStatusListener(listener);
+  }
+
+  void _releaseUserGesture() {
+    _detachSettleListener();
+    _detachNavigationGuards();
+    if (!_holdsUserGesture) return;
+    _holdsUserGesture = false;
+    final nav = navigator;
+    if (nav != null && nav.mounted) {
+      nav.didStopUserGesture();
+    }
+  }
+
+  void _releaseOrTrackUserGesture() {
+    if (_deferGestureRelease || !_holdsUserGesture) return;
+    final anim = controller;
+    if (!_disposed && anim != null && anim.isAnimating) {
+      _detachSettleListener();
+      void settled(AnimationStatus status) {
+        if (status.isAnimating) return;
+        _releaseUserGesture();
+      }
+
+      _userGestureSettleListener = settled;
+      anim.addStatusListener(settled);
+      return;
+    }
+    _releaseUserGesture();
+  }
+
+  void _handleBindingStartBackGesture(PredictiveBackEvent backEvent) {
+    if (_startAcceptedInCurrentTurn) return;
+    final seenGeneration = _gestureGeneration;
+    scheduleMicrotask(() {
+      if (!_disposed &&
+          _backGestureActive &&
+          _gestureGeneration == seenGeneration &&
+          !_startAcceptedInCurrentTurn) {
+        _recoverOrphanedBackGesture(snapImmediately: false);
+      }
+    });
+  }
+
+  void _handleAppLifecycleStateChanged(AppLifecycleState state) {
+    if (!_backGestureActive) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _recoverOrphanedBackGesture(snapImmediately: false);
+    }
+  }
+
+  void _handleTickerModeChanged() {
+    if (_tickerModeNotifier?.value ?? true) return;
+    _recoverOrphanedBackGesture(snapImmediately: true);
+  }
+
+  void _handleParentSecondaryChanged() {
+    final nav = navigator;
+    if (nav == null || !nav.mounted) return;
+    final parent = ModalRoute.of(nav.context);
+    if (parent != null && !parent.isCurrent) {
+      _recoverOrphanedBackGesture(snapImmediately: true);
+    }
+  }
+
+  void _recoverOrphanedBackGesture({required bool snapImmediately}) {
+    _backGestureActive = false;
+    _detachBackGestureObserver();
+    final anim = controller;
+    var snappedStatic = false;
+    if (!_disposed && anim != null) {
+      if (snapImmediately || !isCurrent) {
+        if (anim.status == AnimationStatus.reverse) {
+          anim.value = anim.lowerBound;
+        } else if (isActive) {
+          anim.value = anim.upperBound;
+        }
+        snappedStatic = true;
+      } else if (isActive) {
+        if (!anim.isCompleted) {
+          anim.forward();
+        } else {
+          snappedStatic = true;
+        }
+      }
+    }
+    if (snapImmediately || !isCurrent) {
+      _releaseUserGesture();
+    } else {
+      _releaseOrTrackUserGesture();
+    }
+    if (snappedStatic && !_disposed && isActive) {
+      changedInternalState();
+    }
+  }
+
+  @override
+  void handleStartBackGesture({double progress = 0.0}) {
+    assert(isCurrent);
+    if (_disposed || !isCurrent) return;
+    _detachSettleListener();
+    _gestureGeneration += 1;
+    _startAcceptedInCurrentTurn = true;
+    scheduleMicrotask(() => _startAcceptedInCurrentTurn = false);
+    controller?.value = progress;
+    if (!_holdsUserGesture) {
+      final nav = navigator;
+      if (nav != null && nav.mounted) {
+        _holdsUserGesture = true;
+        nav.didStartUserGesture();
+      }
+    }
+    _backGestureActive = true;
+    _attachBackGestureGuards();
+  }
+
+  @override
+  void handleUpdateBackGestureProgress({required double progress}) {
+    if (_disposed || !isCurrent || !_backGestureActive) return;
+    controller?.value = progress;
+  }
+
+  @override
+  void handleCancelBackGesture() {
+    if (!_backGestureActive) return;
+    _backGestureActive = false;
+    _detachBackGestureObserver();
+    final anim = controller;
+    if (!_disposed && anim != null) {
+      if (isCurrent) {
+        if (!anim.isCompleted) {
+          anim.forward();
+        }
+      } else if (isActive) {
+        anim.value = anim.upperBound;
+      }
+    }
+    _releaseOrTrackUserGesture();
+  }
+
   @override
   void handleCommitBackGesture() {
+    if (!_backGestureActive) return;
+    _backGestureActive = false;
+    _detachBackGestureObserver();
     final page = subtreeContext?.findRenderObject();
     final overlay = navigator?.overlay?.context.findRenderObject();
-    if (!_hasArtworkFlight ||
-        !isCurrent ||
-        !super.popGestureInProgress ||
-        reverseTransitionDuration == Duration.zero ||
-        page is! RenderBox ||
-        overlay is! RenderBox ||
-        !page.attached) {
-      super.handleCommitBackGesture();
+    final anim = controller;
+    if (_hasArtworkFlight &&
+        isCurrent &&
+        _holdsUserGesture &&
+        reverseTransitionDuration != Duration.zero &&
+        anim != null &&
+        page is RenderBox &&
+        overlay is RenderBox &&
+        page.attached &&
+        overlay.attached &&
+        page.hasSize &&
+        overlay.hasSize) {
+      _releasedPageTransform = page.getTransformTo(overlay);
+      // The framework skips starting a Hero when a pop is still interactive.
+      // Hand off to a full reverse animation, even after a full-width drag.
+      final nav = navigator!;
+      _releaseUserGesture();
+      anim.value = anim.upperBound;
+      nav.pop();
+      if (isCurrent) {
+        _releasedPageTransform = null;
+        changedInternalState();
+      }
       return;
     }
 
-    _releasedPageTransform = page.getTransformTo(overlay);
-    // The framework skips starting a Hero when a pop is still interactive.
-    // Hand off to a full reverse animation, even after a full-width drag.
-    final nav = navigator!;
-    nav.didStopUserGesture();
-    controller!.value = controller!.upperBound;
-    nav.pop();
+    if (!_disposed && isCurrent) {
+      _deferGestureRelease = true;
+      try {
+        navigator?.pop();
+        if (anim != null && anim.isAnimating) {
+          anim.reverse(from: anim.upperBound);
+        }
+      } finally {
+        _deferGestureRelease = false;
+      }
+    }
+    _releaseOrTrackUserGesture();
+  }
+
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    if (nextRoute != null &&
+        isActive &&
+        (_backGestureActive || _holdsUserGesture)) {
+      _recoverOrphanedBackGesture(snapImmediately: true);
+    }
+    super.didChangeNext(nextRoute);
+  }
+
+  @override
+  bool didPop(T? result) {
+    _backGestureActive = false;
+    _detachBackGestureObserver();
+    _popping = true;
+    final popped = super.didPop(result);
+    _popping = false;
+    if (!popped && !_disposed && isCurrent) {
+      final anim = controller;
+      if (anim != null && !anim.isCompleted) {
+        anim.forward();
+      }
+    }
+    _releaseOrTrackUserGesture();
+    return popped;
+  }
+
+  @override
+  void didComplete(T? result) {
+    _backGestureActive = false;
+    _detachBackGestureObserver();
+    if (_popping) {
+      _releaseOrTrackUserGesture();
+    } else {
+      _releaseUserGesture();
+    }
+    super.didComplete(result);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _backGestureActive = false;
+    _detachBackGestureObserver();
+    _releaseUserGesture();
+    super.dispose();
   }
 
   /// Uses the decoded list thumbnail for both legs of a detail artwork flight.
@@ -87,13 +365,22 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
 
     // Hero measures in page coordinates. Its first frame must also include
     // the outer translation and scale from the last painted preview frame.
-    final box = from.findRenderObject()! as RenderBox;
+    final pageObject = route.subtreeContext?.findRenderObject();
+    final box = from.findRenderObject();
+    if (pageObject is! RenderBox ||
+        box is! RenderBox ||
+        !pageObject.attached ||
+        !box.attached ||
+        !box.hasSize) {
+      return thumbnail;
+    }
     final bounds = MatrixUtils.transformRect(
-      box.getTransformTo(route.subtreeContext!.findRenderObject()),
+      box.getTransformTo(pageObject),
       Offset.zero & box.size,
     );
     if (bounds.isEmpty) return thumbnail;
     final held = MatrixUtils.transformRect(transform, bounds);
+    if (!held.isFinite || held.isEmpty) return thumbnail;
     final offset = held.topLeft - bounds.topLeft;
     final scaleDelta = held.width / bounds.width - 1;
     return AnimatedBuilder(
@@ -113,7 +400,9 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
   @override
   bool get popGestureEnabled {
     if (!super.popGestureEnabled) return false;
-    final context = navigator!.context;
+    final nav = navigator;
+    if (nav == null) return false;
+    final context = nav.context;
     final parent = ModalRoute.of(context);
     // Android delivers the gesture to observers on retained branch navigators too.
     return TickerMode.getNotifier(context).value &&
@@ -197,5 +486,26 @@ class EchoTransitionPage<T> extends Page<T> {
         return page.child;
       },
     );
+  }
+}
+
+class _EchoBackGestureObserver with WidgetsBindingObserver {
+  _EchoBackGestureObserver({
+    required this.onStartBackGesture,
+    required this.onLifecycleStateChanged,
+  });
+
+  final void Function(PredictiveBackEvent backEvent) onStartBackGesture;
+  final void Function(AppLifecycleState state) onLifecycleStateChanged;
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    onStartBackGesture(backEvent);
+    return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    onLifecycleStateChanged(state);
   }
 }

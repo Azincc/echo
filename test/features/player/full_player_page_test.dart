@@ -101,7 +101,7 @@ void main() {
     required TestPlayerNotifier notifier,
     required Widget home,
     double textScale = 1,
-    bool disableAnimations = true,
+    bool? disableAnimations = true,
     EchoMediaVisuals? visuals,
   }) {
     final resolvedVisuals = visuals ?? EchoMediaVisuals.fallback();
@@ -122,7 +122,7 @@ void main() {
           return MediaQuery(
             data: media.copyWith(
               textScaler: TextScaler.linear(textScale),
-              disableAnimations: disableAnimations,
+              disableAnimations: disableAnimations ?? media.disableAnimations,
             ),
             child: child!,
           );
@@ -440,6 +440,66 @@ void main() {
   });
 
   testWidgets(
+    'enabling reduced motion during lyrics collapse still closes the player',
+    (tester) async {
+      final dispatcher = tester.binding.platformDispatcher;
+      addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpWidget(
+        providerApp(
+          notifier: TestPlayerNotifier(initialState()),
+          disableAnimations: null,
+          home: const Scaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('显示歌词'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('收起播放器'));
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FullPlayerPage), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a sheet opened during lyrics collapse leaves the close button usable',
+    (tester) async {
+      final notifier = TestPlayerNotifier(initialState());
+      await tester.pumpWidget(
+        providerApp(
+          notifier: notifier,
+          disableAnimations: false,
+          home: const Scaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('显示歌词'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('收起播放器'));
+      final context = tester.element(find.byType(FullPlayerPage));
+      showModalBottomSheet<void>(
+        context: context,
+        useRootNavigator: true,
+        builder: (_) => const SizedBox(height: 80, child: Text('弹层')),
+      );
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('弹层'))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('收起播放器'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerPage), findsNothing);
+    },
+  );
+
+  testWidgets(
     'route foreground fades progress and controls together on close',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -539,6 +599,119 @@ void main() {
       expect(find.byType(FullPlayerPage), findsNothing);
       expect(find.byKey(const Key('mini-player-track')), findsOneWidget);
       expect(notifier.nextCount, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'pressing back or removing FullPlayerRoute mid-drag keeps root touch responsive',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final notifier = TestPlayerNotifier(initialState());
+      await tester.pumpWidget(
+        providerApp(
+          notifier: notifier,
+          disableAnimations: false,
+          home: const Scaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pumpAndSettle();
+
+      final cover = find.byKey(const ValueKey('full_player_cover'));
+      final route = ModalRoute.of(tester.element(cover))!;
+      final navigator = route.navigator!;
+
+      final drag = await tester.startGesture(tester.getCenter(cover));
+      await drag.moveBy(const Offset(0, 120));
+      await tester.pump();
+      expect(route.animation!.value, lessThan(1));
+      expect(navigator.userGestureInProgress, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FullPlayerPage), findsNothing);
+      expect(navigator.userGestureInProgress, isFalse);
+
+      // Reopen via MiniPlayer to verify root touches still work, then removeRoute mid-settle.
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerPage), findsOneWidget);
+
+      final cover2 = find.byKey(const ValueKey('full_player_cover'));
+      final route2 = ModalRoute.of(tester.element(cover2))!;
+      final drag2 = await tester.startGesture(tester.getCenter(cover2));
+      await drag2.moveBy(const Offset(0, 450));
+      await tester.pump();
+      await drag2.cancel();
+      await tester.pump(const Duration(milliseconds: 5));
+      expect(navigator.userGestureInProgress, isTrue);
+
+      navigator.removeRoute(route2);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerPage), findsNothing);
+      expect(navigator.userGestureInProgress, isFalse);
+
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'resizing FullPlayerPage mid-drag recovers drag state and keeps controls interactive',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final notifier = TestPlayerNotifier(initialState());
+      await tester.pumpWidget(
+        providerApp(
+          notifier: notifier,
+          disableAnimations: false,
+          home: const Scaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pumpAndSettle();
+
+      final cover = find.byKey(const ValueKey('full_player_cover'));
+      final route = ModalRoute.of(tester.element(cover))!;
+      final navigator = route.navigator!;
+
+      final drag = await tester.startGesture(tester.getCenter(cover));
+      await drag.moveBy(const Offset(0, 120));
+      await tester.pump();
+      expect(navigator.userGestureInProgress, isTrue);
+
+      // Rotating to landscape unmounts the portrait cover dismiss surface mid-drag.
+      tester.view.physicalSize = const Size(800, 360);
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(route.animation!.value, 1.0);
+      expect(navigator.userGestureInProgress, isFalse);
+
+      await tester.tap(find.bySemanticsLabel('收起播放器'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerPage), findsNothing);
+      expect(find.byKey(const Key('mini-player-track')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

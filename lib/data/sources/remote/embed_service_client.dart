@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import '../../models/embed_service_config.dart';
 import '../../models/external_playlist.dart';
 import '../../models/song.dart';
+import 'gd_music_api_client.dart';
 
 /// Embed Service 任务状态
 class EmbedJobStatus {
@@ -497,6 +498,38 @@ class EmbedServiceClient {
       }
     } on DioException catch (e) {
       throw Exception(_formatDioError(e, config.baseUrl, '/v1/jobs'));
+    }
+  }
+
+  /// A 404 from an older Embed installation allows the caller to use legacy GD search.
+  Future<List<Song>?> searchExternalTracks({
+    required EmbedServiceConfig config,
+    required String query,
+    required String source,
+    required int page,
+    required int limit,
+  }) async {
+    const path = '/v1/external-tracks';
+    try {
+      final response = await _dio.get(
+        '${config.baseUrl}$path',
+        queryParameters: {
+          'query': query,
+          'source': source,
+          'page': page,
+          'limit': limit,
+        },
+        options: Options(
+          headers: {'X-API-Key': config.apiKey},
+          receiveTimeout: const Duration(seconds: 30),
+        ),
+      );
+      final rows = _asMap(response.data)?['tracks'];
+      if (rows is! List) throw const FormatException('Embed 未返回歌曲列表');
+      return GdMusicApiClient.parseSearchSongs(rows, source);
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      throw Exception(_formatDioError(error, config.baseUrl, path));
     }
   }
 

@@ -108,7 +108,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canExplore = ref.watch(_exploreAvailable);
+    final embedConfig = ref.watch(activeEmbedServiceConfigProvider);
+    final canExplore = embedConfig.isEnabledAndConfigured;
     ref.listen(_exploreAvailable, (_, available) {
       if (!available && _explore) setState(() => _explore = false);
     });
@@ -258,6 +259,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         ),
                   second: canExplore
                       ? ExploreSearchPanel(
+                          key: ValueKey(embedConfig),
                           query: committedQueryIsVisible ? _query : '',
                           source: ref.watch(exploreRemoteSourceProvider),
                           searchType: exploreType,

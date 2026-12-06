@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:dio/dio.dart';
+import 'package:echoes/data/models/embed_service_config.dart';
 import 'package:echoes/data/models/song.dart';
+import 'package:echoes/data/sources/remote/embed_service_client.dart';
 import 'package:echoes/data/sources/remote/gd_music_api_client.dart';
 import 'package:echoes/providers/explore_provider.dart';
 import 'package:echoes/providers/gd_music_provider.dart';
+import 'package:echoes/providers/offline_download_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -12,6 +16,130 @@ import 'package:mocktail/mocktail.dart';
 class _MockGdMusicApiClient extends Mock implements GdMusicApiClient {}
 
 void main() {
+  const embedConfig = EmbedServiceConfig(
+    enabled: true,
+    baseUrl: 'http://test.local:5434',
+    apiKey: 'library-key',
+  );
+  test(
+    'NetEase track pages use the active Embed, including empty results',
+    () async {
+      final pages = <int>[];
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            expect(request.uri.path, '/v1/external-tracks');
+            expect(request.uri.host, 'test.local');
+            expect(request.headers['X-API-Key'], embedConfig.apiKey);
+            final page = request.queryParameters['page'] as int;
+            pages.add(page);
+            expect(request.queryParameters, {
+              'query': '原神',
+              'source': 'netease',
+              'page': page,
+              'limit': 30,
+            });
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'provider': 'netease_enhanced',
+                  'tracks': [
+                    if (page == 1)
+                      for (var i = 0; i < 30; i++)
+                        {
+                          'id': i,
+                          'name': '歌曲$i',
+                          'artist': ['甲', '乙'],
+                          'cover_url': 'https://p1.music.126.net/cover.jpg',
+                        },
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final gd = _MockGdMusicApiClient();
+      final container = _container(
+        client: gd,
+        embedConfig: embedConfig,
+        embed: EmbedServiceClient(dio),
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(exploreRemoteSearchProvider.notifier);
+      await notifier.search(
+        keyword: '原神',
+        source: 'netease',
+        type: ExploreSearchType.song,
+      );
+      expect(
+        container
+            .read(exploreRemoteSearchProvider)
+            .songs
+            .first
+            .artworkReference,
+        'trusted-url:https://p1.music.126.net/cover.jpg',
+      );
+      await notifier.loadNextPage();
+      final state = container.read(exploreRemoteSearchProvider);
+      expect(state.songs.first.artist, '甲 / 乙');
+      expect(state.songs, hasLength(30));
+      expect(state.error, isNull);
+      expect(state.hasMore, isFalse);
+      expect(pages, [1, 2]);
+      verifyZeroInteractions(gd);
+    },
+  );
+
+  for (final code in [404, 502]) {
+    test(
+      'HTTP $code from Embed only uses direct search for a legacy server',
+      () async {
+        var calls = 0;
+        final dio = Dio();
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              calls++;
+              handler.reject(
+                DioException.badResponse(
+                  statusCode: code,
+                  requestOptions: request,
+                  response: Response(requestOptions: request, statusCode: code),
+                ),
+              );
+            },
+          ),
+        );
+        final gd = _SequencedGdMusicApiClient([
+          [_previewSong()],
+        ]);
+        final container = _container(
+          client: gd,
+          embedConfig: embedConfig,
+          embed: EmbedServiceClient(dio),
+        );
+        addTearDown(container.dispose);
+        await container
+            .read(exploreRemoteSearchProvider.notifier)
+            .search(
+              keyword: '原神',
+              source: 'netease',
+              type: ExploreSearchType.song,
+            );
+        expect(calls, 1);
+        expect(gd.searchCalls, code == 404 ? 1 : 0);
+        expect(
+          container.read(exploreRemoteSearchProvider).error,
+          code == 404 ? isNull : isNotNull,
+        );
+      },
+    );
+  }
+
   test(
     'artist search filters credits and paginates using the raw page',
     () async {
@@ -289,11 +417,15 @@ void main() {
 
 ProviderContainer _container({
   required GdMusicApiClient client,
+  EmbedServiceConfig embedConfig = const EmbedServiceConfig(),
+  EmbedServiceClient? embed,
   Duration retryTimeout = const Duration(seconds: 1),
   Duration retryDelay = const Duration(milliseconds: 5),
 }) {
   final container = ProviderContainer(
     overrides: <Override>[
+      activeEmbedServiceConfigProvider.overrideWithValue(embedConfig),
+      if (embed != null) embedServiceClientProvider.overrideWithValue(embed),
       gdMusicApiClientProvider.overrideWithValue(client),
       exploreRemoteSearchProvider.overrideWith(
         (ref) => ExploreRemoteSearchNotifier(

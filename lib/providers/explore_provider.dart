@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/models/song.dart';
 import 'gd_music_provider.dart';
+import 'offline_download_provider.dart';
 
 // ── Enums ──
 
@@ -122,6 +123,37 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
 
   /// Fetch a single page with auto-retry on error.
   Future<void> _fetchPage(int page, int generation) async {
+    final request = state;
+    if (request.source == 'netease' &&
+        (request.searchType == ExploreSearchType.song ||
+            request.searchType == ExploreSearchType.artist)) {
+      final config = _ref.read(activeEmbedServiceConfigProvider);
+      if (config.isEnabledAndConfigured) {
+        try {
+          // Embed owns the ordered retries. Give both providers time to respond.
+          final songs = await _ref
+              .read(embedServiceClientProvider)
+              .searchExternalTracks(
+                config: config,
+                source: request.source,
+                query: request.query,
+                page: page,
+                limit: exploreRemotePageSize,
+              );
+          if (!mounted || generation != _generation) return;
+          if (songs != null) {
+            _acceptPage(page, _catalogPage(request, songs));
+            return;
+          }
+        } catch (error) {
+          if (!mounted || generation != _generation) return;
+          final detail = error.toString().replaceFirst('Exception: ', '');
+          state = state.copyWith(isLoading: false, error: '搜索失败：$detail');
+          return;
+        }
+      }
+    }
+
     final stopwatch = Stopwatch()..start();
     Object? lastError;
     var attempt = 0;
@@ -140,14 +172,7 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
           throw const _EmptyGdStudioResponse();
         }
 
-        state = state.copyWith(
-          songs: page == 1 ? result.songs : [...state.songs, ...result.songs],
-          page: page,
-          isLoading: false,
-          hasMore: result.hasMore,
-          clearError: true,
-          retryCount: 0,
-        );
+        _acceptPage(page, result);
         return;
       } catch (e) {
         lastError = e;
@@ -173,6 +198,17 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
     );
   }
 
+  void _acceptPage(int page, ({List<Song> songs, bool hasMore}) result) {
+    state = state.copyWith(
+      songs: page == 1 ? result.songs : [...state.songs, ...result.songs],
+      page: page,
+      isLoading: false,
+      hasMore: result.hasMore,
+      clearError: true,
+      retryCount: 0,
+    );
+  }
+
   Future<({List<Song> songs, bool hasMore})> _requestPage(
     int page,
     int generation,
@@ -186,15 +222,6 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
       );
     }
 
-    final query = request.query.toLowerCase();
-    bool matchesField(Song song) {
-      if (song.previewSource != request.source) return false;
-      final field = request.searchType == ExploreSearchType.album
-          ? song.album
-          : song.artist;
-      return field?.toLowerCase().contains(query) ?? false;
-    }
-
     if (request.searchType == ExploreSearchType.album && page == 1) {
       // GD's "_album" lookup returns the tracks of its first matching album.
       final album = await client.searchSongs(
@@ -203,7 +230,7 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
         count: exploreRemotePageSize,
         page: page,
       );
-      final tracks = album.where(matchesField).toList();
+      final tracks = _catalogPage(request, album).songs;
       if (tracks.isNotEmpty || !mounted || generation != _generation) {
         return (songs: tracks, hasMore: false);
       }
@@ -217,9 +244,23 @@ class ExploreRemoteSearchNotifier extends StateNotifier<ExploreRemoteState> {
       count: exploreRemotePageSize,
       page: page,
     );
+    return _catalogPage(request, candidates);
+  }
+
+  ({List<Song> songs, bool hasMore}) _catalogPage(
+    ExploreRemoteState request,
+    List<Song> candidates,
+  ) {
+    final query = request.query.toLowerCase();
     final tracks = request.searchType == ExploreSearchType.song
         ? candidates
-        : candidates.where(matchesField).toList();
+        : candidates.where((song) {
+            if (song.previewSource != request.source) return false;
+            final field = request.searchType == ExploreSearchType.album
+                ? song.album
+                : song.artist;
+            return field?.toLowerCase().contains(query) ?? false;
+          }).toList();
     return (songs: tracks, hasMore: candidates.length >= exploreRemotePageSize);
   }
 

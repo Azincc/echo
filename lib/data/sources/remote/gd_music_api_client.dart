@@ -83,7 +83,17 @@ class GdMusicApiClient {
       throw const FormatException('远程搜索接口未返回歌曲列表');
     }
 
-    final songs = data
+    final songs = parseSearchSongs(data, requestSource);
+    Logger.infoWithTag(
+      _logTag,
+      'search done source=$requestSource page=$page result=${songs.length}',
+    );
+    return songs;
+  }
+
+  /// Both the GD endpoint and Embed use this track format for external search.
+  static List<Song> parseSearchSongs(List<dynamic> rows, String requestSource) {
+    return rows
         .whereType<Map>()
         .map((raw) {
           final map = raw.cast<String, dynamic>();
@@ -112,16 +122,11 @@ class GdMusicApiClient {
             previewTrackId: trackId,
             previewLyricId: lyricId.isEmpty ? null : lyricId,
             previewPicId: picId.isEmpty ? null : picId,
+            previewCoverUrl: map['cover_url'] as String?,
           );
         })
         .whereType<Song>()
         .toList();
-
-    Logger.infoWithTag(
-      _logTag,
-      'search done source=$requestSource page=$page result=${songs.length}',
-    );
-    return songs;
   }
 
   /// Search metadata directly from GMusic and enrich the first valid results
@@ -378,7 +383,7 @@ class GdMusicApiClient {
     return [normalized, raw];
   }
 
-  String _normalizeSource(String source) {
+  static String _normalizeSource(String source) {
     final s = source.trim().toLowerCase();
     if (s.endsWith('_album')) {
       return s.substring(0, s.length - '_album'.length);
@@ -389,7 +394,7 @@ class GdMusicApiClient {
     return s;
   }
 
-  String _parseArtist(dynamic raw) {
+  static String _parseArtist(dynamic raw) {
     if (raw is List) {
       final names = raw
           .map((item) {
@@ -412,7 +417,7 @@ class GdMusicApiClient {
     return text.isEmpty ? '未知歌手' : text;
   }
 
-  String _parseAlbum(dynamic raw) {
+  static String _parseAlbum(dynamic raw) {
     if (raw is Map) {
       return (raw['name'] ?? raw['title'] ?? '').toString().trim();
     }

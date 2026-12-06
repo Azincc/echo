@@ -197,7 +197,7 @@ class _EditLibraryPageState extends ConsumerState<EditLibraryPage> {
           title: 'Embed Service 离线下载',
           description:
               '启用并保存 URL 和 API Key 后，本库搜索页会显示“外部探索”。'
-              '通过 GD Studio 搜索和试听，由 Embed Service 将选中的歌曲导入曲库。',
+              '通过 Embed Service 搜索网易云歌曲、导入选中的音乐。试听使用 GD Studio。',
           trailing: _EchoToggle(
             value: _embedEnabled,
             label: _embedEnabled ? '已启用' : '未启用',

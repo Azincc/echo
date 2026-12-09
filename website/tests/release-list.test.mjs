@@ -54,3 +54,49 @@ test('release history, latest and download links use the Pages origin', async (t
     'https://api.github.com/repos/Azincc/echo/releases/latest',
   ]);
 });
+
+test('serves the shipped page during a GitHub outage and refreshes retained metadata after recovery', async (t) => {
+  const saved = new Map();
+  const cache = {
+    match: async (key) => saved.get(key)?.clone(),
+    put: async (key, value) => saved.set(key, value),
+  };
+  t.mock.method(console, 'warn', () => {});
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 9) });
+  globalThis.caches = { default: cache };
+  t.after(() => { delete globalThis.caches; });
+  const site = 'https://preview.example.org';
+  const packaged = { tag_name: 'v1.1.7', assets: [] };
+  const updated = { tag_name: 'v1.1.8', assets: [] };
+  const env = { ASSETS: { fetch(request) {
+    if (new URL(request.url).pathname === '/assets/releases/page-1.json') {
+      return Response.json({ items: [packaged], hasNext: true }, { headers: { ETag: '"snapshot-1"' } });
+    }
+    return new Response(null, { status: 404 });
+  } } };
+  let rateLimited = true;
+  const upstream = t.mock.method(globalThis, 'fetch', async () => rateLimited
+    ? new Response(null, { status: 403, headers: { 'X-RateLimit-Remaining': '0' } })
+    : Response.json([updated]));
+  async function load(page) {
+    const pending = [];
+    const response = await worker.fetch(new Request(`${site}/api/releases?page=${page}`), env, {
+      waitUntil(task) { pending.push(task); },
+    });
+    await Promise.all(pending);
+    return response;
+  }
+
+  const first = await load(1);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('Link'), `<${site}/api/releases?page=2>; rel="next"`);
+  assert.equal((await first.json())[0].tag_name, packaged.tag_name);
+  assert.equal((await (await load(1)).json())[0].tag_name, packaged.tag_name);
+  assert.equal(upstream.mock.callCount(), 1);
+  assert.equal((await load(2)).status, 503);
+
+  rateLimited = false;
+  t.mock.timers.tick(301000);
+  assert.equal((await (await load(1)).json())[0].tag_name, packaged.tag_name);
+  assert.equal((await (await load(1)).json())[0].tag_name, updated.tag_name);
+});

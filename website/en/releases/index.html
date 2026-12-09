@@ -20,9 +20,16 @@
   </header>
   <main id="main" class="shell release-page" tabindex="-1">
     <h1>Releases and downloads</h1>
-    <p class="release-intro">Choose the package for your device or browse the changes in earlier releases.</p>
+    <h2 class="release-section-title">Latest stable release</h2>
+    <p class="release-intro">Choose ARM64 for most Android phones. The iOS package requires signing.</p>
+    <div class="release-packages stable-packages">
+      <a class="release-package" href="https://echoesmusic.app/download/latest/app-arm64-v8a-release.apk">Android · ARM64</a>
+      <a class="release-package" href="https://echoesmusic.app/download/latest/app-armeabi-v7a-release.apk">Android · 32-bit ARM</a>
+      <a class="release-package" href="https://echoesmusic.app/download/latest/app-x86_64-release.apk">Android · x86_64</a>
+      <a class="release-package" href="https://echoesmusic.app/download/latest/app-release-unsigned.ipa">iOS · IPA (unsigned)</a>
+    </div>
+    <h2 class="release-section-title">Release history</h2>
     <a class="release-original" href="https://github.com/Azincc/echo/releases">All releases on GitHub</a>
-    <noscript><p class="release-status">Enable JavaScript to see the list here, or visit GitHub Releases directly.</p></noscript>
     <div id="release-list"></div>
     <p class="release-status" id="release-status" role="status"></p>
     <button class="button release-more" type="button" id="release-more" hidden>Load older releases</button>

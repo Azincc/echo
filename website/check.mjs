@@ -7,6 +7,9 @@ import { normalizeSiteUrl } from './build.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), 'dist');
 const decode = (text) => text.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'");
 const attribute = (tag, name) => decode(tag.match(new RegExp(`\\b${name}="([^"]*)"`, 'i'))?.[1] || '');
+const stableDownloads = [
+  'app-arm64-v8a-release.apk', 'app-armeabi-v7a-release.apk', 'app-x86_64-release.apk', 'app-release-unsigned.ipa',
+].map((name) => 'https://echoesmusic.app/download/latest/' + name);
 let base;
 
 for (const [path, language, section] of [
@@ -47,6 +50,7 @@ for (const [path, language, section] of [
   }
   for (const match of html.matchAll(/\s(?:src|href|data-screenshot)="([^"]+)"/g)) {
     const target = new URL(decode(match[1]), canonical);
+    if (stableDownloads.includes(target.href)) continue;
     if (target.origin !== base.origin) continue;
     assert.ok(target.pathname.startsWith(base.pathname), `${path}: resource escapes site base: ${match[1]}`);
     const relative = decodeURIComponent(target.pathname.slice(base.pathname.length));
@@ -60,12 +64,16 @@ for (const [path, language, section] of [
   }
   if (section === 'releases/') {
     assert.match(html, /id="release-list"/, `${path}: release list`);
+    for (const url of stableDownloads) assert.ok(html.includes(`href="${url}"`), `${path}: missing stable package ${url}`);
     assert.match(html, /href="https:\/\/github\.com\/Azincc\/echo\/releases"/, `${path}: no-JS download fallback`);
   } else {
     const screenshotLinks = [...html.matchAll(/<a\b[^>]*class="[^"]*screenshot-trigger[^>]*>/g)];
     assert.equal(screenshotLinks.length, 5, `${path}: progressive screenshot links`);
     assert.ok(screenshotLinks.every((link) => attribute(link[0], 'href').endsWith('.png')), `${path}: no-JS screenshot destinations`);
-    assert.match(html, /class="button button-primary" href="releases\/"/, `${path}: download entry`);
+    const downloadButtons = [...html.matchAll(/<a\b[^>]*class="button button-primary"[^>]*>/g)];
+    assert.equal(downloadButtons.length, 2, `${path}: hero and download section buttons`);
+    assert.ok(downloadButtons.every(([tag]) => attribute(tag, 'href') === stableDownloads[0]), `${path}: default ARM64 download`);
+    assert.match(html, /class="release-link" href="releases\/"/, `${path}: alternative packages and history`);
   }
   assert.match(html, /hreflang="(?:en|zh-CN)"[^>]*lang="(?:en|zh-CN)"|lang="(?:en|zh-CN)"[^>]*hreflang="(?:en|zh-CN)"/, `${path}: language switch`);
 }

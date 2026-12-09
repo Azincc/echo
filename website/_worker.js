@@ -27,7 +27,63 @@ function publicRelease(release, origin) {
   };
 }
 
-async function releaseMetadata(request, url, context) {
+async function readSnapshot(env, origin, name) {
+  if (!env.ASSETS) return null;
+  try {
+    const file = await env.ASSETS.fetch(new Request(`${origin}/assets/releases/${name}.json`));
+    if (file.ok && file.headers.get('Content-Type')?.includes('application/json')) {
+      return { data: await file.json(), revision: file.headers.get('ETag') };
+    }
+    await file.body?.cancel();
+  } catch (error) {
+    console.warn('Release snapshot unavailable', error.message);
+  }
+  return null;
+}
+
+function metadataResponse(data, latest, hasNext, url, page) {
+  const result = latest
+    ? publicRelease(data, url.origin)
+    : data.filter((release) => !release.draft).map((release) => publicRelease(release, url.origin));
+  const headers = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'Link',
+    'Cache-Control': 'public, max-age=60',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (hasNext && !latest) headers.Link = `<${url.origin}/api/releases?page=${Number(page) + 1}>; rel="next"`;
+  return Response.json(result, { headers });
+}
+
+async function fetchMetadata(latest, url, page) {
+  try {
+    const upstream = await fetch(latest ? `${releasesApi}/latest` : `${releasesApi}?per_page=${pageSize}&page=${page}`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Echoes-Release-Proxy' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!upstream.ok) {
+      console.warn('GitHub release metadata unavailable', upstream.status, upstream.headers.get('X-RateLimit-Remaining'));
+      await upstream.body?.cancel();
+      return errorResponse(upstream.status === 404 ? 404 : 503, 'Release metadata unavailable');
+    }
+    const hasNext = /;\s*rel="next"/.test(upstream.headers.get('Link') ?? '');
+    return metadataResponse(await upstream.json(), latest, hasNext, url, page);
+  } catch (error) {
+    console.warn('Release metadata fetch failed', error.message);
+    return errorResponse(502, 'Unable to read release metadata');
+  }
+}
+
+function sendMetadata(response, method) {
+  const headers = new Headers(response.headers);
+  headers.delete('X-Echoes-Refresh-After');
+  headers.delete('X-Echoes-Snapshot-Revision');
+  if (response.ok) headers.set('Cache-Control', 'public, max-age=60');
+  return new Response(method === 'HEAD' ? null : response.body, { status: response.status, headers });
+}
+
+async function releaseMetadata(request, url, env, context) {
   if (!['GET', 'HEAD'].includes(request.method)) {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
@@ -40,38 +96,40 @@ async function releaseMetadata(request, url, context) {
   const listUrl = `${url.origin}/api/releases`;
   const cacheKey = latest ? `${listUrl}/latest` : `${listUrl}?page=${page}`;
   const cache = caches.default;
-  let response = await cache.match(cacheKey);
-  if (!response) {
-    try {
-      const upstream = await fetch(latest ? `${releasesApi}/latest` : `${releasesApi}?per_page=${pageSize}&page=${page}`, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Echoes-Release-Proxy' },
-        redirect: 'manual',
-      });
-      if (!upstream.ok) {
-        await upstream.body?.cancel();
-        return errorResponse(upstream.status === 404 ? 404 : 503, 'Release metadata unavailable');
-      }
-      const data = await upstream.json();
-      const result = latest
-        ? publicRelease(data, url.origin)
-        : data.filter((release) => !release.draft).map((release) => publicRelease(release, url.origin));
-      const headers = new Headers({
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Expose-Headers': 'Link',
-        'Cache-Control': 'public, max-age=60, s-maxage=300',
-        'X-Content-Type-Options': 'nosniff',
-      });
-      if (!latest && /;\s*rel="next"/.test(upstream.headers.get('Link') ?? '')) {
-        headers.set('Link', `<${listUrl}?page=${Number(page) + 1}>; rel="next"`);
-      }
-      response = Response.json(result, { headers });
-      context.waitUntil(cache.put(cacheKey, response.clone()));
-    } catch (error) {
-      console.warn('Release metadata fetch failed', error.message);
-      return errorResponse(502, 'Unable to read release metadata');
-    }
+  const cached = await cache.match(cacheKey);
+  if (cached && Number(cached.headers.get('X-Echoes-Refresh-After')) > Date.now()) {
+    return sendMetadata(cached, request.method);
   }
-  return request.method === 'HEAD' ? new Response(null, response) : response;
+
+  const snapshot = await readSnapshot(env, url.origin, latest ? 'latest' : `page-${page}`);
+  let fallback = cached;
+  // Prefer a newly deployed snapshot over data retained from an older deployment.
+  if (snapshot && (!cached || !snapshot.revision || cached.headers.get('X-Echoes-Snapshot-Revision') !== snapshot.revision)) {
+    const { data } = snapshot;
+    fallback = metadataResponse(latest ? data : data.items, latest, data.hasNext, url, page);
+  }
+
+  async function refresh(retained) {
+    const upstream = await fetchMetadata(latest, url, page);
+    const response = upstream.ok ? upstream : retained;
+    if (!response) return upstream;
+    const stored = response.clone();
+    const headers = new Headers(stored.headers);
+    headers.set('Cache-Control', 'public, max-age=86400');
+    headers.set('X-Echoes-Refresh-After', String(Date.now() + (upstream.ok ? 900000 : 300000)));
+    if (snapshot?.revision) headers.set('X-Echoes-Snapshot-Revision', snapshot.revision);
+    try {
+      await cache.put(cacheKey, new Response(stored.body, { headers }));
+    } catch (error) {
+      console.warn('Unable to cache release metadata', error.message);
+    }
+    return response;
+  }
+  if (fallback) {
+    context.waitUntil(refresh(fallback.clone()));
+    return sendMetadata(fallback, request.method);
+  }
+  return sendMetadata(await refresh(null), request.method);
 }
 
 const releaseBase = githubRepo + '/releases/download/';
@@ -83,6 +141,41 @@ const responseHeaders = ['Content-Length', 'Content-Range', 'ETag', 'Last-Modifi
 
 function failure(status, extraHeaders = {}) {
   return new Response(null, { status, headers: { 'Cache-Control': 'no-store', ...extraHeaders } });
+}
+
+async function latestAsset(request, asset, env, context) {
+  const origin = new URL(request.url).origin;
+  const encoded = encodeURIComponent(asset);
+  const key = `${origin}/download/latest/${encoded}`;
+  const cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  let tag;
+  try {
+    const github = await fetch(`${githubRepo}/releases/latest/download/${encoded}`, {
+      method: 'HEAD', redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(4000),
+    });
+    if (github.status === 404) return failure(404);
+    const location = github.headers.get('Location');
+    if (github.status >= 300 && github.status < 400 && location?.startsWith(releaseBase)) {
+      const [version, filename, extra] = location.slice(releaseBase.length).split('/');
+      if (extra === undefined && decodeURIComponent(filename) === asset) tag = decodeURIComponent(version);
+    }
+  } catch (error) {
+    console.warn('Unable to resolve the latest release download', error.message);
+  }
+  if (!tag || !releaseTag.test(tag)) {
+    const snapshot = await readSnapshot(env, origin, 'latest');
+    if (!snapshot?.data.assets?.some((file) => file.name === asset && file.state === 'uploaded')) return failure(502);
+    tag = snapshot.data.tag_name;
+    if (!releaseTag.test(tag)) return failure(502);
+  }
+  const response = new Response(null, { status: 302, headers: {
+    Location: `${origin}/download/${encodeURIComponent(tag)}/${encoded}`,
+    'Cache-Control': 'public, max-age=60',
+  } });
+  context.waitUntil(cache.put(key, response.clone()));
+  return response;
 }
 
 async function resolveAsset(context, cache, key, path, cached) {
@@ -115,12 +208,14 @@ function fetchAsset(url, request) {
   return fetch(url, { method: request.method, headers, redirect: 'manual', ...caching });
 }
 
-async function downloadAsset(request, encodedTag, encodedName, context) {
+async function downloadAsset(request, encodedTag, encodedName, env, context) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return failure(405, { Allow: 'GET, HEAD' });
   try {
     const tag = decodeURIComponent(encodedTag);
     const asset = decodeURIComponent(encodedName);
-    if (tag.length > 100 || !releaseTag.test(tag) || !assetName.test(asset)) return failure(404);
+    if (!assetName.test(asset)) return failure(404);
+    if (tag === 'latest') return await latestAsset(request, asset, env, context);
+    if (tag.length > 100 || !releaseTag.test(tag)) return failure(404);
     const path = encodeURIComponent(tag) + '/' + encodeURIComponent(asset);
     const cache = await caches.open('echo-release-locations');
     const key = new Request(new URL('/download/' + path, request.url));
@@ -159,12 +254,12 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === '/api/releases' || path.startsWith('/api/releases/')) {
-      return releaseMetadata(request, url, context);
+      return releaseMetadata(request, url, env, context);
     }
     if (path.startsWith('/download/')) {
       const match = /^\/download\/([^/]+)\/([^/]+)\/?$/.exec(path);
       if (!match) return failure(404);
-      return downloadAsset(request, match[1], match[2], context);
+      return downloadAsset(request, match[1], match[2], env, context);
     }
     return env.ASSETS.fetch(request);
   },

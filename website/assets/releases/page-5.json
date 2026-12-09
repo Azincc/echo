@@ -1,0 +1,86 @@
+{
+  "items": [
+    {
+      "tag_name": "v0.3.3",
+      "name": "v0.3.3",
+      "published_at": "2026-02-14T17:27:39Z",
+      "prerelease": false,
+      "body": "fix: improve player lyrics sync and discover text contrast",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 27956148,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 26041388,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 29452060,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.3.2",
+      "name": "v0.3.2",
+      "published_at": "2026-02-14T07:20:20Z",
+      "prerelease": false,
+      "body": "feat: Implement Mini Player Transition and Refinements (v0.3.2)",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 27693244,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 25794868,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 29254692,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.3.1",
+      "name": "v0.3.1",
+      "published_at": "2026-02-13T17:18:00Z",
+      "prerelease": false,
+      "body": "fix(ci): add contents:write permission and fix release body for tag push",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 27693248,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 25794868,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 29254688,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    }
+  ],
+  "hasNext": false
+}

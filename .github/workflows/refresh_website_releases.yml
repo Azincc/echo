@@ -1,0 +1,43 @@
+name: Refresh website release catalog
+
+on:
+  workflow_run:
+    workflows: [Build Android, Build iOS]
+    types: [completed]
+  release:
+    types: [published, edited, deleted, released, unpublished]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: website-release-catalog
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Update public release metadata
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node website/update-release-catalog.mjs
+      - name: Publish changed catalog to the website
+        run: |
+          git add -- website/assets/releases
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update website release catalog"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1

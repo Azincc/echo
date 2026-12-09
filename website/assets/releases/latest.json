@@ -1,0 +1,33 @@
+{
+  "tag_name": "v1.1.8",
+  "name": "v1.1.8",
+  "published_at": "2026-12-06T12:34:10Z",
+  "prerelease": false,
+  "body": "## 网易云搜索、试听与下载\n\n- 启用 Embed 的音乐库会按服务端设置的音源顺序搜索网易云歌曲、专辑和歌单。专辑搜索支持按原曲序翻页。\n- 试听、封面、歌词与元数据候选也使用当前音乐库的 Embed。提交下载任务时会附带已知的封面和歌词 ID、曲序及年份。\n- 配合 [Embed v0.2.22](https://github.com/Azincc/gdstudio-embeded-service/releases/tag/v0.2.22) 可使用局域网网易云增强 API 下载带内嵌封面的歌曲。\n\n## 播放器\n\n- Navidrome 更新曲目封面后，恢复队列或重新打开播放器即可获取新图，并同步更新队列和媒体通知。\r\n",
+  "assets": [
+    {
+      "name": "app-arm64-v8a-release.apk",
+      "size": 29222590,
+      "content_type": "application/vnd.android.package-archive",
+      "state": "uploaded"
+    },
+    {
+      "name": "app-armeabi-v7a-release.apk",
+      "size": 27537202,
+      "content_type": "application/vnd.android.package-archive",
+      "state": "uploaded"
+    },
+    {
+      "name": "app-release-unsigned.ipa",
+      "size": 10361111,
+      "content_type": "application/octet-stream",
+      "state": "uploaded"
+    },
+    {
+      "name": "app-x86_64-release.apk",
+      "size": 30784034,
+      "content_type": "application/vnd.android.package-archive",
+      "state": "uploaded"
+    }
+  ]
+}

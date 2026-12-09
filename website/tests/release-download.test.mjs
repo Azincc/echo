@@ -88,3 +88,27 @@ test('rejects unrelated paths, methods and redirect hosts', async (t) => {
   assert.equal((await download()).status, 502);
   assert.equal(globalThis.fetch.mock.callCount(), 1);
 });
+
+test('latest download resolves to the versioned same-origin package with a snapshot fallback', async (t) => {
+  const origin = 'https://preview.example.org';
+  const url = `${origin}/download/latest/${asset}`;
+  let upstreamStatus = 302;
+  t.mock.method(globalThis, 'fetch', async (target, options) => {
+    assert.equal(target, 'https://github.com/Azincc/echo/releases/latest/download/' + asset);
+    assert.equal(options.method, 'HEAD');
+    return upstreamStatus === 302 ? Response.redirect(source, 302) : new Response(null, { status: upstreamStatus });
+  });
+  globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+  const env = { ASSETS: { fetch(snapshotRequest) {
+    assert.equal(snapshotRequest.url, origin + '/assets/releases/latest.json');
+    return Response.json({ tag_name: 'v1.0.9', assets: [{ name: asset, state: 'uploaded' }] });
+  } } };
+  const get = () => worker.fetch(new Request(url), env, { waitUntil() {} });
+  const latest = await get();
+  assert.equal(latest.status, 302);
+  assert.equal(latest.headers.get('location'), `${origin}/download/${tag}/${asset}`);
+  upstreamStatus = 503;
+  assert.equal((await get()).headers.get('location'), `${origin}/download/v1.0.9/${asset}`);
+  upstreamStatus = 404;
+  assert.equal((await get()).status, 404);
+});

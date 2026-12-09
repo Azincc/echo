@@ -20,9 +20,16 @@
   </header>
   <main id="main" class="shell release-page" tabindex="-1">
     <h1>版本与下载</h1>
-    <p class="release-intro">选择适合设备的安装包，或查看历史版本与更新说明。</p>
+    <h2 class="release-section-title">最新稳定版</h2>
+    <p class="release-intro">大多数 Android 手机请选择 ARM64。iOS 安装包需要自行签名。</p>
+    <div class="release-packages stable-packages">
+      <a class="release-package" href="https://echoesmusic.app/download/latest/app-arm64-v8a-release.apk">Android · ARM64</a>
+      <a class="release-package" href="https://echoesmusic.app/download/latest/app-armeabi-v7a-release.apk">Android · ARM 32 位</a>
+      <a class="release-package" href="https://echoesmusic.app/download/latest/app-x86_64-release.apk">Android · x86_64</a>
+      <a class="release-package" href="https://echoesmusic.app/download/latest/app-release-unsigned.ipa">iOS · IPA（未签名）</a>
+    </div>
+    <h2 class="release-section-title">版本历史</h2>
     <a class="release-original" href="https://github.com/Azincc/echo/releases">在 GitHub 查看全部版本</a>
-    <noscript><p class="release-status">启用 JavaScript 可查看站内列表，也可以直接访问 GitHub Releases。</p></noscript>
     <div id="release-list"></div>
     <p class="release-status" id="release-status" role="status"></p>
     <button class="button release-more" type="button" id="release-more" hidden>加载更早版本</button>

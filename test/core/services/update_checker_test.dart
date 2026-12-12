@@ -39,15 +39,83 @@ void main() {
       );
   }
 
-  setUp(() {
-    requests.clear();
+  void installed(String version) {
     PackageInfo.setMockInitialValues(
       appName: 'Echoes',
       packageName: 'com.az1n.echoes',
-      version: '1.1.0',
+      version: version,
       buildNumber: '17',
       buildSignature: '',
     );
+  }
+
+  setUp(() {
+    requests.clear();
+    installed('1.1.0');
+  });
+
+  const releases =
+      'https://api.github.com/repos/Azincc/echo/releases?per_page=100';
+  Map<String, dynamic> dev(String version) => {
+    ...release(githubAsset.replaceFirst('v1.2.0', version)),
+    'tag_name': version,
+    'prerelease': true,
+  };
+
+  test('either channel can upgrade to the other, never downgrade', () async {
+    for (final (current, target, expected) in [
+      ('1.1.8', '1.1.9-dev.1', true),
+      ('1.1.9-dev.9', '1.1.9-dev.10', true),
+      ('1.1.9-dev.10', '1.1.9-dev.9', false),
+      ('1.1.9-dev.10', '1.1.9', true),
+      ('1.1.9-dev.10', '1.1.8', false),
+      ('1.1.9', '1.1.9-dev.11', false),
+      ('1.1.9', '1.1.10-dev.1', true),
+      ('1.1.10-dev.1', '1.1.10-dev.1', false),
+    ]) {
+      installed(current);
+      final development = target.contains('-dev.');
+      final result = await UpdateChecker.check(
+        development: development,
+        client: clientFor({
+          releases: [dev(target)],
+          mirror: {...release(mirroredAsset), 'tag_name': 'v$target'},
+        }),
+      );
+      expect(result.hasUpdate, expected, reason: '$current -> $target');
+    }
+  });
+
+  test(
+    'out-of-order builds, drafts and unrelated packages do not win',
+    () async {
+      final result = await UpdateChecker.check(
+        development: true,
+        client: clientFor({
+          releases: [
+            release(githubAsset),
+            dev('1.1.9-dev.10'),
+            dev('1.1.9-dev.9'),
+            {...dev('1.1.9-dev.11'), 'assets': []},
+            {...dev('1.1.9-dev.12'), 'draft': true},
+            {...dev('1.1.9-dev.13'), 'prerelease': false},
+          ],
+        }),
+      );
+      expect(result.latestVersion, '1.1.9-dev.10');
+      expect(result.githubReleaseUrl, endsWith('/tag/1.1.9-dev.10'));
+    },
+  );
+
+  test('stable channel never offers preview releases', () async {
+    final result = await UpdateChecker.check(
+      client: clientFor({
+        mirror: dev('1.2.1-dev.1'),
+        github: release(githubAsset),
+      }),
+    );
+    expect(requests, [mirror, github]);
+    expect(result.latestVersion, '1.2.0');
   });
 
   test('prefers the official mirror and preserves its download URLs', () async {

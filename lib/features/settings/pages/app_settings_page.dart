@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -38,7 +38,7 @@ import 'theme_settings_page.dart';
 final appVersionLabelProvider = FutureProvider<String?>((ref) async {
   try {
     final info = await PackageInfo.fromPlatform();
-    final version = info.version.trim();
+    final version = UpdateChecker.displayVersion(info.version);
     if (version.isEmpty) return null;
     return 'v$version';
   } catch (_) {
@@ -117,17 +117,53 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   }
 
   Future<void> _checkForUpdates() async {
+    var development = false;
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      final selected = await showEchoBottomSheet<bool>(
+        context: context,
+        useRootNavigator: true,
+        isScrollControlled: true,
+        builder: (context) => EchoBottomSheet(
+          title: '检查更新',
+          subtitle: '两个通道共用本机数据，只提供比当前版本更新的安装包。',
+          constrainToAvailableHeight: true,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                EchoActionRow(
+                  icon: AppIcons.shield,
+                  title: '正式版',
+                  subtitle: '适合日常使用',
+                  onPressed: () => Navigator.pop(context, false),
+                ),
+                EchoActionRow(
+                  icon: AppIcons.discover,
+                  title: '开发版',
+                  subtitle: '提前体验新功能，可能不稳定',
+                  onPressed: () => Navigator.pop(context, true),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      development = selected;
+    }
     setState(() => _isCheckingUpdate = true);
 
     try {
-      final result = await UpdateChecker.check();
+      final result = await UpdateChecker.check(development: development);
       if (!mounted) return;
 
       if (result.hasUpdate) {
         _showUpdateSheet(result);
       } else {
         _showMessage(
-          '当前已是最新版本 (${result.currentVersion})',
+          '暂无比 ${result.currentVersion} 更新的${development ? '开发版' : '正式版'}',
           kind: EchoMessageKind.success,
         );
       }
@@ -140,12 +176,13 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   }
 
   void _showUpdateSheet(UpdateCheckResult result) {
+    final development = result.latestVersion.contains('-dev.');
     showEchoBottomSheet<void>(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
       builder: (sheetContext) => EchoBottomSheet(
-        title: '发现新版本',
+        title: development ? '发现新开发版' : '发现新正式版',
         subtitle: 'v${result.currentVersion} → v${result.latestVersion}',
         constrainToAvailableHeight: true,
         child: SingleChildScrollView(
@@ -201,12 +238,13 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                 spacing: sheetContext.echoSpacing.xs,
                 runSpacing: sheetContext.echoSpacing.xs,
                 children: <Widget>[
-                  EchoButton.primary(
-                    label: '去官网下载',
-                    leadingIcon: AppIcons.download,
-                    onPressed: () =>
-                        _openUrl(UpdateChecker.officialDownloadsUrl),
-                  ),
+                  if (!development)
+                    EchoButton.primary(
+                      label: '去官网下载',
+                      leadingIcon: AppIcons.download,
+                      onPressed: () =>
+                          _openUrl(UpdateChecker.officialDownloadsUrl),
+                    ),
                   EchoButton.secondary(
                     label: '去GitHub下载',
                     onPressed: () => _openUrl(result.githubReleaseUrl),

@@ -1,6 +1,16 @@
 name: Build Android
 
 on:
+  workflow_call:
+    inputs:
+      dev_sha: {type: string, required: true}
+      dev_version: {type: string, required: true}
+      base_build: {type: number, required: true}
+    secrets:
+      KEYSTORE_BASE64: {required: true}
+      KEY_ALIAS: {required: true}
+      KEY_PASSWORD: {required: false}
+      STORE_PASSWORD: {required: true}
   workflow_dispatch:
     inputs:
       release_tag:
@@ -21,12 +31,15 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     env:
+      DEV_VERSION: ${{ inputs.dev_version }}
+      BASE_BUILD: ${{ inputs.base_build }}
       RELEASE_NAME: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          ref: ${{ inputs.dev_sha || inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -59,6 +72,18 @@ jobs:
           key: ${{ runner.os }}-build-runner-${{ env.FLUTTER_VERSION }}-${{ hashFiles('lib/**/*.dart', 'test/**/*.dart', 'pubspec.lock') }}
           restore-keys: |
             ${{ runner.os }}-build-runner-${{ env.FLUTTER_VERSION }}-
+
+      - name: Require the same signing identity for both release channels
+        if: env.DEV_VERSION != '' || env.RELEASE_NAME != ''
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEY_ALIAS" || -z "$STORE_PASSWORD" ]]; then
+            echo '::error::Signing credentials missing; refusing to publish a debug-signed APK.'
+            exit 1
+          fi
 
       - name: Decode keystore
         if: env.KEYSTORE_BASE64 != ''
@@ -98,11 +123,30 @@ jobs:
             exit 1
           fi
 
+      - name: Reserve the next range of development builds
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 .github/scripts/plan_dev.py --check-stable "$GITHUB_REF_NAME"
+
       - name: Run code generation
         run: dart run build_runner build --delete-conflicting-outputs
 
       - name: Build APK (split per ABI)
-        run: flutter build apk --release --no-pub --split-per-abi
+        run: |
+          args=()
+          if [[ -n "$DEV_VERSION" ]]; then
+            args+=(--build-name="$DEV_VERSION" --build-number="$BASE_BUILD")
+          fi
+          flutter build apk --release --no-pub --split-per-abi "${args[@]}"
+
+      - name: Upload development APKs
+        if: env.DEV_VERSION != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: dev-${{ inputs.dev_sha }}-android
+          path: build/app/outputs/flutter-apk/app-*-release.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 5
 
       - name: Publish GitHub Release
         if: env.RELEASE_NAME != ''

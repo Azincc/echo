@@ -52,7 +52,11 @@ android {
         applicationId = "com.az1n.echoes"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
+        // Keep 9,999 intermediate releases between two pubspec builds. Flutter
+        // adds the same ABI-specific offset on both channels when splitting APKs.
+        val sequence = flutter.versionName.substringAfter("-dev.", "0").toInt()
+        require(sequence in 0..9999 && flutter.versionCode in 1..209999)
+        versionCode = flutter.versionCode * 10000 + sequence
         versionName = flutter.versionName
     }
 

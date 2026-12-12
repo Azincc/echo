@@ -1,0 +1,100 @@
+name: Development builds
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/dev' && !github.event.deleted
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 .github/scripts/plan_dev.py | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+  android:
+    needs: plan
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/build_android.yml
+    with:
+      dev_sha: ${{ matrix.sha }}
+      dev_version: ${{ matrix.version }}
+      base_build: ${{ matrix.build }}
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+
+  ios:
+    needs: plan
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/build_ios.yml
+    with:
+      dev_sha: ${{ matrix.sha }}
+      dev_version: ${{ matrix.version }}
+      base_version: ${{ matrix.base }}
+      ios_build: ${{ matrix.ios_build }}
+
+  publish:
+    needs: [plan, android, ios]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: dev-${{ matrix.sha }}-*
+          merge-multiple: true
+          path: packages
+      - name: Publish this commit without changing the latest stable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ matrix.version }}
+          SHA: ${{ matrix.sha }}
+        run: |
+          shopt -s nullglob
+          files=(packages/*.apk packages/*.ipa)
+          ((${#files[@]} > 0)) || { echo 'No packages produced'; exit 1; }
+          subject=$(gh api "repos/$GH_REPO/commits/$SHA" --jq '.commit.message | split("\n")[0]')
+          printf '开发版 · %s\n\n%s\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n' "$SHA" "$subject" > notes.md
+          if gh release view "$VERSION" --json isPrerelease,assets > existing.json 2>/dev/null; then
+            # A retry can add a missing platform but must never retarget a release.
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)" = "$SHA"
+            jq -e .isPrerelease existing.json >/dev/null
+            for file in "${files[@]}"; do
+              if ! jq -e --arg name "$(basename "$file")" 'any(.assets[]; .name == $name)' existing.json >/dev/null; then
+                gh release upload "$VERSION" "$file"
+              fi
+            done
+          else
+            gh release create "$VERSION" "${files[@]}" --target "$SHA" --prerelease --latest=false \
+              --title "Echoes $VERSION" --notes-file notes.md
+          fi

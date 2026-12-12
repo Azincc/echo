@@ -56,7 +56,17 @@ class UpdateChecker {
   static const _mirrorUrl = 'https://$_mirrorHost/api/releases/latest';
   static const _githubUrl =
       'https://api.github.com/repos/Azincc/echo/releases/latest';
+  static const _githubReleases =
+      'https://api.github.com/repos/Azincc/echo/releases?per_page=100';
+  static const _mirrorReleases = 'https://$_mirrorHost/api/releases';
   static final _releaseTag = RegExp(r'^v?(\d+\.\d+\.\d+)$');
+  static final _devTag = RegExp(r'^\d+\.\d+\.\d+-dev\.[1-9]\d{0,3}$');
+
+  // The iOS bundle only accepts numeric versions, unlike Android versionName.
+  static String displayVersion(String nativeVersion) {
+    const dev = String.fromEnvironment('ECHOES_DEV_VERSION');
+    return dev.isNotEmpty ? dev : nativeVersion.trim();
+  }
 
   static final _dio = Dio(
     BaseOptions(
@@ -66,35 +76,73 @@ class UpdateChecker {
     ),
   );
 
-  static Future<UpdateCheckResult> check({Dio? client}) async {
+  static Future<UpdateCheckResult> check({
+    Dio? client,
+    bool development = false,
+  }) async {
     final http = client ?? _dio;
-    final currentVersion = (await PackageInfo.fromPlatform()).version;
-    try {
-      return await _fetchLatest(http, _mirrorUrl, currentVersion);
-    } catch (error) {
-      Logger.warnWithTag(
-        _logTag,
-        'Release mirror unavailable, trying GitHub: $error',
-      );
+    final current = displayVersion((await PackageInfo.fromPlatform()).version);
+    Future<UpdateCheckResult> fetch(String endpoint) async {
+      final data = (await http.get<Object?>(endpoint)).data;
+      if (development) return _latestDev(data, current);
+      if (data is! Map<String, dynamic> ||
+          data['draft'] == true ||
+          data['prerelease'] == true) {
+        throw const FormatException('Invalid stable release');
+      }
+      final tag = data['tag_name'];
+      final version = tag is String
+          ? _releaseTag.firstMatch(tag)?.group(1)
+          : null;
+      if (version == null) throw const FormatException('Invalid release tag');
+      return _result(data, current, version);
     }
-    return _fetchLatest(http, _githubUrl, currentVersion);
+
+    // The stable mirror has a dedicated endpoint. For development, query GitHub
+    // first because the mirror's snapshot may predate the most recent commit.
+    try {
+      return await fetch(development ? _githubReleases : _mirrorUrl);
+    } catch (error) {
+      Logger.warnWithTag(_logTag, 'Retrying release check on fallback: $error');
+    }
+    return fetch(development ? _mirrorReleases : _githubUrl);
   }
 
-  static Future<UpdateCheckResult> _fetchLatest(
-    Dio http,
-    String endpoint,
+  static UpdateCheckResult _latestDev(Object? data, String current) {
+    if (data is! List) throw const FormatException('Invalid release list');
+    UpdateCheckResult? latest;
+    final extension = defaultTargetPlatform == TargetPlatform.iOS
+        ? '.ipa'
+        : '.apk';
+    for (final release in data.whereType<Map<String, dynamic>>()) {
+      final tag = release['tag_name'];
+      if (tag is! String ||
+          !_devTag.hasMatch(tag) ||
+          release['prerelease'] != true ||
+          release['draft'] == true) {
+        continue;
+      }
+      if (latest != null && _compareVersions(tag, latest.latestVersion) <= 0) {
+        continue;
+      }
+      final candidate = _result(release, current, tag);
+      if (candidate.assets.any((file) => file.name.endsWith(extension))) {
+        latest = candidate;
+      }
+    }
+    if (latest == null) throw const FormatException('No development packages');
+    return latest;
+  }
+
+  static UpdateCheckResult _result(
+    Map<String, dynamic> data,
     String currentVersion,
-  ) async {
-    final response = await http.get<Object?>(endpoint);
-    final data = response.data;
-    if (data is! Map<String, dynamic> ||
-        data['tag_name'] is! String ||
-        data['assets'] is! List) {
-      throw const FormatException('Invalid release response');
+    String version,
+  ) {
+    if (data['assets'] is! List) {
+      throw const FormatException('Invalid release assets');
     }
     final tag = data['tag_name'] as String;
-    final version = _releaseTag.firstMatch(tag)?.group(1);
-    if (version == null) throw const FormatException('Invalid release tag');
     final assets = <ReleaseAsset>[];
     for (final asset in data['assets'] as List) {
       if (asset case {
@@ -136,20 +184,22 @@ class UpdateChecker {
     return url.toString();
   }
 
-  /// Compare two semver-like version strings.
-  /// Returns negative if a < b, 0 if equal, positive if a > b.
+  // A stable patch follows all its development builds. Build numbers must be
+  // compared numerically: 1.1.9-dev.9 < 1.1.9-dev.10 < 1.1.9 < 1.1.10-dev.1.
   static int _compareVersions(String a, String b) {
-    final aParts = a.split('.').map((s) => int.tryParse(s) ?? 0).toList();
-    final bParts = b.split('.').map((s) => int.tryParse(s) ?? 0).toList();
-    final length = aParts.length > bParts.length
-        ? aParts.length
-        : bParts.length;
-
-    for (var i = 0; i < length; i++) {
-      final av = i < aParts.length ? aParts[i] : 0;
-      final bv = i < bParts.length ? bParts[i] : 0;
-      if (av != bv) return av.compareTo(bv);
+    List<int> parts(String value) {
+      final split = value.split('-dev.');
+      return [
+        ...split.first.split('.').map((s) => int.tryParse(s) ?? 0),
+        split.length == 1 ? 10000 : int.tryParse(split.last) ?? 0,
+      ];
     }
-    return 0;
+
+    final left = parts(a);
+    final right = parts(b);
+    for (var i = 0; i < left.length && i < right.length; i++) {
+      if (left[i] != right[i]) return left[i].compareTo(right[i]);
+    }
+    return left.length.compareTo(right.length);
   }
 }

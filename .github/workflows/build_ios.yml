@@ -1,6 +1,12 @@
 name: Build iOS
 
 on:
+  workflow_call:
+    inputs:
+      dev_sha: {type: string, required: true}
+      dev_version: {type: string, required: true}
+      base_version: {type: string, required: true}
+      ios_build: {type: string, required: true}
   workflow_dispatch:
   push:
     tags:
@@ -18,7 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.dev_sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         id: flutter-action
         with:
@@ -52,6 +60,10 @@ jobs:
             exit 1
           fi
 
+      - name: Reserve the next range of development builds
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 .github/scripts/plan_dev.py --check-stable "$GITHUB_REF_NAME"
+
       - name: Run code generation
         run: dart run build_runner build --delete-conflicting-outputs
 
@@ -66,7 +78,17 @@ jobs:
           fi
 
       - name: Build iOS (No Codesign)
-        run: flutter build ios --release --no-codesign
+        env:
+          DEV_VERSION: ${{ inputs.dev_version }}
+          BASE_VERSION: ${{ inputs.base_version }}
+          IOS_BUILD: ${{ inputs.ios_build }}
+        run: |
+          args=()
+          if [[ -n "$DEV_VERSION" ]]; then
+            # Apple bundle versions are numeric. Keep the channel label in Dart.
+            args+=(--build-name="$BASE_VERSION" --build-number="$IOS_BUILD" --dart-define="ECHOES_DEV_VERSION=$DEV_VERSION")
+          fi
+          flutter build ios --release --no-codesign "${args[@]}"
 
       - name: Package IPA (Unsigned)
         run: |
@@ -77,7 +99,8 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v6
         with:
-          name: app-release-ipa-unsigned-${{ steps.version.outputs.name }}
+          name: ${{ inputs.dev_sha && format('dev-{0}-ios', inputs.dev_sha) || format('app-release-ipa-unsigned-{0}', steps.version.outputs.name) }}
+          overwrite: true
           path: app-release-unsigned.ipa
           retention-days: 5
 

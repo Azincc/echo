@@ -10,6 +10,8 @@ import 'package:echoes/providers/download_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:echoes/data/repositories/download_collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -29,14 +31,27 @@ class _QueuePlayer extends TestPlayerNotifier {
   _QueuePlayer() : super(PlayerState());
 
   List<Song> songs = [];
+  int index = 0;
+  bool shuffled = false;
 
   @override
   Future<void> playQueue(
     List<Song> songs, {
     int startIndex = 0,
     bool albumQueue = false,
+    String? sourceLabel,
   }) async {
     this.songs = songs;
+    index = startIndex;
+  }
+
+  @override
+  Future<void> playShuffledQueue(
+    List<Song> songs, {
+    String? sourceLabel,
+  }) async {
+    this.songs = songs;
+    shuffled = true;
   }
 }
 
@@ -137,6 +152,19 @@ void main() {
       when(
         () => downloads.getDownloadedTasks(libraryId: 'A'),
       ).thenAnswer((_) async => [first, second]);
+      SharedPreferences.setMockInitialValues({});
+      await const DownloadCollection(
+        id: '1',
+        name: '通勤',
+        isAlbum: false,
+        songIds: ['second', 'missing', 'first', 'second'],
+      ).save('A');
+      await const DownloadCollection(
+        id: '1',
+        name: '其他库',
+        isAlbum: false,
+        songIds: ['second'],
+      ).save('B');
       final player = _QueuePlayer();
       await tester.pumpWidget(
         ProviderScope(
@@ -182,6 +210,36 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      expect(find.text(missing.title), findsNothing);
+      expect(find.text(otherLibrary.title), findsNothing);
+      await tester.tap(find.text(second.title));
+      expect(player.index, 1);
+      expect(player.songs.map((s) => s.title), [first.title, second.title]);
+      await tester.enterText(find.byType(TextField), 'FIRST');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('随机播放'));
+      expect(player.shuffled, isTrue);
+      expect(player.songs.single.title, first.title);
+      await tester.tap(find.bySemanticsLabel('清空搜索'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播放全部 · 2 首'));
+      expect(player.songs.map((song) => song.title), [
+        first.title,
+        second.title,
+      ]);
+      await tester.tap(find.text('歌单'));
+      await tester.pumpAndSettle();
+      expect(find.text('其他库'), findsNothing);
+      await tester.tap(find.text('通勤'));
+      await tester.pumpAndSettle();
+      expect(find.text('补齐 1 首'), findsOneWidget);
+      await tester.tap(find.text('播放全部 · 3 首'));
+      expect(player.songs.map((s) => s.id), ['second', 'first', 'second']);
+      await tester.tap(find.bySemanticsLabel('返回'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('任务'));
+      await tester.pumpAndSettle();
+      player.songs = [];
       await tapTask(missing);
       expect(find.textContaining('请重新下载'), findsOneWidget);
       expect(player.songs, isEmpty);
@@ -191,12 +249,6 @@ void main() {
       await tapTask(second);
       expect(player.songs.single.title, second.title);
       expect(player.songs.single.artist, second.artist);
-      await tester.tap(find.text('播放当前库已下载歌曲'));
-      await tester.pumpAndSettle();
-      expect(player.songs.map((song) => song.title), [
-        first.title,
-        second.title,
-      ]);
     },
   );
 }

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/design/echo_design.dart';
 
@@ -80,32 +79,11 @@ class _PlayerPaletteTransitionState extends State<PlayerPaletteTransition>
       child: ValueListenableBuilder<EchoMediaVisuals>(
         valueListenable: _displayed,
         child: widget.child,
-        builder: (context, visuals, child) {
-          final themed = EchoMediaColorScope(
-            visuals: visuals,
-            role: widget.role,
-            child: child!,
-          );
-          if (widget.role != EchoMediaSurfaceRole.stage) return themed;
-          final lightInk = visuals.foreground.computeLuminance() > 0.5;
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle(
-              statusBarColor: Colors.transparent,
-              statusBarIconBrightness: lightInk
-                  ? Brightness.light
-                  : Brightness.dark,
-              statusBarBrightness: lightInk
-                  ? Brightness.dark
-                  : Brightness.light,
-              systemNavigationBarColor: visuals.stageBottom,
-              systemNavigationBarDividerColor: Colors.transparent,
-              systemNavigationBarIconBrightness: lightInk
-                  ? Brightness.light
-                  : Brightness.dark,
-            ),
-            child: themed,
-          );
-        },
+        builder: (context, visuals, child) => EchoMediaColorScope(
+          visuals: visuals,
+          role: widget.role,
+          child: child!,
+        ),
       ),
     );
   }

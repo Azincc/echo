@@ -235,7 +235,7 @@ class _SongCollectionState extends ConsumerState<_SongCollection> {
           contentPadding: padding,
           onTap: () => ref
               .read(playerProvider.notifier)
-              .playQueue(order.songs, startIndex: index),
+              .playQueue(order.songs, startIndex: index, sourceLabel: '全部歌曲'),
           onLongPress: () => showSongOptionsSheet(context: context, song: song),
         );
       },

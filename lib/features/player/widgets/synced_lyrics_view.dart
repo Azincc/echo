@@ -21,6 +21,7 @@ class SyncedLyricsView extends ConsumerWidget {
   const SyncedLyricsView({
     super.key,
     required this.lyrics,
+    this.calibrationMs = 0,
     this.activePrimaryColor,
     this.activeSecondaryColor,
     this.inactivePrimaryColor,
@@ -28,6 +29,7 @@ class SyncedLyricsView extends ConsumerWidget {
   });
 
   final StructuredLyrics lyrics;
+  final int calibrationMs;
   final Color? activePrimaryColor;
   final Color? activeSecondaryColor;
   final Color? inactivePrimaryColor;
@@ -40,6 +42,7 @@ class SyncedLyricsView extends ConsumerWidget {
     );
     return SyncedLyricsSurface(
       lyrics: lyrics,
+      calibrationMs: calibrationMs,
       position: position,
       activePrimaryColor: activePrimaryColor,
       activeSecondaryColor: activeSecondaryColor,
@@ -66,6 +69,7 @@ class SyncedLyricsSurface extends StatefulWidget {
   const SyncedLyricsSurface({
     super.key,
     required this.lyrics,
+    this.calibrationMs = 0,
     required this.position,
     required this.onSeek,
     this.onPlayLine,
@@ -76,6 +80,7 @@ class SyncedLyricsSurface extends StatefulWidget {
   });
 
   final StructuredLyrics lyrics;
+  final int calibrationMs;
   final Duration position;
   final Future<void> Function(Duration target) onSeek;
   final Future<void> Function(Duration target)? onPlayLine;
@@ -172,11 +177,13 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     }
   }
 
+  int get _offsetMs => widget.lyrics.offsetMs + widget.calibrationMs;
+
   int _findCurrentLineIndex(int currentMs) {
     final lines = widget.lyrics.lines;
     if (!widget.lyrics.synced || lines.isEmpty) return 0;
 
-    final offset = widget.lyrics.offsetMs;
+    final offset = _offsetMs;
     var low = 0;
     var high = lines.length - 1;
     var result = 0;
@@ -247,9 +254,8 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     _scrollToLine(index ?? _currentIndex);
   }
 
-  Duration _seekTarget(int startMs) => Duration(
-    milliseconds: (startMs + widget.lyrics.offsetMs).clamp(0, 1 << 53).toInt(),
-  );
+  Duration _seekTarget(int startMs) =>
+      Duration(milliseconds: (startMs + _offsetMs).clamp(0, 1 << 53).toInt());
 
   void _seekLine(int index, Duration target, {bool play = false}) {
     HapticFeedback.selectionClick();

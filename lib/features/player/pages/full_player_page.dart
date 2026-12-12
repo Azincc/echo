@@ -10,10 +10,12 @@ import '../../../core/design/echo_design.dart';
 import '../../../data/models/audio_quality.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/lyrics_cover_provider.dart';
+import '../../../providers/lyric_calibration_provider.dart';
 import '../../../providers/palette_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../widgets/full_player_artwork.dart';
 import '../widgets/play_queue_sheet.dart';
+import '../widgets/lyric_calibration_sheet.dart';
 import '../widgets/player_hero_helpers.dart';
 import '../widgets/player_palette_transition.dart';
 import '../widgets/player_scrubber.dart';
@@ -183,9 +185,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
   late final AnimationController _lyricsController;
   late final CurvedAnimation _lyricsProgress;
-  Animation<double> _routeForegroundOpacity =
-      const AlwaysStoppedAnimation<double>(1);
-  CurvedAnimation? _routeForegroundCurvedAnimation;
+  CurvedAnimation? _stageExpansion;
 
   @override
   void initState() {
@@ -211,22 +211,18 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     final stateDuration = motion.resolve(context, motion.state);
     _lyricsController.duration = stateDuration;
 
-    _routeForegroundCurvedAnimation?.dispose();
     final routeAnimation = ModalRoute.of(context)?.animation;
-    if (routeAnimation == null) {
-      _routeForegroundCurvedAnimation = null;
-      _routeForegroundOpacity = const AlwaysStoppedAnimation<double>(1);
-    } else {
-      final foregroundOpacity = CurvedAnimation(
-        parent: routeAnimation,
-        curve: Interval(0.08, 0.82, curve: motion.easeOut),
-        // On pop, fade every non-Hero control out during the first 75% of the
-        // route flight. The flipped curve makes the exit decisive up front and
-        // prevents any foreground control from flashing on the final frame.
-        reverseCurve: Interval(0.25, 1, curve: motion.easeOut.flipped),
-      );
-      _routeForegroundCurvedAnimation = foregroundOpacity;
-      _routeForegroundOpacity = foregroundOpacity;
+    if (_stageExpansion?.parent != routeAnimation) {
+      _stageExpansion?.dispose();
+      // Match the Hero controller, including a drag that reverses to cancel.
+      // Recreating this curve mid-flight would lose its original direction.
+      _stageExpansion = routeAnimation == null
+          ? null
+          : CurvedAnimation(
+              parent: routeAnimation,
+              curve: Curves.fastOutSlowIn,
+              reverseCurve: Curves.fastOutSlowIn.flipped,
+            );
     }
 
     if (context.echoReduceMotion) {
@@ -236,7 +232,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
   @override
   void dispose() {
-    _routeForegroundCurvedAnimation?.dispose();
+    _stageExpansion?.dispose();
     _lyricsProgress.dispose();
     _lyricsController.dispose();
     super.dispose();
@@ -331,6 +327,9 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
   );
 
   void _showSongActions(Song song) {
+    final timingKey = _showLyrics
+        ? ref.read(currentLyricCalibrationKeyProvider)
+        : null;
     final mediaVisuals = ref.read(resolvedCurrentSongMediaVisualsProvider);
     unawaited(
       showSongOptionsSheet(
@@ -341,6 +340,16 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
             : SongOptionsSheetMode.full,
         mediaVisuals: mediaVisuals,
         extraActions: [
+          if (timingKey != null)
+            SongOptionsExtraAction(
+              icon: AppIcons.tune,
+              title: '歌词时间校准',
+              onPressed: () => showLyricCalibrationSheet(
+                context: context,
+                timingKey: timingKey,
+                visuals: mediaVisuals,
+              ),
+            ),
           SongOptionsExtraAction(
             icon: AppIcons.timer,
             title: '睡眠定时器',
@@ -414,6 +423,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
     final visuals = ref.watch(resolvedCurrentSongMediaVisualsProvider);
     final subtitle = _buildSubtitle(currentSong);
+    final expansion = _stageExpansion ?? kAlwaysCompleteAnimation;
     return PlayerPaletteTransition(
       visuals: visuals,
       role: EchoMediaSurfaceRole.stage,
@@ -431,6 +441,9 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
                   Positioned.fill(
                     child: Hero(
                       tag: playerBackgroundHeroTag,
+                      createRectTween: playerBackgroundRectTween,
+                      placeholderBuilder: (_, _, child) =>
+                          playerStagePlaceholder(expansion, child),
                       transitionOnUserGestures: true,
                       flightShuttleBuilder:
                           playerBackgroundFlightShuttleBuilder,
@@ -440,7 +453,11 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
                       ),
                     ),
                   ),
-                  _buildRouteForeground(
+                  FadeTransition(
+                    key: const ValueKey('full_player_foreground_transition'),
+                    opacity: expansion.drive(
+                      CurveTween(curve: playerStageFade),
+                    ),
                     child: SafeArea(
                       child: LayoutBuilder(
                         builder: (context, constraints) {
@@ -467,31 +484,6 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
           );
         },
       ),
-    );
-  }
-
-  Widget _buildRouteForeground({required Widget child}) {
-    final routeAnimation = ModalRoute.of(context)?.animation;
-    return ValueListenableBuilder<bool>(
-      valueListenable: Navigator.of(context).userGestureInProgressNotifier,
-      child: child,
-      builder: (context, inGesture, foreground) {
-        final interactive =
-            inGesture && routeAnimation != null && !context.echoReduceMotion;
-        return SlideTransition(
-          position: interactive
-              ? Tween(
-                  begin: const Offset(0, .18),
-                  end: Offset.zero,
-                ).animate(routeAnimation)
-              : const AlwaysStoppedAnimation(Offset.zero),
-          child: FadeTransition(
-            key: const ValueKey<String>('full_player_foreground_transition'),
-            opacity: interactive ? routeAnimation : _routeForegroundOpacity,
-            child: foreground,
-          ),
-        );
-      },
     );
   }
 
@@ -1080,18 +1072,7 @@ class _PlayerTopBar extends StatelessWidget {
             Expanded(
               child: SleepTimerPlayerStatus(
                 onPressed: onOpenSleepTimer,
-                inactive: Semantics(
-                  header: true,
-                  child: Text(
-                    '正在播放',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: context.echoTypography.label.copyWith(
-                      color: context.echoColors.ink,
-                    ),
-                  ),
-                ),
+                inactive: const _PlayerQueueTitle(),
               ),
             ),
             _PlayerIconButton(
@@ -1101,6 +1082,72 @@ class _PlayerTopBar extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Keep the centre of the existing bar useful without adding another control.
+class _PlayerQueueTitle extends ConsumerWidget {
+  const _PlayerQueueTitle();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (source, index, length, back) = ref.watch(
+      playerProvider.select(
+        (s) => (
+          s.sourceLabel,
+          s.currentIndex,
+          s.queue.length,
+          s.isPreviewSession ? s.restoreLabel : null,
+        ),
+      ),
+    );
+    final style = context.echoTypography.label.copyWith(
+      color: context.echoColors.ink,
+    );
+    if (source.isEmpty || length == 0) {
+      return Semantics(
+        header: true,
+        child: Text(
+          '正在播放',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: style,
+        ),
+      );
+    }
+    return EchoPressable(
+      semanticLabel: back == null
+          ? '$source，第 ${index + 1} 首，共 $length 首，打开播放队列'
+          : '结束试听，返回$back',
+      onPressed: () => back == null
+          ? unawaited(showPlayQueueSheet(context: context))
+          : unawaited(ref.read(playerProvider.notifier).restorePreviousQueue()),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (back != null) ...[
+            Icon(AppIcons.back, size: 16, color: context.echoColors.ink),
+            SizedBox(width: context.echoSpacing.xxs),
+          ],
+          Flexible(
+            child: Text(
+              back == null ? source : '返回 $back',
+              style: style,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (back == null && length > 1)
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('  ${index + 1} / $length', style: style),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1129,8 +1176,13 @@ class _PlayerLyricsPane extends ConsumerWidget {
             description: '当前曲目没有可用的歌词内容。',
           );
         }
+        final timingKey = ref.watch(currentLyricCalibrationKeyProvider);
+        final calibration = timingKey == null
+            ? 0
+            : ref.watch(lyricCalibrationProvider(timingKey)).valueOrNull ?? 0;
         return SyncedLyricsView(
           lyrics: bestLyrics,
+          calibrationMs: calibration,
           activePrimaryColor: context.echoColors.ink,
           activeSecondaryColor: context.echoColors.ink,
           inactivePrimaryColor: context.echoColors.muted,
@@ -1720,6 +1772,12 @@ class _FullPlayerDismissSurfaceState extends State<_FullPlayerDismissSurface> {
     super.dispose();
   }
 
+  void _cancelDrag() {
+    if (!_ownsDrag) return;
+    _ownsDrag = false;
+    widget.route.endDrag(dismiss: false);
+  }
+
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -1740,11 +1798,7 @@ class _FullPlayerDismissSurfaceState extends State<_FullPlayerDismissSurface> {
         widget.onDistanceChanged(next);
         widget.route.updateDrag(next, height);
       },
-      onVerticalDragCancel: () {
-        if (!_ownsDrag) return;
-        _ownsDrag = false;
-        widget.route.endDrag(dismiss: false);
-      },
+      onVerticalDragCancel: _cancelDrag,
       onVerticalDragEnd: (details) {
         if (!_ownsDrag) return;
         _ownsDrag = false;
@@ -1760,7 +1814,13 @@ class _FullPlayerDismissSurfaceState extends State<_FullPlayerDismissSurface> {
               : distance >= threshold,
         );
       },
-      child: widget.child,
+      // After the recognizer wins, pointer cancellation also calls onEnd.
+      // Cancel first so crossing the distance threshold cannot commit a pop.
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerCancel: (_) => _cancelDrag(),
+        child: widget.child,
+      ),
     );
   }
 }

@@ -11,6 +11,7 @@ import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
+import '../../discover/widgets/home_pins.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import '../widgets/album_options_sheet.dart';
 import '../widgets/media_detail_components.dart';
@@ -80,6 +81,7 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
               ? const MediaDetailLoadingView(circularArtwork: true)
               : null,
           actions: <Widget>[
+            if (artist != null) HomePinButton(pin: HomePin.artist(artist)),
             EchoIconButton(
               icon: AppIcons.info,
               label: '歌曲来源说明',
@@ -129,7 +131,10 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
                             ? null
                             : () => ref
                                   .read(playerProvider.notifier)
-                                  .playQueue(songs),
+                                  .playQueue(
+                                    songs,
+                                    sourceLabel: '歌手 · ${artist.name}',
+                                  ),
                       ),
                     ),
                     if (loadFailed)
@@ -241,6 +246,7 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
                             .playQueue(
                               topSongs,
                               startIndex: queueIndex < 0 ? index : queueIndex,
+                              sourceLabel: '热门歌曲 · $artistName',
                             );
                       },
                       onLongPress: () => showSongOptionsSheet(
@@ -275,7 +281,9 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
           actionLabel: songs.isEmpty ? null : '播放全部',
           onAction: songs.isEmpty
               ? null
-              : () => ref.read(playerProvider.notifier).playQueue(songs),
+              : () => ref
+                    .read(playerProvider.notifier)
+                    .playQueue(songs, sourceLabel: '歌手 · $artistName'),
           padding: EdgeInsets.fromLTRB(
             context.echoSpacing.md,
             context.echoSpacing.lg,
@@ -308,7 +316,11 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
               variant: SongListItemVariant.standard,
               onTap: () => ref
                   .read(playerProvider.notifier)
-                  .playQueue(songs, startIndex: index),
+                  .playQueue(
+                    songs,
+                    startIndex: index,
+                    sourceLabel: '歌手 · $artistName',
+                  ),
               onLongPress: () =>
                   showSongOptionsSheet(context: context, song: song),
             );

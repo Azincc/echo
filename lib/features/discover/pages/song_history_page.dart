@@ -55,7 +55,7 @@ class SongHistoryPage extends ConsumerWidget {
                 song: song,
                 onPressed: () => ref
                     .read(playerProvider.notifier)
-                    .playQueue(songs, startIndex: index),
+                    .playQueue(songs, startIndex: index, sourceLabel: '单曲历史'),
                 onOpenActions: () =>
                     showSongOptionsSheet(context: context, song: song),
               );

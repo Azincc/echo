@@ -11,6 +11,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
+import '../../../providers/song_history_provider.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../player/widgets/song_options_sheet.dart';
@@ -97,6 +98,14 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
           final albumQueue =
               _sortOption == SongSortOption.defaultOrder ||
               listEquals(songs, detail?.songs);
+          void playFrom(int index) => ref
+              .read(playerProvider.notifier)
+              .playQueue(
+                songs,
+                startIndex: index,
+                albumQueue: albumQueue,
+                sourceLabel: '专辑 · ${album.name}',
+              );
           final compact =
               MediaQuery.sizeOf(context).width < context.echoBreakpoints.medium;
           return Align(
@@ -113,17 +122,13 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                           : songs.length,
                       titleKey: titleKey,
                       heroTag: widget.heroTag,
-                      onPlay: songs.isEmpty
-                          ? null
-                          : () => ref
-                                .read(playerProvider.notifier)
-                                .playQueue(songs, albumQueue: albumQueue),
+                      onPlay: songs.isEmpty ? null : () => playFrom(0),
                       onToggleStarred: detail == null
                           ? null
                           : () => _toggleStarred(album),
                       onDownload: songs.isEmpty
                           ? null
-                          : () => _downloadAlbum(songs),
+                          : () => _downloadAlbum(album, songs),
                     ),
                   ),
                   if (detail == null)
@@ -145,18 +150,28 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                         ),
                       ),
                     SliverToBoxAdapter(
-                      child: EchoSectionHeader(
-                        title: '曲目',
-                        description: songs.isEmpty
-                            ? '这张专辑暂时没有可播放曲目'
-                            : '${songs.length} 首 · ${_sortOption.label}',
-                        padding: EdgeInsets.fromLTRB(
-                          context.echoSpacing.md,
-                          compact
-                              ? context.echoSpacing.sm
-                              : context.echoSpacing.lg,
-                          context.echoSpacing.md,
-                          context.echoSpacing.xs,
+                      child: Consumer(
+                        builder: (context, ref, _) => EchoSectionHeader(
+                          title: '曲目',
+                          trailing: albumQueue && songs.length > 1
+                              ? _lastHeardTrack(
+                                  ref,
+                                  albumId: album.id,
+                                  songs: songs,
+                                  onPlay: playFrom,
+                                )
+                              : null,
+                          description: songs.isEmpty
+                              ? '这张专辑暂时没有可播放曲目'
+                              : '${songs.length} 首 · ${_sortOption.label}',
+                          padding: EdgeInsets.fromLTRB(
+                            context.echoSpacing.md,
+                            compact
+                                ? context.echoSpacing.sm
+                                : context.echoSpacing.lg,
+                            context.echoSpacing.md,
+                            context.echoSpacing.xs,
+                          ),
                         ),
                       ),
                     ),
@@ -177,13 +192,7 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                             song: song,
                             index: index,
                             variant: SongListItemVariant.albumTrack,
-                            onTap: () => ref
-                                .read(playerProvider.notifier)
-                                .playQueue(
-                                  songs,
-                                  startIndex: index,
-                                  albumQueue: albumQueue,
-                                ),
+                            onTap: () => playFrom(index),
                             onLongPress: () => showSongOptionsSheet(
                               context: context,
                               song: song,
@@ -247,20 +256,57 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
     }
   }
 
-  Future<void> _downloadAlbum(List<Song> songs) async {
+  Future<void> _downloadAlbum(Album album, List<Song> songs) async {
     final libraryId = ref.read(authStateProvider).currentLibrary?.id ?? '';
     if (libraryId.isEmpty) return;
 
     await ref
         .read(downloadServiceProvider)
-        .enqueueBatch(songs, libraryId: libraryId);
+        .enqueueAlbum(
+          songs,
+          libraryId: libraryId,
+          albumId: album.id,
+          name: album.name,
+        );
     if (mounted) {
       ToastNotifier.show(
-        '已添加 ${songs.length} 首歌曲到下载队列',
+        '已添加 ${songs.length} 首歌曲到本机下载队列',
         kind: EchoMessageKind.success,
       );
     }
   }
+}
+
+/// Derive a track bookmark from successful plays in this library. A sorted
+/// view or a stale track ID must not suggest the wrong track number.
+Widget? _lastHeardTrack(
+  WidgetRef ref, {
+  required String albumId,
+  required List<Song> songs,
+  required ValueChanged<int> onPlay,
+}) {
+  final libraryId = ref.watch(
+    authStateProvider.select((s) => s.currentLibrary?.id),
+  );
+  if (libraryId == null) return null;
+  final recentId = ref.watch(
+    songHistoryProvider(libraryId).select(
+      (history) => history.valueOrNull
+          ?.where((s) => s.albumId == albumId)
+          .firstOrNull
+          ?.id,
+    ),
+  );
+  final active = ref.watch(playerProvider.select((s) => s.currentSong?.id));
+  if (recentId == null || recentId == active) return null;
+  final index = songs.indexWhere((s) => s.id == recentId);
+  if (index < 0) return null;
+  return EchoButton.ghost(
+    label: '上次听到第 ${index + 1} 首',
+    leadingIcon: AppIcons.play,
+    semanticLabel: '从上次听到的第 ${index + 1} 首开始播放，${songs[index].title}',
+    onPressed: () => onPlay(index),
+  );
 }
 
 class _AlbumIdentityHeader extends StatelessWidget {
@@ -507,7 +553,7 @@ class _AlbumActions extends StatelessWidget {
         ),
         EchoIconButton(
           icon: AppIcons.downloadOutline,
-          label: '下载专辑',
+          label: '保存专辑到本机',
           onPressed: onDownload,
         ),
       ],

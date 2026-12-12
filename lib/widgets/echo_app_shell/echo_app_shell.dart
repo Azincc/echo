@@ -16,6 +16,8 @@ class EchoAppShell extends StatelessWidget {
     this.showNavigation = true,
     this.networkStatus = EchoNetworkStatus.online,
     this.networkActionLabel = '重试',
+    this.offlineSongCount,
+    this.onOpenDownloads,
     this.onNetworkRetry,
     this.onNetworkDismiss,
   });
@@ -29,6 +31,8 @@ class EchoAppShell extends StatelessWidget {
   final bool showNavigation;
   final EchoNetworkStatus networkStatus;
   final String networkActionLabel;
+  final int? offlineSongCount;
+  final VoidCallback? onOpenDownloads;
   final VoidCallback? onNetworkRetry;
   final VoidCallback? onNetworkDismiss;
 
@@ -40,6 +44,8 @@ class EchoAppShell extends StatelessWidget {
     final networkStatusBar = EchoNetworkStatusBar(
       status: networkStatus,
       actionLabel: networkActionLabel,
+      onOpenDownloads: onOpenDownloads,
+      offlineSongCount: offlineSongCount,
       onRetry: onNetworkRetry,
       onDismiss: onNetworkDismiss,
       includeBottomSafeArea:

@@ -568,6 +568,200 @@ void main() {
     );
   }
 
+  group('queue playback', () {
+    late ProviderContainer container;
+    late PlayerNotifier player;
+    late MockStreamHandlerEventSink events;
+    final seeks = <Duration>[];
+    final album = List.generate(
+      8,
+      (index) => Song(
+        id: 'track-$index',
+        title: 'Track $index',
+        duration: 180,
+        album: 'Test',
+        albumId: 'album',
+        track: index + 1,
+      ),
+    );
+    PlayerState current() => container.read(playerProvider);
+    Song preview(String id) => Song(
+      id: id,
+      title: id,
+      isPreview: true,
+      previewSource: 'test',
+      previewTrackId: id,
+      previewStreamUrl: 'https://preview.test/$id.mp3',
+    );
+    void completeTrack() {
+      events.success({
+        'processingState': 4,
+        'updateTime': DateTime.now().millisecondsSinceEpoch,
+        'updatePosition': 180000000,
+        'bufferedPosition': 180000000,
+        'duration': 180000000,
+        'currentIndex': 0,
+      });
+    }
+
+    Future<void> until(bool Function() condition) async {
+      for (var i = 0; i < 100; i++) {
+        if (condition()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('expected queue transition, got ${current().currentSong?.id}');
+    }
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      seeks.clear();
+      _installDecoder(
+        (_) {},
+        onListen: (sink) => events = sink,
+        onSeek: seeks.add,
+      );
+      container = (await _openStreamingPlayer(
+        () => NetworkType.wifi,
+      )).container;
+      player = container.read(playerProvider.notifier);
+      await container.pump();
+      await player.playQueue(album, startIndex: 4, albumQueue: true);
+    });
+
+    test(
+      'two previews auto-return to the original album, playhead and next row',
+      () async {
+        const mark = Duration(minutes: 2, seconds: 13);
+        await player.seek(mark);
+        await player.playPreviewSong(preview('first'));
+        expect(current().isPreviewSession, isTrue);
+        await player.playPreviewSong(preview('second'));
+        expect(current().currentSong?.id, 'second');
+        expect(current().restoreLabel, '专辑 · Test');
+        seeks.clear();
+        completeTrack();
+        await until(
+          () => current().currentSong == album[4] && current().isPlaying,
+        );
+        expect(current().queue, album);
+        expect(current().albumQueue, isTrue);
+        expect(current().restoreLabel, isNull);
+        expect(seeks.single.inSeconds, 133);
+        await player.next();
+        expect(current().currentSong, album[5]);
+      },
+    );
+
+    test(
+      'restoration respects pauses both before and during interruption',
+      () async {
+        await player.pause();
+        await player.playQueue([album.last], sourceLabel: '搜索');
+        expect(current().sourceLabel, '搜索');
+        expect(current().restoreLabel, '专辑 · Test');
+        await player.restorePreviousQueue();
+        expect(current().isPlaying, isFalse);
+        expect(current().currentSong, album[4]);
+        await player.play();
+        await player.playPreviewSong(preview('single'));
+        await player.pause();
+        await player.restorePreviousQueue();
+        expect(current().isPlaying, isFalse);
+        expect(current().currentSong, album[4]);
+        expect(current().queue, album);
+      },
+    );
+
+    test(
+      'first library insertion during preview creates a durable follow-up queue',
+      () async {
+        await player.pause();
+        while (current().queue.isNotEmpty) {
+          player.removeFromQueue(current().queue.length - 1);
+        }
+        await player.playPreviewSong(preview('first'));
+        await player.playNext(album.first);
+        player.addToQueue(album.last);
+        expect(current().queue.single.isPreview, isTrue);
+        completeTrack();
+        await until(
+          () => current().currentSong == album.first && current().isPlaying,
+        );
+        expect(current().queue, [album.first, album.last]);
+        expect(current().isPreviewSession, isFalse);
+        await player.setPlaybackMode(PlaybackMode.repeatOne);
+        await player.playNext(album[2]);
+        completeTrack();
+        await until(
+          () => current().currentSong == album[2] && current().isPlaying,
+        );
+        expect(player.playbackMode, PlaybackMode.repeatOne);
+      },
+    );
+
+    test(
+      'shuffle runs once per row, follows history, and restores album order',
+      () async {
+        await player.setShuffleEnabled(true);
+        final round = current().queue;
+        expect(round.first, album[4]);
+        expect(round.toSet(), album.toSet());
+        for (final song in round.skip(1)) {
+          await player.next();
+          expect(current().currentSong, song);
+        }
+        await player.next();
+        final first = current().currentSong;
+        expect(first, isNot(round.last));
+        await player.previous();
+        expect(current().currentSong, round.last);
+        await player.next();
+        expect(current().currentSong, first);
+        await player.setShuffleEnabled(false);
+        expect(current().currentSong, first);
+        expect(current().queue, album);
+        expect(current().currentIndex, album.indexOf(first!));
+        expect(current().prefersAlbumGain, isTrue);
+      },
+    );
+
+    test(
+      'FIFO insertion and undo preserve actual ordering and sleep deadline',
+      () async {
+        await player.setShuffleEnabled(true);
+        final round = current().queue;
+        player.setSleepTimer(const Duration(minutes: 30));
+        final deadline = current().sleepTimer.deadlineAt;
+        await player.playNext(album.first);
+        await player.playNext(album.last);
+        player.addToQueue(album[3]);
+        final undo = player.removeQueueItemWithUndo(1);
+        expect(current().queue[1], album.last);
+        undo!();
+        expect(current().queue.last, album[3]);
+        for (final song in [album.first, album.last, round[1]]) {
+          await player.next();
+          expect(current().currentSong, song);
+        }
+        await player.clearQueue();
+        expect(current().queue, [
+          round.first,
+          album.first,
+          album.last,
+          round[1],
+        ]);
+        expect(current().sleepTimer.deadlineAt, deadline);
+        player.setStopAfterQueue(true);
+        completeTrack();
+        await until(() => !current().isPlaying);
+        expect(current().currentIndex, 3);
+        expect(current().currentSong, round[1]);
+      },
+    );
+  });
+
   test('stalled network buffering resumes the song at its playhead', () async {
     SharedPreferences.setMockInitialValues({});
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;

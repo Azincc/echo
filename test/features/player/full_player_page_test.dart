@@ -547,12 +547,14 @@ void main() {
 
       await tester.tap(find.bySemanticsLabel('收起播放器'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 90));
+      await tester.pump(const Duration(milliseconds: 24));
 
       final fade = tester.widget<FadeTransition>(foreground);
       expect(fade.opacity.value, greaterThan(0));
       expect(fade.opacity.value, lessThan(1));
       expect(find.byType(ProgressBar), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 66));
+      expect(tester.widget<FadeTransition>(foreground).opacity.value, 0);
 
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayerPage), findsNothing);
@@ -581,16 +583,34 @@ void main() {
       await tester.pumpAndSettle();
       final cover = find.byKey(const ValueKey('full_player_cover'));
       final route = ModalRoute.of(tester.element(cover))!;
+      final subtitle = find.text('${song.artist} · ${song.album}');
+      final paragraphSize = tester.getSize(subtitle);
       final gesture = await tester.startGesture(tester.getCenter(cover));
       await gesture.moveBy(const Offset(0, 60));
       await tester.pump();
       expect(route.animation!.value, inExclusiveRange(.8, 1));
+      final backdrop = find.byKey(const ValueKey('player-background-flight'));
+      final foreground = find.byKey(
+        const ValueKey('full_player_foreground_transition'),
+      );
+      double opacity() =>
+          tester.widget<FadeTransition>(foreground).opacity.value;
+      expect(tester.getTopLeft(backdrop).dy, 0);
+      expect(opacity(), inExclusiveRange(0, 1));
       expect(
-        find.byKey(const ValueKey('player-background-flight')),
+        find.descendant(of: foreground, matching: find.text('正在播放')),
         findsOneWidget,
       );
+
+      await gesture.moveBy(const Offset(0, 160));
+      await tester.pump();
+      expect(tester.getTopLeft(backdrop).dy, greaterThan(0));
+      expect(opacity(), 0);
+      // The multiline paragraph scales in paint, not by rewrapping lines.
+      expect(tester.getSize(subtitle), paragraphSize);
       await gesture.cancel();
       await tester.pumpAndSettle();
+      expect(opacity(), 1);
       expect(route.animation!.value, 1);
       expect(route.navigator!.userGestureInProgress, isFalse);
       expect(find.bySemanticsLabel('收起播放器'), findsOneWidget);
@@ -602,6 +622,48 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Hero lands on the current mini title after a track change', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final notifier = TestPlayerNotifier(initialState());
+    await tester.pumpWidget(
+      providerApp(
+        notifier: notifier,
+        disableAnimations: false,
+        home: const Scaffold(
+          body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+        ),
+      ),
+    );
+    final track = find.byKey(const Key('mini-player-track'));
+    final title = find.descendant(
+      of: track,
+      matching: find.byWidgetPredicate(
+        (w) => w is Hero && w.tag == playerTitleHeroTag,
+      ),
+    );
+    final oldWidth = tester.getSize(title).width;
+    await tester.tap(track);
+    await tester.pumpAndSettle();
+    await notifier.skipToQueueItem(1);
+    await tester.pumpAndSettle();
+
+    final cover = find.byKey(const ValueKey('full_player_cover'));
+    final drag = await tester.startGesture(tester.getCenter(cover));
+    await drag.moveBy(const Offset(0, 400));
+    await tester.pump();
+    final landing = tester.getRect(title);
+    expect(landing.width, lessThan(oldWidth));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsNothing);
+    expect(tester.getRect(title), landing);
+  });
 
   testWidgets(
     'pressing back or removing FullPlayerRoute mid-drag keeps root touch responsive',

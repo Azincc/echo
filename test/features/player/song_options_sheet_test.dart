@@ -139,7 +139,8 @@ void main() {
 
     expect(find.text('红心'), findsOneWidget);
     expect(find.text('添加到歌单'), findsOneWidget);
-    expect(find.text('下载'), findsOneWidget);
+    expect(find.text('保存到本机'), findsOneWidget);
+    expect(find.text('加入队尾'), findsOneWidget);
     expect(find.text('歌手：Artist name'), findsOneWidget);
     expect(find.text('专辑：Album name'), findsOneWidget);
     expect(hostContext.mounted, isTrue);
@@ -264,11 +265,11 @@ void main() {
 
       expect(find.text('试听歌曲操作'), findsOneWidget);
       expect(find.text('下一曲播放'), findsOneWidget);
-      expect(find.text('添加到离线下载队列'), findsOneWidget);
+      expect(find.text('导入到我的曲库'), findsOneWidget);
       expect(find.text('远程试听 · netease'), findsOneWidget);
       expect(find.text('红心'), findsNothing);
       expect(find.text('添加到歌单'), findsNothing);
-      expect(find.text('下载'), findsNothing);
+      expect(find.text('保存到本机'), findsNothing);
 
       await tester.tap(find.text('下一曲播放'));
       await tester.pumpAndSettle();

@@ -1,10 +1,60 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/design/echo_design.dart';
 import 'player_palette_transition.dart';
 
 /// The two spatial states used by the shared player background Hero.
 enum EchoPlayerBackdropMode { mini, stage }
+
+// The shuttle paints above the page. Keep it full-bleed for the short handoff
+// to the real stage, so no part of the toolbar can peek out above its edge.
+const _stageEdge = .94;
+const _stageOverlap = .96;
+const playerStageFade = Interval(_stageEdge, 1, curve: Curves.easeOut);
+
+RectTween playerBackgroundRectTween(Rect? begin, Rect? end) =>
+    _BackdropRectTween(begin: begin ?? Rect.zero, end: end ?? Rect.zero);
+
+class _BackdropRectTween extends RectTween {
+  _BackdropRectTween({super.begin, super.end});
+
+  @override
+  Rect? lerp(double t) {
+    final expanding = begin!.height < end!.height;
+    final stage = expanding ? t : 1 - t;
+    final progress = (stage / _stageEdge).clamp(0.0, 1.0);
+    return super.lerp(expanding ? progress : 1 - progress);
+  }
+}
+
+/// Keep the real backdrop below the controls until the overlay is opaque.
+Widget playerStagePlaceholder(Animation<double> expansion, Widget backdrop) {
+  return FadeTransition(
+    opacity: expansion.drive(
+      CurveTween(curve: const Interval(_stageEdge, _stageOverlap)),
+    ),
+    child: backdrop,
+  );
+}
+
+// Attach system icon contrast to the painted surface, not the transparent
+// route. As the card shrinks, the exposed bars belong to the page below it.
+Widget _stageChrome(EchoMediaVisuals visuals, Widget child) {
+  final lightInk = visuals.foreground.computeLuminance() > .5;
+  final icons = lightInk ? Brightness.light : Brightness.dark;
+  return AnnotatedRegion<SystemUiOverlayStyle>(
+    value: SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: icons,
+      statusBarBrightness: lightInk ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: visuals.stageBottom,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness: icons,
+    ),
+    child: child,
+  );
+}
 
 /// Artwork-derived background shared by MiniPlayer and the full player.
 ///
@@ -34,29 +84,21 @@ class EchoPlayerBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = context.echoRadii.surface.topLeft.x;
     final palette = PlayerPaletteTransition.paletteOf(context);
-    if (palette == null) {
-      return DecoratedBox(
-        decoration: _PlayerBackdropSpec(
-          visuals: visuals,
-          mode: mode,
-          radius: radius,
-        ).decoration,
+    Widget surface(BuildContext context, EchoMediaVisuals frame) {
+      final backdrop = DecoratedBox(
+        decoration: decorationFor(context, frame),
         child: const SizedBox.expand(),
       );
+      return mode == EchoPlayerBackdropMode.stage
+          ? _stageChrome(frame, backdrop)
+          : backdrop;
     }
+
+    if (palette == null) return surface(context, visuals);
     return ValueListenableBuilder<EchoMediaVisuals>(
       valueListenable: palette,
-      child: const SizedBox.expand(),
-      builder: (_, frame, child) => DecoratedBox(
-        decoration: _PlayerBackdropSpec(
-          visuals: frame,
-          mode: mode,
-          radius: radius,
-        ).decoration,
-        child: child,
-      ),
+      builder: (context, frame, _) => surface(context, frame),
     );
   }
 }
@@ -64,8 +106,8 @@ class EchoPlayerBackdrop extends StatelessWidget {
 /// Interpolates the MiniPlayer background into the player stage on the route's
 /// single Hero timeline.
 ///
-/// Start at the actual departing colour, including an interrupted palette
-/// fade, and converge on the destination's displayed gradient as it evolves.
+/// Follow both displayed palettes: an artwork update may still be animating
+/// on the departing stage when a drag starts or reverses.
 Widget playerBackgroundFlightShuttleBuilder(
   BuildContext flightContext,
   Animation<double> animation,
@@ -86,47 +128,47 @@ Widget playerBackgroundFlightShuttleBuilder(
 
   final fromRadius = fromHeroContext.echoRadii.surface.topLeft.x;
   final toRadius = toHeroContext.echoRadii.surface.topLeft.x;
-  final startPalette =
-      PlayerPaletteTransition.paletteOf(fromHeroContext)?.value ??
-      fromBackdrop.visuals;
+  final source = PlayerPaletteTransition.paletteOf(fromHeroContext);
   final destination = PlayerPaletteTransition.paletteOf(toHeroContext);
-  final start = _PlayerBackdropSpec(
-    visuals: startPalette,
-    mode: fromBackdrop.mode,
-    radius: fromRadius,
-  ).decoration;
-  var targetPalette = destination?.value ?? toBackdrop.visuals;
-  var end = _PlayerBackdropSpec(
-    visuals: targetPalette,
-    mode: toBackdrop.mode,
-    radius: toRadius,
-  ).decoration;
-
-  return AnimatedBuilder(
-    animation: Listenable.merge([animation, destination]),
+  final push = flightDirection == HeroFlightDirection.push;
+  final stageHero = push ? toHero : fromHero;
+  final shuttle = AnimatedBuilder(
+    animation: Listenable.merge([animation, source, destination]),
     builder: (context, child) {
-      final progress = flightDirection == HeroFlightDirection.push
-          ? animation.value
-          : 1 - animation.value;
-      // A new palette may arrive before landing. Its surfaces already carry
-      // the foreground and control contrast resolved by EchoMediaVisuals.
-      final palette = destination?.value ?? toBackdrop.visuals;
-      if (!identical(palette, targetPalette)) {
-        targetPalette = palette;
-        end = _PlayerBackdropSpec(
-          visuals: palette,
-          mode: toBackdrop.mode,
-          radius: toRadius,
-        ).decoration;
-      }
-      return RepaintBoundary(
-        child: DecoratedBox(
-          key: const ValueKey<String>('player-background-flight'),
-          decoration: BoxDecoration.lerp(start, end, progress)!,
-          child: const SizedBox.expand(),
+      final progress = push ? animation.value : 1 - animation.value;
+      final from = source?.value ?? fromBackdrop.visuals;
+      final to = destination?.value ?? toBackdrop.visuals;
+      final start = _PlayerBackdropSpec(
+        visuals: from,
+        mode: fromBackdrop.mode,
+        radius: fromRadius,
+      ).decoration;
+      final end = _PlayerBackdropSpec(
+        visuals: to,
+        mode: toBackdrop.mode,
+        radius: toRadius,
+      ).decoration;
+      return _stageChrome(
+        push ? to : from,
+        RepaintBoundary(
+          child: DecoratedBox(
+            key: const ValueKey<String>('player-background-flight'),
+            decoration: BoxDecoration.lerp(start, end, progress)!,
+            child: const SizedBox.expand(),
+          ),
         ),
       );
     },
+  );
+  if (stageHero.placeholderBuilder == null) return shuttle;
+  return FadeTransition(
+    opacity: animation.drive(
+      Tween(
+        begin: 1.0,
+        end: 0.0,
+      ).chain(CurveTween(curve: const Interval(_stageOverlap, 1))),
+    ),
+    child: shuttle,
   );
 }
 

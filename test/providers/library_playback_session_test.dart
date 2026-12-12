@@ -51,6 +51,7 @@ void main() {
       await LocalStorage.savePlaybackSession('a', {
         ...session('Song A', 35),
         'albumQueue': true,
+        'previous': {...session('Earlier', 88), 'sourceLabel': 'My album'},
       });
       await LocalStorage.savePlaybackSession('b', session('Song B', 58));
       final a = MusicLibrary(
@@ -98,6 +99,7 @@ void main() {
       final container = open();
       final first = await waitFor(container, 'Song A');
       expect(first.currentIndex, 1);
+      expect(first.restoreLabel, 'My album');
       expect(first.isPlaying, isFalse);
       expect(first.albumQueue, isTrue);
       expect(first.position.inSeconds, 35);
@@ -112,6 +114,7 @@ void main() {
       final second = await waitFor(container, 'Song B');
       expect(second.position.inSeconds, 58);
       expect(second.albumQueue, isFalse);
+      expect(second.restoreLabel, isNull);
       await container
           .read(playerProvider.notifier)
           .seek(const Duration(seconds: 67));
@@ -133,6 +136,7 @@ void main() {
       addTearDown(restarted.dispose);
       final afterReorder = await waitFor(restarted, 'Song A');
       expect(afterReorder.albumQueue, isFalse);
+      expect(afterReorder.restoreLabel, 'My album');
       expect(afterReorder.position.inSeconds, 44);
       expect(afterReorder.currentIndex, 2);
       expect(afterReorder.queue.map((song) => song.title), [
@@ -182,6 +186,26 @@ void main() {
       expect(restored.isPlaying, isFalse);
     },
   );
+
+  test('progress updates never attach to another queue revision', () async {
+    SharedPreferences.setMockInitialValues({});
+    await LocalStorage.savePlaybackSession('a', {
+      ...session('A', 3),
+      'revision': 2,
+    });
+    await LocalStorage.savePlaybackProgress(
+      'a',
+      revision: 2,
+      positionMs: 9000,
+      playing: false,
+    );
+    expect((await LocalStorage.getPlaybackSession('a'))?['positionMs'], 9000);
+    await LocalStorage.savePlaybackSession('a', {
+      ...session('B', 6),
+      'revision': 3,
+    });
+    expect((await LocalStorage.getPlaybackSession('a'))?['positionMs'], 6000);
+  });
 
   test(
     'upgrade preserves unassigned data and migrates only a library-tagged session',

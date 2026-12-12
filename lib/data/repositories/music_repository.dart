@@ -173,6 +173,15 @@ class MusicRepository {
     }
   }
 
+  Future<List<Song>> getSimilarSongs(String songId) async {
+    final response = await _apiClient.get(
+      ApiConstants.getSimilarSongs,
+      queryParameters: {'id': songId, 'count': '20'},
+    );
+    final rows = response['similarSongs2']?['song'] as List? ?? const [];
+    return rows.whereType<Map<String, dynamic>>().map(Song.fromJson).toList();
+  }
+
   /// 获取随机歌曲
   Future<List<Song>> getRandomSongs({
     int? size,

@@ -12,6 +12,7 @@ import '../../../providers/download_provider.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
+import '../../../providers/home_pins_provider.dart';
 import '../../../widgets/echo_artwork.dart';
 import '../../settings/pages/app_settings_page.dart';
 import '../widgets/library_assets_section.dart';
@@ -260,12 +261,14 @@ class _LibraryPlaylistsSectionState
 
     try {
       await ref.read(ensureActiveAddressProvider)();
+      final pins = ref.read(currentHomePinsProvider.notifier);
       await repository.updatePlaylist(
         playlistId: playlist.id,
         name: formResult.name,
         comment: formResult.comment,
         public: formResult.isPublic,
       );
+      pins.updatePlaylist(playlist.id, name: formResult.name);
       ref.invalidate(playlistsProvider);
       ref.invalidate(playlistDetailProvider(playlist.id));
       if (context.mounted) {
@@ -298,7 +301,9 @@ class _LibraryPlaylistsSectionState
 
     try {
       await ref.read(ensureActiveAddressProvider)();
+      final pins = ref.read(currentHomePinsProvider.notifier);
       await repository.deletePlaylist(playlist.id);
+      pins.updatePlaylist(playlist.id);
       ref.invalidate(playlistsProvider);
       ref.invalidate(playlistDetailProvider(playlist.id));
       if (context.mounted) {
@@ -380,10 +385,15 @@ class _LibraryPlaylistsSectionState
 
     await ref
         .read(downloadServiceProvider)
-        .enqueueBatch(songs, libraryId: libraryId);
+        .enqueuePlaylist(
+          songs,
+          libraryId: libraryId,
+          playlistId: playlist.id,
+          name: playlist.name,
+        );
     if (context.mounted) {
       ToastNotifier.show(
-        '已添加 ${songs.length} 首歌曲到下载队列',
+        '已添加 ${songs.length} 首歌曲到本机下载队列',
         kind: EchoMessageKind.success,
       );
     }
@@ -400,7 +410,7 @@ class _LibraryPlaylistsSectionState
     ref.read(playerProvider.notifier).addAllToQueue(songs);
     if (context.mounted) {
       ToastNotifier.show(
-        '已添加 ${songs.length} 首到播放列表',
+        '已添加 ${songs.length} 首到播放队尾',
         kind: EchoMessageKind.success,
       );
     }

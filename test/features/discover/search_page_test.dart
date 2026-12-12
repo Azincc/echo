@@ -5,10 +5,13 @@ import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/album.dart';
 import 'package:echoes/data/models/artist.dart';
 import 'package:echoes/data/models/embed_service_config.dart';
+import 'package:echoes/data/models/music_library.dart';
+import 'package:echoes/data/models/playlist.dart';
 import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/repositories/music_repository.dart';
 import 'package:echoes/data/sources/remote/gd_music_api_client.dart';
+import 'package:echoes/data/sources/remote/embed_service_client.dart';
 import 'package:echoes/features/discover/pages/search_page.dart';
 import 'package:echoes/features/library/pages/album_detail_page.dart';
 import 'package:echoes/features/library/pages/artist_detail_page.dart';
@@ -19,16 +22,32 @@ import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/offline_download_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
+import 'package:echoes/providers/playlist_provider.dart';
 import 'package:echoes/widgets/song_list_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/mocks.dart';
 import '../player/test_player_notifier.dart';
 
 typedef _SearchHandler = Future<SearchResult> Function(Ref ref, String query);
+
+// The netease provider first asks Embed. Route this fixture through the GD
+// fallback, rather than leaking a real HTTP call into a widget test.
+class _NoExternalTracks extends Fake implements EmbedServiceClient {
+  @override
+  Future<({List<Song> songs, bool hasMore})?> searchExternalTracks({
+    required EmbedServiceConfig config,
+    required String query,
+    required String source,
+    required int page,
+    required int limit,
+    bool album = false,
+  }) async => null;
+}
 
 class _MockExternalMusicClient extends Mock implements GdMusicApiClient {}
 
@@ -69,6 +88,44 @@ void main() {
     List<Album> albums = const <Album>[],
     List<Artist> artists = const <Artist>[],
   }) => SearchResult(songs: resultSongs, albums: albums, artists: artists);
+
+  testWidgets(
+    'playlist-only results are searchable and completed queries can be removed',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await _pumpSearchPage(
+        tester,
+        player: _RecordingPlayerNotifier(PlayerState()),
+        library: MusicLibrary(
+          id: 'lib-a',
+          name: '库 A',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+        onSearch: (_, query) async => result(),
+        extraOverrides: [
+          playlistsProvider.overrideWith(
+            (ref) async => [
+              Playlist(id: 'p1', name: '晨光', songCount: 2, duration: 220),
+            ],
+          ),
+        ],
+      );
+      await tester.enterText(find.byType(TextField), '晨');
+      await tester.pump(const Duration(milliseconds: 500));
+      await _submitQuery(tester, '晨光');
+      await tester.pumpAndSettle();
+      expect(find.text('最佳匹配'), findsOneWidget);
+      expect(find.text('歌单 · 2 首'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('清空搜索'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('搜索 晨光'), findsOneWidget);
+      expect(find.bySemanticsLabel('搜索 晨'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('删除搜索记录 晨光'));
+      await tester.pumpAndSettle();
+      expect(find.text('搜索你的音乐库'), findsOneWidget);
+    },
+  );
 
   testWidgets('focuses initially, ignores blank and duplicate submissions', (
     tester,
@@ -604,6 +661,9 @@ void main() {
         of: find.byType(CustomScrollView),
         matching: find.byType(Scrollable),
       );
+      expect(find.text('原歌曲3'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('搜索分类：歌曲'));
+      await tester.pumpAndSettle();
       final moreSongs = find.text('查看更多歌曲');
       await tester.scrollUntilVisible(moreSongs, 500, scrollable: scrollable);
       await tester.tap(moreSongs);
@@ -615,6 +675,8 @@ void main() {
       expect(player.startIndices.single, 30);
       expect(moreSongs, findsNothing);
 
+      await tester.tap(find.bySemanticsLabel('搜索分类：歌手'));
+      await tester.pumpAndSettle();
       final moreArtists = find.text('查看更多歌手');
       await tester.scrollUntilVisible(moreArtists, 500, scrollable: scrollable);
       await tester.tap(moreArtists);
@@ -699,6 +761,7 @@ Future<void> _pumpSearchPage(
   double textScale = 1,
   double bottomObstruction = 0,
   bool explore = false,
+  MusicLibrary? library,
   List<Override> extraOverrides = const [],
 }) async {
   await tester.binding.setSurfaceSize(size);
@@ -732,7 +795,8 @@ Future<void> _pumpSearchPage(
   await tester.pumpWidget(
     ProviderScope(
       overrides: <Override>[
-        activeLibraryProvider.overrideWithValue(null),
+        activeLibraryProvider.overrideWithValue(library),
+        embedServiceClientProvider.overrideWithValue(_NoExternalTracks()),
         offlineDownloadJobsProvider.overrideWith((_) => const Stream.empty()),
         searchProvider.overrideWith((ref, query) => onSearch(ref, query)),
         playerProvider.overrideWith((ref) => player),
@@ -776,6 +840,7 @@ class _RecordingPlayerNotifier extends TestPlayerNotifier {
     List<Song> songs, {
     int startIndex = 0,
     bool albumQueue = false,
+    String? sourceLabel,
   }) async {
     playedQueues.add(List<Song>.unmodifiable(songs));
     startIndices.add(startIndex);

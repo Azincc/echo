@@ -40,6 +40,7 @@ class PlayerCoverArt extends StatelessWidget {
       ),
       child: CoverArtImage(
         coverArtId: song.artworkReference,
+        heroTag: useHero ? playerCoverHeroTag : null,
         size: size,
         requestSize: expanded ? 720 : 320,
         fit: BoxFit.cover,

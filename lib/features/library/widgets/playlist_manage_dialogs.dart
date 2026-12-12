@@ -145,6 +145,7 @@ class _PlaylistFormSheetState extends State<_PlaylistFormSheet> {
       padding: EdgeInsets.only(bottom: keyboardInset),
       child: EchoBottomSheet(
         title: widget.title,
+        constrainToAvailableHeight: true,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.72,

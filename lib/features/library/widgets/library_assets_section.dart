@@ -115,17 +115,17 @@ class LibraryDownloadsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showHeading) const EchoSectionHeader(title: '下载与离线'),
+        if (showHeading) const EchoSectionHeader(title: '下载与导入'),
         _DownloadRow(
-          title: '下载管理',
-          subtitle: '保存到本机的歌曲',
+          title: '本机下载',
+          subtitle: '离线收听本机已保存的歌曲',
           icon: AppIcons.downloadOutline,
           count: downloads,
           onPressed: () => _open(context, const DownloadManagerPage()),
         ),
         _DownloadRow(
-          title: '离线下载状态',
-          subtitle: '写入服务器曲库的任务',
+          title: '曲库导入',
+          subtitle: '查看导入服务器曲库的进度与结果',
           icon: AppIcons.downloadCloud,
           count: offline,
           onPressed: () => _open(context, const OfflineDownloadStatusPage()),

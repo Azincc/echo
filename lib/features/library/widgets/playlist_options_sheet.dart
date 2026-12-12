@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/playlist.dart';
+import '../../discover/widgets/home_pins.dart';
 
 enum PlaylistOptionsAction { download, addToQueue, edit, delete }
 
@@ -38,6 +39,7 @@ class _PlaylistOptionsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return EchoBottomSheet(
+      constrainToAvailableHeight: true,
       title: playlist.name,
       subtitle: '${playlist.songCount} 首 · ${playlist.durationString}',
       child: SingleChildScrollView(
@@ -46,7 +48,7 @@ class _PlaylistOptionsSheet extends StatelessWidget {
           children: <Widget>[
             EchoActionRow(
               icon: AppIcons.downloadOutline,
-              title: '下载歌单',
+              title: '保存到本机',
               subtitle: canDownload ? null : '请先选择音乐库',
               onPressed: hasSongs && canDownload
                   ? () => Navigator.of(
@@ -56,7 +58,7 @@ class _PlaylistOptionsSheet extends StatelessWidget {
             ),
             EchoActionRow(
               icon: AppIcons.queueAdd,
-              title: '添加到播放列表',
+              title: '加入队尾',
               subtitle: hasSongs ? null : '歌单中暂无歌曲',
               onPressed: hasSongs
                   ? () => Navigator.of(
@@ -64,6 +66,7 @@ class _PlaylistOptionsSheet extends StatelessWidget {
                     ).pop(PlaylistOptionsAction.addToQueue)
                   : null,
             ),
+            HomePinAction(pin: HomePin.playlist(playlist)),
             EchoActionRow(
               icon: AppIcons.edit,
               title: '修改歌单',

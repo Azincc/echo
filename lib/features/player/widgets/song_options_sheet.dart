@@ -12,18 +12,18 @@ import '../../../data/models/embed_service_config.dart';
 import '../../../data/models/song.dart';
 import '../../../data/sources/remote/embed_service_client.dart';
 import '../../../providers/explore_provider.dart';
-import '../../../providers/api_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/library_provider.dart';
 import '../../../providers/offline_download_provider.dart';
 import '../../../providers/player_provider.dart';
-import '../../../providers/playlist_provider.dart';
 import '../../../widgets/echo_artwork.dart';
 import '../../explore/widgets/explore_metadata_actions.dart';
 import '../../library/pages/album_detail_page.dart';
 import '../../library/pages/artist_detail_page.dart';
 import '../../library/pages/song_metadata_edit_page.dart';
+import '../../library/widgets/add_to_playlist_sheet.dart';
+import '../../offline/widgets/import_match_sheet.dart';
 
 class SongOptionsExtraAction {
   const SongOptionsExtraAction({
@@ -94,6 +94,9 @@ class _SongOptionsSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Actions run after the sheet closes. Its WidgetRef may already be disposed
+    // when the user has disabled animations.
+    final container = ProviderScope.containerOf(hostContext, listen: false);
     final currentSongId = ref.watch(
       playerProvider.select((state) => state.currentSong?.id),
     );
@@ -124,7 +127,7 @@ class _SongOptionsSheet extends ConsumerWidget {
         : null;
     Widget previewDownloadAction() => _SongOptionRow(
       icon: AppIcons.downloadOutline,
-      title: '添加到离线下载队列',
+      title: '导入到我的曲库',
       onPressed: previewLibraryId == null || !embedConfig.isEnabledAndConfigured
           ? null
           : () => unawaited(
@@ -179,11 +182,11 @@ class _SongOptionsSheet extends ConsumerWidget {
         ],
         if (!isCurrentSong)
           _SongOptionRow(
-            icon: AppIcons.queueAdd,
+            icon: AppIcons.next,
             title: '下一曲播放',
             onPressed: () => unawaited(
               _closeAndRun(context, () async {
-                await ref.read(playerProvider.notifier).playNext(song);
+                await container.read(playerProvider.notifier).playNext(song);
                 _showMessage('已添加试听歌曲到下一曲');
               }),
             ),
@@ -205,7 +208,7 @@ class _SongOptionsSheet extends ConsumerWidget {
           selected: song.starred,
           onPressed: () => unawaited(
             _closeAndRun(context, () async {
-              final newStarred = await ref
+              final newStarred = await container
                   .read(playerProvider.notifier)
                   .toggleSongFavorite(song);
               if (newStarred == null) {
@@ -222,41 +225,45 @@ class _SongOptionsSheet extends ConsumerWidget {
           onPressed: () => unawaited(
             _closeAndRun(context, () async {
               if (!hostContext.mounted) return;
-              await showEchoBottomSheet<void>(
-                context: hostContext,
-                useRootNavigator: true,
-                isScrollControlled: true,
-                builder: (_) =>
-                    _AddToPlaylistSheet(hostContext: hostContext, song: song),
-              );
+              await showAddToPlaylistSheet(context: hostContext, songs: [song]);
             }),
           ),
         ),
         _SongOptionRow(
           icon: AppIcons.downloadOutline,
-          title: '下载',
+          title: '保存到本机',
           onPressed: !canDownload
               ? null
               : () => unawaited(
                   _closeAndRun(context, () async {
-                    await ref
+                    await container
                         .read(downloadServiceProvider)
                         .enqueue(song, libraryId: libraryId);
-                    _showMessage('已添加「${song.title}」到下载队列');
+                    _showMessage('已添加「${song.title}」到本机下载队列');
                   }),
                 ),
         ),
         if (!isCurrentSong)
           _SongOptionRow(
-            icon: AppIcons.queueAdd,
+            icon: AppIcons.next,
             title: '下一曲播放',
             onPressed: () => unawaited(
               _closeAndRun(context, () async {
-                await ref.read(playerProvider.notifier).playNext(song);
+                await container.read(playerProvider.notifier).playNext(song);
                 _showMessage('已添加到下一曲');
               }),
             ),
           ),
+        _SongOptionRow(
+          icon: AppIcons.queueAdd,
+          title: '加入队尾',
+          onPressed: () => unawaited(
+            _closeAndRun(context, () async {
+              container.read(playerProvider.notifier).addToQueue(song);
+              _showMessage('已加入播放队尾');
+            }),
+          ),
+        ),
         _SongOptionRow(
           icon: AppIcons.profile,
           title: '歌手：$artistName',
@@ -351,6 +358,7 @@ class _SongOptionsSheet extends ConsumerWidget {
     }
 
     return EchoBottomSheet(
+      constrainToAvailableHeight: true,
       title: mode == SongOptionsSheetMode.offlineOnly
           ? '离线曲目操作'
           : song.isPreview
@@ -401,6 +409,11 @@ class _SongOptionsSheet extends ConsumerWidget {
         container.read(activeLibraryProvider)?.id == libraryId &&
         container.read(activeEmbedServiceConfigProvider) == config;
     if (!isCurrentLibrary()) return;
+    if (!await confirmLibraryImport(hostContext, song) ||
+        !hostContext.mounted ||
+        !isCurrentLibrary()) {
+      return;
+    }
     Future<void> enqueue({bool force = false}) => container
         .read(offlineDownloadServiceProvider)
         .enqueuePreviewSong(
@@ -438,9 +451,9 @@ class _SongOptionsSheet extends ConsumerWidget {
         }
         await enqueue(force: true);
       }
-      _showMessage('已添加「${song.title}」到离线下载队列');
+      _showMessage('已添加「${song.title}」到曲库导入队列');
     } catch (error) {
-      NetworkErrorNotifier.show('添加试听歌曲失败: $error');
+      NetworkErrorNotifier.show('导入歌曲失败: $error');
     }
   }
 
@@ -505,14 +518,14 @@ class _RedownloadConfirmation extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '重新下载会替换队列中的现有任务。',
+            '重新导入会替换队列中的现有任务。',
             style: context.echoTypography.body.copyWith(
               color: context.echoColors.muted,
             ),
           ),
           SizedBox(height: context.echoSpacing.lg),
           EchoButton.primary(
-            label: '重新下载',
+            label: '重新导入',
             expand: true,
             onPressed: () => Navigator.of(context).pop(true),
           ),
@@ -680,197 +693,6 @@ class _SongOptionRow extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _AddToPlaylistSheet extends ConsumerWidget {
-  const _AddToPlaylistSheet({required this.hostContext, required this.song});
-
-  final BuildContext hostContext;
-  final Song song;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final playlistsAsync = ref.watch(playlistsProvider);
-    final loadFailed = ref.watch(playlistsLoadFailedProvider);
-
-    return EchoBottomSheet(
-      title: '添加到歌单',
-      subtitle: song.title,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.62,
-        ),
-        child: playlistsAsync.whenEchoContent(
-          data: (playlists) {
-            if (playlists.isEmpty) {
-              return EchoEmptyState(
-                title: loadFailed ? '歌单加载失败' : '暂无歌单',
-                description: loadFailed
-                    ? '请检查网络或服务器状态后重试。'
-                    : '创建歌单后，即可将这首歌曲加入收藏。',
-                icon: loadFailed ? AppIcons.cloudOff : AppIcons.playlist,
-                actionLabel: loadFailed ? '重试' : null,
-                onAction: loadFailed
-                    ? () => ref.invalidate(playlistsProvider)
-                    : null,
-                padding: EdgeInsets.all(context.echoSpacing.lg),
-              );
-            }
-
-            return ListView.separated(
-              shrinkWrap: true,
-              itemCount: playlists.length,
-              separatorBuilder: (context, index) => EchoDivider(
-                inset:
-                    context.echoInteraction.minimumTouchTarget +
-                    context.echoSpacing.sm,
-              ),
-              itemBuilder: (context, index) {
-                final playlist = playlists[index];
-                return _PlaylistRow(
-                  name: playlist.name,
-                  songCount: playlist.songCount,
-                  onPressed: () async {
-                    Navigator.of(context).pop();
-                    final repository = ref.read(playlistRepositoryProvider);
-                    if (repository == null) {
-                      NetworkErrorNotifier.show('未选择音乐库');
-                      return;
-                    }
-
-                    try {
-                      await ref.read(ensureActiveAddressProvider)();
-                      await repository.updatePlaylist(
-                        playlistId: playlist.id,
-                        songIdsToAdd: <String>[song.id],
-                      );
-                      ref.invalidate(playlistsProvider);
-                      ref.invalidate(playlistDetailProvider(playlist.id));
-                      if (hostContext.mounted) {
-                        showEchoMessage(
-                          hostContext,
-                          '已添加到歌单「${playlist.name}」',
-                        );
-                      }
-                    } catch (_) {
-                      NetworkErrorNotifier.show('网络异常，添加失败');
-                    }
-                  },
-                );
-              },
-            );
-          },
-          loading: () => const _PlaylistLoading(),
-          error: (error, stackTrace) => EchoErrorState(
-            title: '歌单加载失败',
-            description: '请检查网络或服务器状态后重试。',
-            actionLabel: '重试',
-            onAction: () => ref.invalidate(playlistsProvider),
-            padding: EdgeInsets.all(context.echoSpacing.lg),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlaylistRow extends StatelessWidget {
-  const _PlaylistRow({
-    required this.name,
-    required this.songCount,
-    required this.onPressed,
-  });
-
-  final String name;
-  final int songCount;
-  final Future<void> Function() onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return EchoPressable(
-      semanticLabel: '$name，$songCount 首歌曲',
-      onPressed: () => unawaited(onPressed()),
-      minimumSize: Size(
-        double.infinity,
-        context.echoInteraction.expandedSongRowHeight,
-      ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xs),
-        child: Row(
-          children: <Widget>[
-            SizedBox.square(
-              dimension: context.echoInteraction.minimumTouchTarget,
-              child: Center(
-                child: Icon(
-                  AppIcons.playlist,
-                  size: 22,
-                  color: context.echoColors.accent,
-                ),
-              ),
-            ),
-            SizedBox(width: context.echoSpacing.sm),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.echoTypography.title,
-                  ),
-                  SizedBox(height: context.echoSpacing.xxs),
-                  Text('$songCount 首', style: context.echoTypography.metadata),
-                ],
-              ),
-            ),
-            SizedBox(width: context.echoSpacing.xs),
-            Icon(
-              AppIcons.chevronRight,
-              size: 20,
-              color: context.echoColors.muted,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PlaylistLoading extends StatelessWidget {
-  const _PlaylistLoading();
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 216,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          for (var index = 0; index < 3; index += 1) ...<Widget>[
-            Row(
-              children: <Widget>[
-                const EchoSkeleton.circle(size: 48),
-                SizedBox(width: context.echoSpacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const <Widget>[
-                      EchoSkeleton.line(width: 180, height: 16),
-                      SizedBox(height: 8),
-                      EchoSkeleton.line(width: 72, height: 12),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (index < 2) SizedBox(height: context.echoSpacing.sm),
-          ],
-        ],
       ),
     );
   }

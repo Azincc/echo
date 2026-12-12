@@ -131,11 +131,11 @@ class ExistingEmbedJobException implements Exception {
 
   @override
   String toString() => switch (status) {
-    'done' => '歌曲已下载完成',
-    'failed' => '上次下载失败',
-    'cancelled' => '上次下载已取消',
-    'paused' => '下载任务已暂停，可在离线下载状态页恢复',
-    _ => '已在离线队列中',
+    'done' => '服务器已写入文件',
+    'failed' => '上次导入失败',
+    'cancelled' => '上次导入已取消',
+    'paused' => '导入任务已暂停，可在曲库导入页恢复',
+    _ => '已在曲库导入队列中',
   };
 }
 
@@ -784,7 +784,7 @@ class EmbedServiceClient {
           .where((job) => (job.libraryId ?? 'default') == config.libraryId)
           .toList();
       if (!legacy && jobs.length != scopedJobs.length) {
-        throw Exception('请升级 Embed Service 以按音乐库查看离线任务');
+        throw Exception('请升级 Embed Service 以按音乐库查看导入任务');
       }
       final items = legacy
           ? scopedJobs.skip(offset).take(limit).toList()

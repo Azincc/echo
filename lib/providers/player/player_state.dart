@@ -1,6 +1,7 @@
 import 'package:just_audio/just_audio.dart';
 import '../../../data/models/song.dart';
 import '../../../data/models/audio_quality.dart';
+import 'queue_order.dart';
 import 'sleep_timer_state.dart';
 
 /// 播放来源
@@ -12,18 +13,6 @@ enum PlaybackSource {
 
 /// 播放模式（用于播放器控制区三态切换）
 enum PlaybackMode { shuffle, repeatAll, repeatOne }
-
-const maxShuffleHistoryEntries = 200;
-
-class ShuffleHistoryEntry {
-  const ShuffleHistoryEntry({
-    required this.songId,
-    required this.preferredIndex,
-  });
-
-  final String songId;
-  final int preferredIndex;
-}
 
 /// 播放器状态
 class PlayerState {
@@ -43,7 +32,12 @@ class PlayerState {
   final Duration duration;
   final LoopMode loopMode;
   final bool shuffleEnabled;
-  final int shuffleHistoryCount;
+  final QueueOrder order;
+  int get shuffleHistoryCount => order.history.length;
+  final String sourceLabel;
+  final String? restoreLabel;
+  final bool isPreviewSession;
+  final bool stopAfterQueue;
   final AudioQualityLevel? currentQuality;
   final PlaybackSource? playbackSource;
   final int currentBitRateKbps;
@@ -62,7 +56,11 @@ class PlayerState {
     this.duration = Duration.zero,
     this.loopMode = LoopMode.off,
     this.shuffleEnabled = false,
-    this.shuffleHistoryCount = 0,
+    this.order = const QueueOrder(),
+    this.sourceLabel = '',
+    this.restoreLabel,
+    this.isPreviewSession = false,
+    this.stopAfterQueue = false,
     this.currentQuality,
     this.playbackSource,
     this.currentBitRateKbps = 0,
@@ -83,7 +81,12 @@ class PlayerState {
     Duration? duration,
     LoopMode? loopMode,
     bool? shuffleEnabled,
-    int? shuffleHistoryCount,
+    QueueOrder? order,
+    String? sourceLabel,
+    String? restoreLabel,
+    bool clearRestoreLabel = false,
+    bool? isPreviewSession,
+    bool? stopAfterQueue,
     AudioQualityLevel? currentQuality,
     PlaybackSource? playbackSource,
     int? currentBitRateKbps,
@@ -91,7 +94,10 @@ class PlayerState {
     SleepTimerState? sleepTimer,
   }) {
     var inAlbumOrder = albumQueue ?? this.albumQueue;
-    if (inAlbumOrder && queue != null && !identical(queue, this.queue)) {
+    if (inAlbumOrder &&
+        !(shuffleEnabled ?? this.shuffleEnabled) &&
+        queue != null &&
+        !identical(queue, this.queue)) {
       inAlbumOrder = albumQueue == null
           ? albumQueueAfterEdit(queue)
           : _taggedAlbumOrder(queue) != false;
@@ -110,7 +116,13 @@ class PlayerState {
       duration: duration ?? this.duration,
       loopMode: loopMode ?? this.loopMode,
       shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
-      shuffleHistoryCount: shuffleHistoryCount ?? this.shuffleHistoryCount,
+      order: order ?? this.order,
+      sourceLabel: sourceLabel ?? this.sourceLabel,
+      restoreLabel: clearRestoreLabel
+          ? null
+          : restoreLabel ?? this.restoreLabel,
+      isPreviewSession: isPreviewSession ?? this.isPreviewSession,
+      stopAfterQueue: stopAfterQueue ?? this.stopAfterQueue,
       currentQuality: currentQuality ?? this.currentQuality,
       playbackSource: playbackSource ?? this.playbackSource,
       currentBitRateKbps: currentBitRateKbps ?? this.currentBitRateKbps,

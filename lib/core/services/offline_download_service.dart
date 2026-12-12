@@ -79,7 +79,7 @@ class OfflineDownloadService {
     }
 
     if (!song.isPreview) {
-      throw Exception('仅支持将试听歌曲加入离线队列');
+      throw Exception('仅支持将试听歌曲导入曲库');
     }
 
     if (source.isEmpty || trackId.isEmpty) {

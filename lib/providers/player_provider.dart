@@ -37,6 +37,7 @@ export 'player/sleep_timer_state.dart';
 export 'player/favorite_scrobble_handler.dart';
 export 'player/cache_manager_handler.dart';
 import 'player/player_state.dart';
+import 'player/queue_order.dart';
 import 'player/playback_connection_error.dart';
 import 'player/playback_volume.dart';
 import 'player/sleep_timer_state.dart';
@@ -119,9 +120,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   StreamSubscription? _downloadProgressSubscription;
   StreamSubscription<NetworkType>? _networkTypeSubscription;
   final Random _random = Random();
-  final List<ShuffleHistoryEntry> _shuffleBackHistory = <ShuffleHistoryEntry>[];
-  final List<ShuffleHistoryEntry> _shuffleForwardHistory =
-      <ShuffleHistoryEntry>[];
+  // Keep exactly one immutable queue snapshot. A preview never becomes one.
+  PlayerState? _previousQueue;
+  int _previewRequest = 0;
   Duration? _pendingSeekPosition;
   String? _pendingSeekSongId;
   bool _usingLockCachingSource = false;
@@ -138,8 +139,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   bool _isApplyingPendingSeek = false;
   bool _seekByReloadStream = false;
   Duration _sourcePositionOffset = Duration.zero;
-  String? _forcedNextSongId;
-  int? _forcedNextIndex;
   // The target can move while a fade or preview URL resolution is in flight.
   int? _pendingQueueIndex;
   ProcessingState? _lastProcessingStateForDebug;
@@ -169,6 +168,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   late final Future<void> _audioReady;
   Future<void> _audioStopped = Future.value();
   static Future<void> _sessionWrites = Future.value();
+  int _queueRevision = DateTime.now().microsecondsSinceEpoch;
+  int? _persistedQueueRevision;
   String? _sessionLibraryId;
   bool _restoredSourcePending = false;
   int? _loadedPlaybackSession;
@@ -233,6 +234,16 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   @override
   set state(PlayerState value) {
     final previous = state;
+    if (!identical(previous.queue, value.queue) ||
+        previous.currentIndex != value.currentIndex ||
+        previous.order != value.order ||
+        previous.stopAfterQueue != value.stopAfterQueue ||
+        previous.loopMode != value.loopMode ||
+        previous.shuffleEnabled != value.shuffleEnabled ||
+        previous.sourceLabel != value.sourceLabel ||
+        previous.isPreviewSession != value.isPreviewSession) {
+      _queueRevision++;
+    }
     super.state = value;
     if (previous.pendingPlayIntent != value.pendingPlayIntent) {
       _audioHandler?.setPendingPlayIntent(value.pendingPlayIntent);
@@ -471,19 +482,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     // We load one audio source at a time. All loop modes are applied in
     // _onSongCompleted so the current track can scrobble and stop at its end.
 
-    // 监听随机模式
-    player.shuffleModeEnabledStream.listen((enabled) {
-      if (!enabled) {
-        _resetShuffleHistory(updateState: false);
-      }
-      if (mounted) {
-        state = state.copyWith(
-          shuffleEnabled: enabled,
-          shuffleHistoryCount: enabled ? state.shuffleHistoryCount : 0,
-        );
-      }
-    });
-
+    // Shuffle is a queue operation, not a just_audio (single-source) mode.
     await Future.wait([
       _restorePlaybackMode(),
       _ref.read(replayGainSettingsProvider.notifier).ready,
@@ -617,6 +616,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         await _audioPlayer?.stop();
       }
     });
+    if (state.isPreviewSession && _previousQueue != null) {
+      ToastNotifier.show('试听已中断，返回原队列');
+      unawaited(restorePreviousQueue());
+      return;
+    }
     if (_playRequested) {
       _scheduleCurrentPlaybackRetry(
         song: song,
@@ -714,8 +718,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     List<Song>? queue,
     int? index,
     bool? albumQueue,
-    bool recordShuffleHistory = false,
-    bool clearShuffleForwardHistory = false,
+    String? sourceLabel,
+    bool temporaryPreview = false,
+    bool shuffle = false,
+    bool previousStep = false,
+    PlayerState? restore,
+    PlayerState? editedQueue,
     bool autoPlay = true,
     Duration startPosition = Duration.zero,
     void Function(String) onNetworkFailure = NetworkErrorNotifier.showPassive,
@@ -727,25 +735,84 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       reason: 'play_song_started',
       preserveRetrying: reconnecting,
     );
+    final previous = state;
+    final wasPlaying = _playRequested && previous.pauseControlVisible;
     _setPlayRequested(autoPlay);
-    final fromAlbum =
-        albumQueue ?? (identical(queue, state.queue) && state.albumQueue);
     final debugSession = ++_playDebugSession;
-    _pendingQueueIndex = identical(queue, state.queue) ? index : null;
+    _pendingQueueIndex =
+        identical(queue, state.queue) && restore == null && editedQueue == null
+        ? index
+        : null;
     await _audioReady;
     await _audioStopped;
     if (!mounted || _playDebugSession != debugSession) return;
     _restoredSourcePending = false;
-    final queuedIndex = _pendingQueueIndex;
-    final playQueue = queuedIndex == null ? queue ?? [song] : state.queue;
-    final playIndex = queuedIndex ?? index ?? 0;
-    _syncShuffleHistoryBeforeSongChange(
-      nextSong: song,
-      nextQueue: playQueue,
-      nextIndex: playIndex,
-      recordHistory: recordShuffleHistory,
-      clearForwardHistory: clearShuffleForwardHistory,
-    );
+    final continuing = _pendingQueueIndex != null;
+    final replacement =
+        restore ??
+        editedQueue ??
+        (continuing
+            ? null
+            : _createQueue(
+                queue ?? [song],
+                index ?? 0,
+                albumQueue: albumQueue ?? false,
+                sourceLabel: sourceLabel,
+                temporaryPreview: temporaryPreview,
+                shuffle: shuffle || state.shuffleEnabled,
+              ));
+    final playQueue = replacement?.queue ?? state.queue;
+    final playIndex = replacement?.currentIndex ?? _pendingQueueIndex!;
+
+    // Commit only after the old source fades out, and only for the request
+    // still owning playback. Edits made while fading use their live row index.
+    PlayerState selectTrack(
+      Song selected, {
+      List<Song>? resolvedQueue,
+      int? resolvedIndex,
+    }) {
+      final liveIndex = resolvedIndex ?? _pendingQueueIndex ?? playIndex;
+      _pendingQueueIndex = null;
+      if (restore != null) {
+        _previousQueue = null;
+      } else if (replacement != null &&
+          editedQueue == null &&
+          !previous.isPreviewSession &&
+          previous.currentSong != null &&
+          (temporaryPreview ||
+              replacement.sourceLabel != previous.sourceLabel ||
+              !_isSameQueueBySongId(previous.queue, replacement.queue))) {
+        _previousQueue = previous.copyWith(
+          isPlaying: wasPlaying,
+          clearPendingPlayIntent: true,
+          clearRestoreLabel: true,
+        );
+      }
+      final saved = _previousQueue;
+      final base = replacement ?? state;
+      return base.copyWith(
+        currentSong: selected,
+        queue: resolvedQueue,
+        currentIndex: liveIndex,
+        order: replacement == null
+            ? state.order.select(
+                state.currentIndex,
+                liveIndex,
+                back: previousStep,
+              )
+            : base.order,
+        sleepTimer: state.sleepTimer,
+        restoreLabel: saved == null ? null : _queueLabel(saved),
+        clearRestoreLabel: saved == null,
+        isPlaying: false,
+        pendingPlayIntent: _playRequested,
+        position: startPosition,
+        bufferedPosition: Duration.zero,
+        duration: Duration(seconds: selected.duration ?? 0),
+        processingState: ProcessingState.idle,
+        currentBitRateKbps: 0,
+      );
+    }
 
     if (song.isPreview) {
       try {
@@ -756,7 +823,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           autoPlay: autoPlay,
           startPosition: startPosition,
           debugSession: debugSession,
-          albumQueue: fromAlbum,
+          selectTrack: selectTrack,
+          preResolved: temporaryPreview,
           onNetworkFailure: onNetworkFailure,
         );
       } finally {
@@ -798,7 +866,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       _invalidateLoadedSource(reason: 'play_song_started');
       _invalidateSeekRequests();
       _clearStreamContext();
-      _clearForcedNext();
       _isHandlingCompletion = false;
       _completionHandlingSongId = null;
       _lastPolledPlayerPosition = Duration.zero;
@@ -814,20 +881,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           : Duration.zero;
 
       _isRestoringPlaybackSession = false;
-      final liveIndex = _pendingQueueIndex;
-      _pendingQueueIndex = null;
-      state = state.copyWith(
-        currentSong: song,
-        albumQueue: liveIndex == null ? fromAlbum : state.albumQueue,
-        queue: liveIndex == null ? playQueue : state.queue,
-        currentIndex: liveIndex ?? playIndex,
-        isPlaying: false,
-        pendingPlayIntent: _playRequested,
-        bufferedPosition: Duration.zero,
-        position: startPosition,
-        duration: initialDuration, // 使用歌曲元数据的时长
-        currentBitRateKbps: 0,
-      );
+      state = selectTrack(song);
 
       if (startPosition > Duration.zero) {
         _pendingSeekSongId = song.id;
@@ -1636,24 +1690,111 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
-  /// 播放队列
+  String _queueLabel(PlayerState snapshot) => snapshot.sourceLabel.isNotEmpty
+      ? snapshot.sourceLabel
+      : snapshot.currentSong?.title ?? '播放队列';
+
+  PlayerState _createQueue(
+    List<Song> songs,
+    int index, {
+    required bool albumQueue,
+    required String? sourceLabel,
+    required bool temporaryPreview,
+    required bool shuffle,
+  }) {
+    final album = songs[index].album;
+    final label = sourceLabel?.trim();
+    final round = shuffle && !temporaryPreview
+        ? const QueueOrder().shuffle(songs, index, _random)
+        : null;
+    return PlayerState(
+      queue: round?.songs ?? List<Song>.of(songs),
+      currentIndex: round?.index ?? index,
+      order: round?.order ?? const QueueOrder(),
+      albumQueue: albumQueue,
+      shuffleEnabled: shuffle,
+      loopMode: shuffle ? LoopMode.off : state.loopMode,
+      sourceLabel: temporaryPreview
+          ? '临时试听'
+          : label != null && label.isNotEmpty
+          ? label
+          : albumQueue && album != null
+          ? '专辑 · $album'
+          : songs.length == 1
+          ? songs.first.title
+          : '本库音乐',
+      isPreviewSession: temporaryPreview,
+    );
+  }
+
+  /// A replacement is undoable; ordinary transport commands keep this queue.
   Future<void> playQueue(
     List<Song> songs, {
     int startIndex = 0,
     bool albumQueue = false,
+    String? sourceLabel,
   }) async {
-    if (songs.isEmpty) return;
+    if (startIndex < 0 || startIndex >= songs.length) return;
     await playSong(
       songs[startIndex],
-      queue: songs,
+      queue: List<Song>.of(songs),
       index: startIndex,
       albumQueue: albumQueue,
+      sourceLabel: sourceLabel,
     );
   }
 
-  /// 播放试听歌曲。
+  Future<void> playShuffledQueue(
+    List<Song> songs, {
+    String? sourceLabel,
+  }) async {
+    if (songs.isEmpty) return;
+    final index = _random.nextInt(songs.length);
+    await playSong(
+      songs[index],
+      queue: List<Song>.of(songs),
+      index: index,
+      shuffle: true,
+      sourceLabel: sourceLabel,
+    );
+  }
+
+  Future<void> restorePreviousQueue() async {
+    final saved = _previousQueue;
+    if (saved == null || saved.currentSong == null) return;
+    await playSong(
+      saved.currentSong!,
+      restore: saved,
+      startPosition: saved.position,
+      autoPlay: saved.isPlaying && _playRequested,
+    );
+  }
+
+  /// Resolve externally before replacing the source. A slow link must not
+  /// interrupt a newer preview, a pause, a library switch, or a formal play.
   Future<void> playPreviewSong(Song song) async {
-    await playSong(song);
+    final request = ++_previewRequest;
+    final session = _playDebugSession;
+    final transport = _transportRequestGeneration;
+    bool valid() =>
+        mounted &&
+        request == _previewRequest &&
+        session == _playDebugSession &&
+        transport == _transportRequestGeneration;
+    late final Song resolved;
+    try {
+      resolved = await _ref
+          .read(externalTrackMediaProvider)
+          .resolvePreview(song);
+    } catch (error) {
+      if (!valid()) return;
+      Logger.warn('Failed to resolve preview', error);
+      ToastNotifier.show('试听链接解析失败');
+      if (state.isPreviewSession) await restorePreviousQueue();
+      return;
+    }
+    if (!valid()) return;
+    await playSong(resolved, temporaryPreview: true);
   }
 
   Future<void> _playPreviewSongInternal(
@@ -1661,7 +1802,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     required List<Song> queue,
     required int index,
     required int debugSession,
-    required bool albumQueue,
+    required PlayerState Function(
+      Song, {
+      List<Song>? resolvedQueue,
+      int? resolvedIndex,
+    })
+    selectTrack,
+    required bool preResolved,
     required Duration startPosition,
     bool autoPlay = true,
     required void Function(String) onNetworkFailure,
@@ -1672,14 +1819,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     late final Song resolvedSong;
     try {
-      resolvedSong = await _ref
-          .read(externalTrackMediaProvider)
-          .resolvePreview(song);
+      resolvedSong = preResolved
+          ? song
+          : await _ref.read(externalTrackMediaProvider).resolvePreview(song);
     } catch (e) {
       Logger.error('Failed to resolve preview song', e);
       if (_playDebugSession == debugSession) {
         _pendingQueueIndex = null;
-        if (_previewConnectionFailed(e)) {
+        if (state.isPreviewSession && _previousQueue != null) {
+          ToastNotifier.show('试听链接解析失败，返回原队列');
+          await restorePreviousQueue();
+        } else if (_previewConnectionFailed(e)) {
           onNetworkFailure('试听音源暂时无法连接');
         } else {
           ToastNotifier.show('试听链接解析失败');
@@ -1707,7 +1857,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _invalidateLoadedSource(reason: 'play_preview_started');
     _invalidateSeekRequests();
     _clearStreamContext();
-    _clearForcedNext();
     _isHandlingCompletion = false;
     _completionHandlingSongId = null;
     _lastPolledPlayerPosition = Duration.zero;
@@ -1717,13 +1866,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _syntheticPositionFallbackActive = false;
     _loggedDurationUnavailableForSong = false;
 
-    final initialDuration = resolvedSong.duration != null
-        ? Duration(seconds: resolvedSong.duration!)
-        : Duration.zero;
-
     _isRestoringPlaybackSession = false;
     final liveIndex = _pendingQueueIndex;
-    _pendingQueueIndex = null;
     final previewQueue = resolvePreviewPlaybackQueue(
       queue: liveIndex == null ? queue : state.queue,
       preferredIndex: liveIndex ?? index,
@@ -1732,17 +1876,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     );
     final playQueue = previewQueue.queue;
     final playIndex = previewQueue.index;
-    state = state.copyWith(
-      currentSong: resolvedSong,
-      isPlaying: false,
-      pendingPlayIntent: _playRequested,
-      bufferedPosition: Duration.zero,
-      albumQueue: liveIndex == null ? albumQueue : state.albumQueue,
-      queue: playQueue,
-      currentIndex: playIndex,
-      position: startPosition,
-      duration: initialDuration,
-      currentBitRateKbps: 0,
+    state = selectTrack(
+      resolvedSong,
+      resolvedQueue: playQueue,
+      resolvedIndex: playIndex,
     );
 
     if (startPosition > Duration.zero) {
@@ -1804,6 +1941,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
       // Preview URLs belong to the external source, independent of the library.
       if (e is PlayerInterruptedException) return;
+      if (state.isPreviewSession && _previousQueue != null) {
+        ToastNotifier.show('试听播放失败，返回原队列');
+        await restorePreviousQueue();
+        return;
+      }
       if (_previewConnectionFailed(e)) {
         _scheduleCurrentPlaybackRetry(
           song: resolvedSong,
@@ -1887,111 +2029,53 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     return Future<void>.value();
   }
 
-  /// 上一首
+  /// 上一首按真正经过的队列条目返回，即使跨过一次洗牌。
   Future<void> previous() async {
     if (!state.hasPrevious) return;
-
-    _clearForcedNext();
-
-    if (state.shuffleEnabled) {
-      final historyIndex = _takeLastValidBackHistoryIndex();
-      final previousIndex = historyIndex ?? _getQueuePreviousIndex();
-      if (previousIndex == null) return;
-
-      if (historyIndex != null) {
-        final currentEntry = _currentShuffleEntry(
-          queue: state.queue,
-          song: state.currentSong,
-          index: state.currentIndex,
-        );
-        if (currentEntry != null) {
-          _pushShuffleEntry(_shuffleForwardHistory, currentEntry);
-        }
-      } else {
-        _shuffleForwardHistory.clear();
-      }
-      _syncShuffleHistoryState();
-      final previousSong = state.queue[previousIndex];
-      await playSong(
-        previousSong,
-        queue: state.queue,
-        index: previousIndex,
-        recordShuffleHistory: false,
-        clearShuffleForwardHistory: false,
-      );
-      return;
-    }
-
-    final previousIndex = _getQueuePreviousIndex();
-    if (previousIndex == null) return;
-    final previousSong = state.queue[previousIndex];
-    await playSong(previousSong, queue: state.queue, index: previousIndex);
+    final history = state.order.history;
+    final index = history.isNotEmpty
+        ? history.last
+        : (state.currentIndex - 1) % state.queue.length;
+    await playSong(
+      state.queue[index],
+      queue: state.queue,
+      index: index,
+      previousStep: true,
+    );
   }
 
-  /// 下一首
   Future<void> next() async {
     if (!state.hasNext) return;
-
-    if (state.shuffleEnabled) {
-      final forcedIndex = _resolveForcedNextIndex();
-      if (forcedIndex != null) {
-        final forcedSong = state.queue[forcedIndex];
-        _clearForcedNext();
-        await playSong(
-          forcedSong,
-          queue: state.queue,
-          index: forcedIndex,
-          recordShuffleHistory: true,
-          clearShuffleForwardHistory: true,
-        );
-        return;
-      }
-      _clearForcedNext();
-      final forwardIndex = _takeLastValidForwardHistoryIndex();
-      if (forwardIndex != null) {
-        final currentEntry = _currentShuffleEntry(
-          queue: state.queue,
-          song: state.currentSong,
-          index: state.currentIndex,
-        );
-        if (currentEntry != null) {
-          _pushShuffleEntry(_shuffleBackHistory, currentEntry);
-        }
-        _syncShuffleHistoryState();
-        final forwardSong = state.queue[forwardIndex];
-        await playSong(
-          forwardSong,
-          queue: state.queue,
-          index: forwardIndex,
-          recordShuffleHistory: false,
-          clearShuffleForwardHistory: false,
-        );
-        return;
-      }
-      final nextIndex = _getRandomIndexExcludingCurrent();
-      if (nextIndex == null) return;
-      final nextSong = state.queue[nextIndex];
+    if (state.isPreviewSession && _previousQueue != null) {
+      await restorePreviousQueue();
+      return;
+    }
+    final forward = state.order.forward;
+    if (forward.isNotEmpty) {
+      await skipToQueueItem(forward.last);
+      return;
+    }
+    final index = state.currentIndex + 1;
+    if (state.shuffleEnabled &&
+        !state.isPreviewSession &&
+        index == state.queue.length) {
+      final next = state.order.shuffle(
+        state.queue,
+        state.currentIndex,
+        _random,
+        nextRound: true,
+      );
       await playSong(
-        nextSong,
-        queue: state.queue,
-        index: nextIndex,
-        recordShuffleHistory: true,
-        clearShuffleForwardHistory: true,
+        next.songs.first,
+        editedQueue: state.copyWith(
+          queue: next.songs,
+          currentIndex: 0,
+          order: next.order,
+        ),
       );
       return;
     }
-
-    final nextIndex = state.currentIndex + 1;
-    if (nextIndex < state.queue.length) {
-      final nextSong = state.queue[nextIndex];
-      await playSong(nextSong, queue: state.queue, index: nextIndex);
-      return;
-    }
-
-    // 回绕到首曲（单曲队列时等同于重播当前曲目）。
-    if (state.queue.isNotEmpty) {
-      await skipToQueueItem(0);
-    }
+    await skipToQueueItem(index % state.queue.length);
   }
 
   /// 跳转到指定位置
@@ -2079,7 +2163,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// 设置循环模式
   Future<void> setLoopMode(LoopMode mode) async {
     if (mounted) {
-      state = state.copyWith(loopMode: mode);
+      state = state.copyWith(
+        loopMode: mode,
+        stopAfterQueue: state.stopAfterQueue && mode != LoopMode.one,
+      );
     }
     final modeToPersist = state.shuffleEnabled
         ? PlaybackMode.shuffle
@@ -2099,22 +2186,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     await setLoopMode(nextMode);
   }
 
-  /// 设置随机播放
-  Future<void> setShuffleEnabled(bool enabled) async {
-    await _audioPlayer?.setShuffleModeEnabled(enabled);
-    _resetShuffleHistory(updateState: false);
-    if (mounted) {
-      state = state.copyWith(shuffleEnabled: enabled, shuffleHistoryCount: 0);
-    }
-    final modeToPersist = enabled
-        ? PlaybackMode.shuffle
-        : (state.loopMode == LoopMode.one
-              ? PlaybackMode.repeatOne
-              : PlaybackMode.repeatAll);
-    await _persistPlaybackMode(modeToPersist);
-  }
+  Future<void> setShuffleEnabled(bool enabled) =>
+      setPlaybackMode(enabled ? PlaybackMode.shuffle : PlaybackMode.repeatAll);
 
-  /// 切换随机播放
   Future<void> toggleShuffle() async {
     await setShuffleEnabled(!state.shuffleEnabled);
   }
@@ -2136,49 +2210,35 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 设置三态播放模式
   Future<void> setPlaybackMode(PlaybackMode mode, {bool persist = true}) async {
-    switch (mode) {
-      case PlaybackMode.shuffle:
-        // 队列是手动切歌而非播放器内建列表。
-        // 在随机模式使用 LoopMode.off，避免底层播放器自动重放当前单曲。
-        await _audioPlayer?.setShuffleModeEnabled(true);
-        _resetShuffleHistory(updateState: false);
-        if (mounted) {
-          state = state.copyWith(
-            loopMode: LoopMode.off,
-            shuffleEnabled: true,
-            shuffleHistoryCount: 0,
-          );
-        }
-        break;
-      case PlaybackMode.repeatAll:
-        // 队列切歌由外层状态机驱动，Repeat All 用 LoopMode.off
-        // 避免底层播放器在单音源下自动回放当前曲目。
-        await _audioPlayer?.setShuffleModeEnabled(false);
-        _resetShuffleHistory(updateState: false);
-        if (mounted) {
-          state = state.copyWith(
-            loopMode: LoopMode.off,
-            shuffleEnabled: false,
-            shuffleHistoryCount: 0,
-          );
-        }
-        break;
-      case PlaybackMode.repeatOne:
-        await _audioPlayer?.setShuffleModeEnabled(false);
-        _resetShuffleHistory(updateState: false);
-        if (mounted) {
-          state = state.copyWith(
-            loopMode: LoopMode.one,
-            shuffleEnabled: false,
-            shuffleHistoryCount: 0,
-          );
-        }
-        break;
+    if (!mounted) return;
+    final shuffle = mode == PlaybackMode.shuffle;
+    QueueArrangement? layout;
+    if (shuffle != state.shuffleEnabled &&
+        state.queue.isNotEmpty &&
+        !state.isPreviewSession) {
+      layout = shuffle
+          ? state.order.shuffle(state.queue, state.currentIndex, _random)
+          : state.order.unshuffle(state.queue, state.currentIndex);
+      final pending = _pendingQueueIndex;
+      if (pending != null) _pendingQueueIndex = layout.oldToNew[pending];
     }
+    state = state.copyWith(
+      shuffleEnabled: shuffle,
+      loopMode: mode == PlaybackMode.repeatOne ? LoopMode.one : LoopMode.off,
+      stopAfterQueue: state.stopAfterQueue && mode != PlaybackMode.repeatOne,
+      queue: layout?.songs,
+      albumQueue: state.albumQueue,
+      currentIndex: layout?.index,
+      order: layout?.order,
+    );
+    if (persist && !state.isPreviewSession) await _persistPlaybackMode(mode);
+  }
 
-    if (persist) {
-      await _persistPlaybackMode(mode);
-    }
+  void setStopAfterQueue(bool enabled) {
+    state = state.copyWith(
+      stopAfterQueue: enabled,
+      loopMode: enabled ? LoopMode.off : null,
+    );
   }
 
   /// 循环切换三态播放模式：
@@ -2238,8 +2298,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _clearStreamContext();
     _invalidateLoadedSource(reason: 'library_changed');
     _invalidateSeekRequests();
-    _clearForcedNext();
-    _resetShuffleHistory(updateState: false);
+    _previousQueue = null;
     _clearCurrentPlaybackRetry(reason: 'library_changed');
     _usingLockCachingSource = false;
     _currentStreamUrl = null;
@@ -2280,49 +2339,105 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     });
   }
 
-  Map<String, dynamic>? _buildPlaybackSessionPayload() {
-    final queue = state.queue;
+  Map<String, dynamic> _encodeQueue(PlayerState snapshot) => {
+    'queue': snapshot.queue
+        .map((song) => song.toJson())
+        .toList(growable: false),
+    'albumQueue': snapshot.albumQueue,
+    'sourceLabel': snapshot.sourceLabel,
+    'currentIndex': snapshot.currentIndex,
+    'currentSongId': snapshot.currentSong?.id,
+    'positionMs': snapshot.position.inMilliseconds,
+    'isPlaying': snapshot.pauseControlVisible,
+    'shuffle': snapshot.shuffleEnabled,
+    'repeatOne': snapshot.loopMode == LoopMode.one,
+    'stopAfterQueue': snapshot.stopAfterQueue,
+    'order': snapshot.order.toJson(),
+  };
+
+  PlayerState? _decodeQueue(
+    Map<String, dynamic> session, {
+    bool previous = false,
+  }) {
+    final queue = _parsePlaybackSessionQueue(session['queue']);
     if (queue.isEmpty) return null;
-
-    var currentIndex = state.currentIndex;
-    final currentSongId = state.currentSong?.id;
-    final hasCurrentIndex = currentIndex >= 0 && currentIndex < queue.length;
-
-    if (currentSongId != null &&
-        (!hasCurrentIndex || queue[currentIndex].id != currentSongId)) {
-      final resolvedIndex = queue.indexWhere(
-        (song) => song.id == currentSongId,
-      );
-      if (resolvedIndex >= 0) {
-        currentIndex = resolvedIndex;
-      }
-    }
-
-    if (currentIndex < 0 || currentIndex >= queue.length) return null;
-
-    final normalizedPosition = _normalizeSeekPosition(state.position);
-    return {
-      'version': 2,
-      'queue': queue.map((song) => song.toJson()).toList(growable: false),
-      'albumQueue': state.albumQueue,
-      'currentIndex': currentIndex,
-      'currentSongId': queue[currentIndex].id,
-      'positionMs': normalizedPosition.inMilliseconds,
-      'isPlaying': state.isPlaying,
-      'updatedAt': DateTime.now().millisecondsSinceEpoch,
-    };
+    final index = _resolveRestoredQueueIndex(
+      queue: queue,
+      preferredIndex: _parseStoredInt(session['currentIndex']) ?? 0,
+      currentSongId: session['currentSongId']?.toString(),
+    );
+    final song = queue[index];
+    final storedMs = max(0, _parseStoredInt(session['positionMs']) ?? 0);
+    final duration = Duration(seconds: song.duration ?? 0);
+    final position = Duration(
+      milliseconds: duration > Duration.zero
+          ? min(duration.inMilliseconds, storedMs)
+          : storedMs,
+    );
+    final shuffled = session['shuffle'] == null
+        ? state.shuffleEnabled
+        : session['shuffle'] == true;
+    final repeatOne = session['repeatOne'] == null
+        ? state.loopMode == LoopMode.one
+        : session['repeatOne'] == true;
+    final order = QueueOrder.restore(
+      session['order'],
+      queue.length,
+      index,
+      shuffled,
+    );
+    // A v2 queue has no explicit permutation. Start its first full round at
+    // the remembered song rather than treating earlier rows as already heard.
+    final round = shuffled && session['order'] == null
+        ? order.shuffle(queue, index, _random)
+        : null;
+    return PlayerState(
+      currentSong: song,
+      queue: round?.songs ?? queue,
+      currentIndex: round?.index ?? index,
+      order: round?.order ?? order,
+      shuffleEnabled: shuffled,
+      loopMode: !shuffled && repeatOne ? LoopMode.one : LoopMode.off,
+      stopAfterQueue: session['stopAfterQueue'] == true,
+      albumQueue: session['albumQueue'] == true,
+      sourceLabel: session['sourceLabel']?.toString() ?? '',
+      position: position,
+      duration: duration,
+      isPlaying: previous && session['isPlaying'] == true,
+    );
   }
 
   void _persistPlaybackSession() {
     final libraryId = _sessionLibraryId;
     if (!mounted || libraryId == null || _isRestoringPlaybackSession) return;
-    final payload = _buildPlaybackSessionPayload();
+    // Snapshot now: a library switch or disposal can happen before the write.
+    // Transient previews never replace the actual queue on disk.
+    final current = state.isPreviewSession ? _previousQueue : state;
+    final saved = state.isPreviewSession ? null : _previousQueue;
+    final revision = _queueRevision;
     _sessionWrites = _sessionWrites
-        .then(
-          (_) => payload == null
-              ? LocalStorage.clearPlaybackSession(libraryId)
-              : LocalStorage.savePlaybackSession(libraryId, payload),
-        )
+        .then((_) async {
+          if (current == null || current.queue.isEmpty) {
+            await LocalStorage.clearPlaybackSession(libraryId);
+            _persistedQueueRevision = null;
+          } else if (_persistedQueueRevision == revision) {
+            await LocalStorage.savePlaybackProgress(
+              libraryId,
+              revision: revision,
+              positionMs: current.position.inMilliseconds,
+              playing: current.pauseControlVisible,
+            );
+          } else {
+            await LocalStorage.savePlaybackSession(libraryId, {
+              'version': 3,
+              'revision': revision,
+              ..._encodeQueue(current),
+              if (saved != null) 'previous': _encodeQueue(saved),
+              'updatedAt': DateTime.now().millisecondsSinceEpoch,
+            });
+            _persistedQueueRevision = revision;
+          }
+        })
         .catchError((Object e) {
           Logger.warnWithTag(
             _playerLogTag,
@@ -2340,38 +2455,23 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       final session = await LocalStorage.getPlaybackSession(libraryId);
       if (!isCurrent() || session == null) return;
 
-      final queue = _parsePlaybackSessionQueue(session['queue']);
-      if (queue.isEmpty) return;
-      final index = _resolveRestoredQueueIndex(
-        queue: queue,
-        preferredIndex: _parseStoredInt(session['currentIndex']) ?? 0,
-        currentSongId: session['currentSongId']?.toString(),
-      );
-      final song = queue[index];
-      final storedMs = max(0, _parseStoredInt(session['positionMs']) ?? 0);
-      final duration = Duration(seconds: song.duration ?? 0);
-      final position = Duration(
-        milliseconds: duration > Duration.zero
-            ? min(duration.inMilliseconds, storedMs)
-            : storedMs,
-      );
-      // Restore immediately. Artwork can refresh once the library is reachable,
-      // while opening the audio source waits for the next play action.
+      final current = _decodeQueue(session);
+      if (current == null) return;
+      final previous = session['previous'];
+      final saved = previous is Map<String, dynamic>
+          ? _decodeQueue(previous, previous: true)
+          : null;
+      _previousQueue = saved;
+      // Never open audio or start playback just because the library changed.
       _restoredSourcePending = true;
-      state = state.copyWith(
-        currentSong: song,
-        queue: queue,
-        albumQueue: session['albumQueue'] == true,
-        currentIndex: index,
-        position: position,
-        duration: duration,
-        isPlaying: false,
+      state = current.copyWith(
+        restoreLabel: saved == null ? null : _queueLabel(saved),
       );
-      _updateMediaItem(song);
+      _updateMediaItem(current.currentSong!);
       refreshCurrentSongWhenOnline();
       Logger.infoWithTag(
         _playerLogTag,
-        'restored library=$libraryId queue=${queue.length} index=$index',
+        'restored library=$libraryId queue=${current.queue.length} index=${current.currentIndex}',
       );
     } catch (e) {
       Logger.warnWithTag(
@@ -2441,67 +2541,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     return preferredIndex;
   }
 
-  void _syncShuffleHistoryBeforeSongChange({
-    required Song nextSong,
-    required List<Song> nextQueue,
-    required int nextIndex,
-    required bool recordHistory,
-    required bool clearForwardHistory,
-  }) {
-    if (!state.shuffleEnabled) {
-      _resetShuffleHistory(updateState: false);
-      _syncShuffleHistoryState();
-      return;
-    }
-
-    if (!_isSameQueueBySongId(state.queue, nextQueue)) {
-      _resetShuffleHistory(updateState: false);
-      _syncShuffleHistoryState();
-      return;
-    }
-
-    if (recordHistory) {
-      final currentEntry = _currentShuffleEntry(
-        queue: state.queue,
-        song: state.currentSong,
-        index: state.currentIndex,
-      );
-      if (currentEntry != null) {
-        final isDifferentTrack =
-            currentEntry.songId != nextSong.id ||
-            currentEntry.preferredIndex != nextIndex;
-        if (isDifferentTrack) {
-          _pushShuffleEntry(_shuffleBackHistory, currentEntry);
-        }
-      }
-    }
-
-    if (clearForwardHistory) {
-      _shuffleForwardHistory.clear();
-    }
-
-    _syncShuffleHistoryState();
-  }
-
-  ShuffleHistoryEntry? _currentShuffleEntry({
-    required List<Song> queue,
-    required Song? song,
-    required int index,
-  }) {
-    if (song == null || queue.isEmpty) return null;
-
-    if (index >= 0 && index < queue.length && queue[index].id == song.id) {
-      return ShuffleHistoryEntry(songId: song.id, preferredIndex: index);
-    }
-
-    for (var i = 0; i < queue.length; i++) {
-      if (queue[i].id == song.id) {
-        return ShuffleHistoryEntry(songId: song.id, preferredIndex: i);
-      }
-    }
-    return null;
-  }
-
   bool _isSameQueueBySongId(List<Song> currentQueue, List<Song> nextQueue) {
     if (identical(currentQueue, nextQueue)) return true;
     if (currentQueue.length != nextQueue.length) return false;
@@ -2514,167 +2553,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     return true;
   }
 
-  void _pushShuffleEntry(
-    List<ShuffleHistoryEntry> stack,
-    ShuffleHistoryEntry entry,
-  ) {
-    if (stack.isNotEmpty) {
-      final last = stack.last;
-      if (last.songId == entry.songId &&
-          last.preferredIndex == entry.preferredIndex) {
-        return;
-      }
-    }
-
-    stack.add(entry);
-    if (stack.length > maxShuffleHistoryEntries) {
-      stack.removeAt(0);
-    }
-  }
-
-  int? _resolveShuffleEntryIndex(ShuffleHistoryEntry entry) {
-    final queue = state.queue;
-    final preferredIndex = entry.preferredIndex;
-    if (preferredIndex >= 0 &&
-        preferredIndex < queue.length &&
-        queue[preferredIndex].id == entry.songId) {
-      return preferredIndex;
-    }
-
-    for (var i = 0; i < queue.length; i++) {
-      if (queue[i].id == entry.songId) {
-        return i;
-      }
-    }
-    return null;
-  }
-
-  int? _takeLastValidHistoryIndex(List<ShuffleHistoryEntry> stack) {
-    while (stack.isNotEmpty) {
-      final entry = stack.removeLast();
-      final resolvedIndex = _resolveShuffleEntryIndex(entry);
-      if (resolvedIndex != null) {
-        return resolvedIndex;
-      }
-    }
-    return null;
-  }
-
-  int? _takeLastValidBackHistoryIndex() {
-    return _takeLastValidHistoryIndex(_shuffleBackHistory);
-  }
-
-  int? _takeLastValidForwardHistoryIndex() {
-    return _takeLastValidHistoryIndex(_shuffleForwardHistory);
-  }
-
-  void _resetShuffleHistory({bool updateState = true}) {
-    _shuffleBackHistory.clear();
-    _shuffleForwardHistory.clear();
-    if (updateState) {
-      _syncShuffleHistoryState();
-    }
-  }
-
-  void _syncShuffleHistoryState() {
-    if (!mounted) return;
-    final historyCount = _shuffleBackHistory.length;
-    if (state.shuffleHistoryCount == historyCount) return;
-    state = state.copyWith(shuffleHistoryCount: historyCount);
-  }
-
-  int? _getQueuePreviousIndex() {
-    final queue = state.queue;
-    if (queue.isEmpty) return null;
-    if (queue.length == 1) return 0;
-
-    final currentIndex = state.currentIndex;
-    if (currentIndex <= 0) return queue.length - 1;
-    if (currentIndex >= queue.length) return queue.length - 1;
-    return currentIndex - 1;
-  }
-
-  int? _getRandomIndexExcludingCurrent() {
-    final queue = state.queue;
-    if (queue.isEmpty) return null;
-    if (queue.length == 1) return 0;
-
-    final currentIndex = state.currentIndex;
-    final currentSongId = state.currentSong?.id;
-
-    final nonDuplicateCandidates = <int>[];
-    final fallbackCandidates = <int>[];
-
-    for (var i = 0; i < queue.length; i++) {
-      if (i == currentIndex) continue;
-      fallbackCandidates.add(i);
-      if (currentSongId == null || queue[i].id != currentSongId) {
-        nonDuplicateCandidates.add(i);
-      }
-    }
-
-    final candidates = nonDuplicateCandidates.isNotEmpty
-        ? nonDuplicateCandidates
-        : fallbackCandidates;
-    if (candidates.isEmpty) return null;
-
-    return candidates[_random.nextInt(candidates.length)];
-  }
-
-  int? _resolveForcedNextIndex() {
-    final forcedSongId = _forcedNextSongId;
-    if (forcedSongId == null) return null;
-
-    final queue = state.queue;
-    final currentIndex = state.currentIndex;
-
-    bool isMatch(int index) {
-      return index >= 0 &&
-          index < queue.length &&
-          index != currentIndex &&
-          queue[index].id == forcedSongId;
-    }
-
-    final preferredIndex = _forcedNextIndex;
-    if (preferredIndex != null && isMatch(preferredIndex)) {
-      return preferredIndex;
-    }
-
-    for (var i = currentIndex + 1; i < queue.length; i++) {
-      if (isMatch(i)) return i;
-    }
-
-    for (var i = 0; i < queue.length; i++) {
-      if (isMatch(i)) return i;
-    }
-    return null;
-  }
-
-  void _clearForcedNext() {
-    _forcedNextSongId = null;
-    _forcedNextIndex = null;
-  }
-
   void _remapQueueReferences(int? Function(int) mapIndex) {
-    for (final history in [_shuffleBackHistory, _shuffleForwardHistory]) {
-      for (var i = history.length - 1; i >= 0; i--) {
-        final entry = history[i];
-        final index = mapIndex(entry.preferredIndex);
-        if (index == null) {
-          history.removeAt(i);
-        } else if (index != entry.preferredIndex) {
-          history[i] = ShuffleHistoryEntry(
-            songId: entry.songId,
-            preferredIndex: index,
-          );
-        }
-      }
-    }
-    final forced = _forcedNextIndex;
-    if (forced != null) {
-      _forcedNextIndex = mapIndex(forced);
-      if (_forcedNextIndex == null) _clearForcedNext();
-    }
     final pending = _pendingQueueIndex;
     if (pending != null) {
       _pendingQueueIndex = mapIndex(pending);
@@ -2709,77 +2588,133 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     state = state.copyWith(
       queue: reordered,
       currentIndex: remap(state.currentIndex),
+      order: state.order.move(from, to, remap),
     );
   }
 
-  /// 添加到队列末尾
-  void addToQueue(Song song) {
-    final newQueue = [...state.queue, song];
-    state = state.copyWith(queue: newQueue);
+  void addToQueue(Song song) => addAllToQueue([song]);
+
+  // Edits initiated from the preview target the real queue, not the
+  // disposable one-track preview that disappears as soon as it ends.
+  PlayerState get _editableQueue =>
+      state.isPreviewSession && _previousQueue != null
+      ? _previousQueue!
+      : state;
+
+  void _updateEditedQueue(PlayerState updated) {
+    if (state.isPreviewSession) {
+      _previousQueue = updated;
+      _queueRevision++;
+      state = state.copyWith(restoreLabel: _queueLabel(updated));
+      _persistPlaybackSession();
+    } else {
+      state = updated;
+    }
   }
 
-  /// 添加多首到队列
   void addAllToQueue(List<Song> songs, {bool albumQueue = false}) {
-    final newQueue = [...state.queue, ...songs];
-    state = state.copyWith(
-      queue: newQueue,
-      albumQueue: state.queue.isEmpty ? albumQueue : null,
+    if (songs.isEmpty) return;
+    final base = _editableQueue;
+    if (base.queue.isEmpty || base.isPreviewSession) {
+      final first = songs.first;
+      final initial =
+          _createQueue(
+            songs,
+            0,
+            albumQueue: albumQueue,
+            sourceLabel: '手动添加',
+            temporaryPreview: false,
+            shuffle: state.shuffleEnabled,
+          ).copyWith(
+            currentSong: first,
+            duration: Duration(seconds: first.duration ?? 0),
+            isPlaying: state.isPreviewSession,
+          );
+      if (!state.isPreviewSession) _restoredSourcePending = true;
+      _updateEditedQueue(initial);
+      if (!state.isPreviewSession) _updateMediaItem(first);
+      return;
+    }
+    _updateEditedQueue(
+      base.copyWith(
+        queue: [...base.queue, ...songs],
+        order: base.order.append(songs.length),
+        albumQueue: base.shuffleEnabled ? false : null,
+      ),
     );
   }
 
-  /// 添加到下一曲位置
   Future<void> playNext(Song song) async {
-    if (state.queue.isEmpty || state.currentSong == null) {
-      await playSong(song, queue: [song], index: 0);
+    final base = _editableQueue;
+    if (base.isPreviewSession) {
+      addToQueue(song);
       return;
     }
-
-    final newQueue = [...state.queue];
-    final insertIndex = (state.currentIndex + 1).clamp(0, newQueue.length);
-    newQueue.insert(insertIndex, song);
-    _remapQueueReferences((index) => index >= insertIndex ? index + 1 : index);
-    state = state.copyWith(queue: newQueue);
-    _forcedNextSongId = song.id;
-    _forcedNextIndex = insertIndex;
+    if (base.queue.isEmpty || base.currentSong == null) {
+      await playQueue([song]);
+      return;
+    }
+    final insertIndex = base.currentIndex + 1 + base.order.upNext;
+    final queue = [...base.queue]..insert(insertIndex, song);
+    if (identical(base, state)) {
+      _remapQueueReferences((i) => i >= insertIndex ? i + 1 : i);
+    }
+    _updateEditedQueue(
+      base.copyWith(
+        queue: queue,
+        order: base.order.insertNext(insertIndex),
+        albumQueue: base.shuffleEnabled ? false : null,
+      ),
+    );
   }
 
-  /// 清空队列
+  /// 清空后续，不中断本曲、不移除已播放的条目或取消睡眠定时。
   Future<void> clearQueue() async {
-    cancelSleepTimer();
-    _remapQueueReferences(
-      (index) =>
-          index == state.currentIndex && state.currentSong != null ? 0 : null,
-    );
-    _clearForcedNext();
-    _resetShuffleHistory(updateState: false);
-
-    final currentSong = state.currentSong;
-    if (currentSong != null) {
-      // 保留当前正在播放/暂停的歌曲，仅清空后续队列。
-      state = state.copyWith(
-        queue: [currentSong],
-        currentIndex: 0,
-        shuffleHistoryCount: 0,
-      );
-      return;
-    }
-
-    await (_audioHandler?.stopSession() ?? _audioPlayer?.stop());
-    _invalidateLoadedSource(reason: 'queue_cleared');
-    _invalidateSeekRequests();
+    final keep = state.currentSong == null ? 0 : state.currentIndex + 1;
+    if (keep >= state.queue.length) return;
+    _remapQueueReferences((index) => index < keep ? index : null);
     state = state.copyWith(
-      currentSong: null,
-      queue: const [],
-      currentIndex: 0,
-      shuffleHistoryCount: 0,
-      isPlaying: false,
-      processingState: ProcessingState.idle,
-      position: Duration.zero,
-      duration: Duration.zero,
-      currentQuality: null,
-      playbackSource: null,
-      currentBitRateKbps: 0,
+      queue: state.queue.take(keep).toList(),
+      order: state.order.truncate(keep),
+      albumQueue: state.shuffleEnabled ? false : null,
     );
+  }
+
+  /// An undo belongs only to the specific edit, not to a later queue or
+  /// another library. Never restart audio when undoing an unrelated row.
+  void Function()? removeQueueItemWithUndo(int index) {
+    if (index < 0 || index >= state.queue.length) return null;
+    final before = state;
+    removeFromQueue(index);
+    final after = state;
+    final library = _sessionLibraryId;
+    return () {
+      if (!mounted ||
+          library != _sessionLibraryId ||
+          state.currentIndex != after.currentIndex ||
+          state.shuffleEnabled != after.shuffleEnabled ||
+          !_isSameQueueBySongId(after.queue, state.queue)) {
+        return;
+      }
+      if (index == before.currentIndex) {
+        unawaited(
+          playSong(
+            before.currentSong!,
+            editedQueue: before,
+            startPosition: before.position,
+            autoPlay: before.pauseControlVisible && _playRequested,
+          ),
+        );
+      } else {
+        _remapQueueReferences((i) => i >= index ? i + 1 : i);
+        state = state.copyWith(
+          queue: [...state.queue]..insert(index, before.queue[index]),
+          currentIndex: before.currentIndex,
+          albumQueue: before.albumQueue,
+          order: before.order,
+        );
+      }
+    };
   }
 
   /// 从队列移除
@@ -2789,6 +2724,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         state.pauseControlVisible ||
         (_pendingQueueIndex != null && _playRequested);
     final newQueue = [...state.queue]..removeAt(index);
+    final order = state.order.remove(index, state.currentIndex);
     if (newQueue.isEmpty) cancelSleepTimer();
     int? remap(int i) => i == index
         ? null
@@ -2800,7 +2736,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       state = state.copyWith(
         queue: newQueue,
         currentIndex: remap(state.currentIndex) ?? 0,
-        shuffleHistoryCount: _shuffleBackHistory.length,
+        order: order,
+        albumQueue: state.shuffleEnabled ? false : null,
       );
       return;
     }
@@ -2841,7 +2778,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       duration: Duration(seconds: replacement?.duration ?? 0),
       loopMode: state.loopMode,
       shuffleEnabled: state.shuffleEnabled,
-      shuffleHistoryCount: _shuffleBackHistory.length,
+      order: order,
+      stopAfterQueue: state.stopAfterQueue,
+      sourceLabel: state.sourceLabel,
+      restoreLabel: state.restoreLabel,
+      isPreviewSession: state.isPreviewSession,
     );
     if (replacement == null) {
       _audioHandler?.mediaItem.add(null);
@@ -2866,12 +2807,25 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _checkSleepDeadline();
     if (!_playRequested) return;
 
-    // 随机模式优先：从队列中随机到下一首，不走 loopMode 分支。
-    if (state.shuffleEnabled) {
-      if (state.queue.isNotEmpty) {
-        _seekDbg('completed -> shuffle next song=$completedSongId');
-        await next();
+    if (state.isPreviewSession) {
+      if (_previousQueue != null) {
+        await restorePreviousQueue();
+      } else {
+        await pause();
       }
+      return;
+    }
+    if (state.stopAfterQueue &&
+        state.currentIndex == state.queue.length - 1 &&
+        state.order.forward.isEmpty) {
+      await pause();
+      return;
+    }
+
+    // Explicit insertions take precedence over repeat-one. Once the FIFO
+    // is exhausted, the selected playback mode applies to the new song.
+    if (state.shuffleEnabled || state.order.upNext > 0) {
+      await next();
       return;
     }
 

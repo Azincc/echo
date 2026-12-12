@@ -86,11 +86,11 @@ void main() {
 
     expect(find.bySemanticsLabel('晨光，示例歌手 · 清晨，远程试听'), findsOneWidget);
     expect(find.bySemanticsLabel('晨光，更多试听操作'), findsOneWidget);
-    expect(find.bySemanticsLabel('添加 晨光 到离线下载队列'), findsOneWidget);
+    expect(find.bySemanticsLabel('导入 晨光 到我的曲库'), findsOneWidget);
     expect(find.bySemanticsLabel('晨光 封面'), findsNothing);
     expect(find.bySemanticsLabel('试听'), findsNothing);
 
-    await tester.tap(find.bySemanticsLabel('添加 晨光 到离线下载队列'));
+    await tester.tap(find.bySemanticsLabel('导入 晨光 到我的曲库'));
     expect(downloadPresses, 1);
     await tester.tap(find.bySemanticsLabel('晨光，更多试听操作'));
     expect(morePresses, 1);
@@ -98,7 +98,7 @@ void main() {
 
     await tester.pumpWidget(subject(selectionMode: true));
     expect(find.bySemanticsLabel('选择 晨光'), findsOneWidget);
-    expect(find.bySemanticsLabel('添加 晨光 到离线下载队列'), findsNothing);
+    expect(find.bySemanticsLabel('导入 晨光 到我的曲库'), findsNothing);
 
     await tester.tap(find.bySemanticsLabel('选择 晨光'));
     expect(selectionPresses, 1);
@@ -107,23 +107,23 @@ void main() {
     await tester.pumpWidget(subject(resolving: true));
     final resolvingNode = tester.getSemantics(find.bySemanticsLabel('正在解析 晨光'));
     expect(resolvingNode.flagsCollection.isLiveRegion, isTrue);
-    expect(find.bySemanticsLabel('添加 晨光 到离线下载队列'), findsNothing);
+    expect(find.bySemanticsLabel('导入 晨光 到我的曲库'), findsNothing);
 
     await tester.pumpWidget(
       subject(downloadState: ExploreRemoteDownloadState.submitting),
     );
     await tester.pump(const Duration(milliseconds: 200));
     final submittingNode = tester.getSemantics(
-      find.bySemanticsLabel('正在添加 晨光 到离线下载队列'),
+      find.bySemanticsLabel('正在导入 晨光 到我的曲库'),
     );
     expect(submittingNode.flagsCollection.isLiveRegion, isTrue);
-    expect(find.bySemanticsLabel('添加 晨光 到离线下载队列'), findsNothing);
+    expect(find.bySemanticsLabel('导入 晨光 到我的曲库'), findsNothing);
 
     await tester.pumpWidget(
       subject(downloadState: ExploreRemoteDownloadState.queued),
     );
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.bySemanticsLabel('晨光 已加入离线下载队列'), findsOneWidget);
-    expect(find.bySemanticsLabel('添加 晨光 到离线下载队列'), findsNothing);
+    expect(find.bySemanticsLabel('晨光 已提交曲库导入'), findsOneWidget);
+    expect(find.bySemanticsLabel('导入 晨光 到我的曲库'), findsNothing);
   });
 }

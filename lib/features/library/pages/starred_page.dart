@@ -8,6 +8,7 @@ import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
+import '../../discover/widgets/home_pins.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import '../widgets/album_options_sheet.dart';
 import '../widgets/library_collection_components.dart';
@@ -54,6 +55,21 @@ class StarredPage extends ConsumerWidget {
               EchoTopBar.back(
                 context: context,
                 title: '收藏夹',
+                actions: [
+                  Builder(
+                    builder: (context) {
+                      final tabs = DefaultTabController.of(context);
+                      return ListenableBuilder(
+                        listenable: tabs,
+                        builder: (_, _) => HomePinButton(
+                          pin: HomePin.favorites(
+                            StarredTab.values[tabs.index].name,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
                 subtitle: total == null ? null : '$total 项收藏',
               ),
               Padding(
@@ -156,8 +172,9 @@ class StarredPage extends ConsumerWidget {
                   EchoButton.ghost(
                     label: '播放全部',
                     leadingIcon: AppIcons.play,
-                    onPressed: () =>
-                        ref.read(playerProvider.notifier).playQueue(songs),
+                    onPressed: () => ref
+                        .read(playerProvider.notifier)
+                        .playQueue(songs, sourceLabel: '收藏 · 歌曲'),
                   ),
                 ],
               ),
@@ -176,7 +193,7 @@ class StarredPage extends ConsumerWidget {
             ),
             onTap: () => ref
                 .read(playerProvider.notifier)
-                .playQueue(songs, startIndex: index),
+                .playQueue(songs, startIndex: index, sourceLabel: '收藏 · 歌曲'),
             onLongPress: () =>
                 showSongOptionsSheet(context: context, song: song),
           );

@@ -129,11 +129,11 @@ void main() {
       expect(find.text('曲目甲'), findsOneWidget);
       expect(find.text('曲目乙'), findsOneWidget);
 
-      await tester.tap(find.bySemanticsLabel('离线下载 曲目甲'));
+      await tester.tap(find.bySemanticsLabel('导入 曲目甲 到我的曲库'));
       await tester.pumpAndSettle();
       expect(submissions.single['idempotency_key'], 'netease:101:default');
 
-      await tester.tap(find.text('整单离线并加入歌单'));
+      await tester.tap(find.text('导入整个歌单'));
       await tester.pumpAndSettle();
       expect(submissions.last, {
         'library_id': 'default',
@@ -409,7 +409,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
 
-      final downloadAction = find.bySemanticsLabel('添加 待下载歌曲 到离线下载队列');
+      final downloadAction = find.bySemanticsLabel('导入 待下载歌曲 到我的曲库');
       expect(downloadAction, findsOneWidget);
 
       await tester.tap(downloadAction);
@@ -418,7 +418,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(downloadService.enqueueCount, 1);
-      expect(find.bySemanticsLabel('正在添加 待下载歌曲 到离线下载队列'), findsOneWidget);
+      expect(find.bySemanticsLabel('正在导入 待下载歌曲 到我的曲库'), findsOneWidget);
       expect(downloadAction, findsNothing);
 
       downloadService.completeRequest();
@@ -441,7 +441,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(downloadService.enqueueCount, 1);
-      expect(find.bySemanticsLabel('待下载歌曲 已加入离线下载队列'), findsOneWidget);
+      expect(find.bySemanticsLabel('待下载歌曲 已提交曲库导入'), findsOneWidget);
       expect(downloadAction, findsNothing);
 
       updateJob('cancelled');

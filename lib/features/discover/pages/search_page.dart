@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
+import '../../../data/models/playlist.dart';
 import '../../../data/repositories/music_repository.dart';
 import '../../../providers/explore_provider.dart';
+import '../../../providers/library_provider.dart';
+import '../../../providers/library_recents_provider.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/offline_download_provider.dart';
-import '../../../providers/player_provider.dart';
+import '../../../providers/playlist_provider.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../explore/widgets/explore_search_panel.dart';
 import '../widgets/search_results_list.dart';
@@ -76,17 +79,34 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _searchTimer = null;
     _searchFocusNode.unfocus();
     _commitSearch(value);
+    if (!_explore || !ref.read(_exploreAvailable)) _recordSearch();
+  }
+
+  void _recordSearch() {
+    final libraryId = ref.read(activeLibraryProvider)?.id;
+    if (libraryId == null || _query.isEmpty) return;
+    unawaited(
+      ref
+          .read(
+            libraryRecentsProvider((libraryId, LibraryRecents.search)).notifier,
+          )
+          .record(_query),
+    );
+  }
+
+  void _repeatSearch(String query) {
+    _searchController.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+    _submitSearch(query);
   }
 
   void _submitExploreSearch(String name, ExploreSearchType type) {
     final query = name.trim();
     if (query.isEmpty) return;
     ref.read(exploreSearchTypeProvider.notifier).state = type;
-    _searchController.value = TextEditingValue(
-      text: query,
-      selection: TextSelection.collapsed(offset: query.length),
-    );
-    _submitSearch(query);
+    _repeatSearch(query);
   }
 
   void _commitSearch(String value) {
@@ -108,6 +128,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final library = activeLibraryProvider.select((value) => value?.id);
+    final libraryId = ref.watch(library);
+    ref.listen(library, (previous, current) {
+      if (previous != null && previous != current) _clearSearch();
+    });
     final embedConfig = ref.watch(activeEmbedServiceConfigProvider);
     final canExplore = embedConfig.isEnabledAndConfigured;
     ref.listen(_exploreAvailable, (_, available) {
@@ -118,6 +143,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ? ref.watch(exploreSearchTypeProvider)
         : ExploreSearchType.song;
     final committedQueryIsVisible = _query.isNotEmpty && _draftQuery == _query;
+    // Keep the library-wide playlist list alive between adjacent drafts. Only
+    // the three remote media categories need to be fetched per query.
+    final playlists = libraryId != null && _query.isNotEmpty && !showExplore
+        ? ref.watch(playlistsProvider)
+        : null;
     final searchResultAsync = !committedQueryIsVisible
         ? null
         : ref.watch(searchProvider(_query));
@@ -204,7 +234,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               ExploreSearchType.album => '输入专辑名',
                               ExploreSearchType.playlist => '输入网易云歌单名称、链接或 ID',
                             }
-                          : '歌曲、专辑或歌手',
+                          : '歌曲、专辑、歌手或歌单',
                       helperText: helperText,
                       leadingIcon: AppIcons.search,
                       autofocus: !showExplore,
@@ -242,12 +272,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   showSecond: showExplore,
                   keepFirstAlive: true,
                   first: _draftQuery.isEmpty
-                      ? _withBottomObstruction(
-                          const EchoEmptyState(
-                            title: '搜索你的音乐库',
-                            description: '输入歌曲、专辑或歌手名称，结果会自动出现。',
-                            icon: AppIcons.search,
-                          ),
+                      ? _SearchHistory(
+                          libraryId: libraryId ?? '',
+                          onSearch: _repeatSearch,
                         )
                       : !committedQueryIsVisible
                       ? _withBottomObstruction(
@@ -255,6 +282,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         )
                       : _buildSearchResults(
                           searchResultAsync!,
+                          playlists: playlists,
                           searchLoadFailed: searchLoadFailed,
                         ),
                   second: canExplore
@@ -291,8 +319,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         title: song.title,
         subtitle: artist.isEmpty ? '本库歌曲' : '本库歌曲 · $artist',
         semanticLabel: '播放本库歌曲，${song.title}，$artist',
-        onPressed: () =>
-            ref.read(playerProvider.notifier).playQueue(result.songs),
+        onPressed: () {
+          _recordSearch();
+          playSearchResult(context, ref, _query, result.songs, 0);
+        },
       );
     }
     final album = result.albums.firstOrNull;
@@ -310,12 +340,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Widget _buildSearchResults(
     AsyncValue<SearchResult> resultAsync, {
     required bool searchLoadFailed,
+    required AsyncValue<List<Playlist>>? playlists,
   }) {
+    final term = _query.toLowerCase();
+    final matches =
+        playlists?.valueOrNull
+            ?.where((playlist) => playlist.name.toLowerCase().contains(term))
+            .toList() ??
+        const <Playlist>[];
+    final playlistFailed =
+        playlists != null &&
+        (playlists.hasError || ref.watch(playlistsLoadFailedProvider));
     return resultAsync.whenEchoContent(
       skipLoadingOnRefresh: resultAsync.valueOrNull?.isEmpty == false,
       data: (result) {
-        if (result.isEmpty) {
-          if (searchLoadFailed) {
+        if (result.isEmpty && matches.isEmpty) {
+          if (playlists?.isLoading == true) {
+            return _SearchResultsLoading(query: _query);
+          }
+          if (searchLoadFailed || playlistFailed) {
             return Stack(
               children: <Widget>[
                 _SearchStatusAnnouncement(
@@ -327,7 +370,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     title: '搜索失败',
                     description: '无法读取音乐库，请检查网络或当前线路后重试。',
                     actionLabel: '重试',
-                    onAction: () => ref.invalidate(searchProvider(_query)),
+                    onAction: () {
+                      ref.invalidate(searchProvider(_query));
+                      if (playlistFailed) ref.invalidate(playlistsProvider);
+                    },
                   ),
                 ),
               ],
@@ -342,7 +388,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               _withBottomObstruction(
                 EchoEmptyState(
                   title: '没有找到相关结果',
-                  description: '“$_query”没有匹配的歌曲、专辑或歌手。可以尝试更短的关键词。',
+                  description: '“$_query”没有匹配的歌曲、专辑、歌手或歌单。可以尝试更短的关键词。',
                   icon: AppIcons.fileSearch,
                 ),
               ),
@@ -354,6 +400,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           key: ValueKey((_query, result)),
           query: _query,
           firstPage: result,
+          playlists: matches,
+          playlistFailed: playlistFailed,
+          searchFailed: searchLoadFailed,
+          onSelected: _recordSearch,
         );
       },
       loading: () => Align(
@@ -386,6 +436,82 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     return Padding(
       padding: EdgeInsets.only(bottom: context.echoShellBottomObstruction),
       child: child,
+    );
+  }
+}
+
+class _SearchHistory extends ConsumerWidget {
+  const _SearchHistory({required this.libraryId, required this.onSearch});
+  final String libraryId;
+  final ValueChanged<String> onSearch;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = libraryRecentsProvider((libraryId, LibraryRecents.search));
+    final queries = ref.watch(provider).valueOrNull ?? const <String>[];
+    if (queries.isEmpty) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: context.echoShellBottomObstruction),
+        child: const EchoEmptyState(
+          title: '搜索你的音乐库',
+          description: '输入歌曲、专辑、歌手或歌单名称，结果会自动出现。',
+          icon: AppIcons.search,
+        ),
+      );
+    }
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.fromLTRB(
+        context.echoPageHorizontalPadding,
+        0,
+        context.echoPageHorizontalPadding,
+        context.echoShellBottomObstruction + context.echoSpacing.lg,
+      ),
+      children: [
+        EchoSectionHeader(
+          title: '最近搜索',
+          actionLabel: '清空',
+          onAction: () => ref.read(provider.notifier).clear(),
+        ),
+        for (final query in queries)
+          Row(
+            children: [
+              Expanded(
+                child: EchoPressable(
+                  semanticLabel: '搜索 $query',
+                  minimumSize: Size(
+                    double.infinity,
+                    context.echoInteraction.minimumTouchTarget,
+                  ),
+                  onPressed: () => onSearch(query),
+                  child: Row(
+                    children: [
+                      Icon(
+                        AppIcons.history,
+                        color: context.echoColors.muted,
+                        size: 20,
+                      ),
+                      SizedBox(width: context.echoSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          query,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.echoTypography.body,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              EchoIconButton(
+                icon: AppIcons.close,
+                label: '删除搜索记录 $query',
+                onPressed: () => ref.read(provider.notifier).remove(query),
+              ),
+            ],
+          ),
+      ],
     );
   }
 }

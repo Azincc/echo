@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/embed_service_config.dart';
 import 'package:echoes/data/models/music_library.dart';
+import 'package:echoes/data/models/song.dart';
+import 'package:echoes/features/offline/widgets/import_match_sheet.dart';
 import 'package:echoes/data/sources/remote/embed_service_client.dart';
 import 'package:echoes/features/offline/pages/offline_download_status_page.dart';
 import 'package:echoes/providers/library_provider.dart';
@@ -53,6 +55,42 @@ EmbedServiceClient clientWithHistory(
 }
 
 void main() {
+  test(
+    'a library match does not mistake a live, cover or ambiguous version for the original',
+    () {
+      final preview = Song(
+        id: 'preview',
+        title: 'Echo',
+        artist: 'A',
+        album: 'LP',
+        duration: 180,
+        isPreview: true,
+      );
+      final local = Song(
+        id: '1',
+        title: ' echo ',
+        artist: 'a',
+        album: 'LP',
+        duration: 181,
+      );
+      final others = [
+        local.copyWith(id: '2', title: 'Echo (Live)'),
+        local.copyWith(id: '3', artist: 'B'),
+        local.copyWith(id: '4', album: 'Live'),
+        local.copyWith(id: '5', duration: 191),
+      ];
+      expect(ImportMatches(preview, [local, ...others]).exact, local);
+      expect(ImportMatches(preview, others).exact, isNull);
+      expect(
+        ImportMatches(preview, [local, local.copyWith(id: '6')]).exact,
+        isNull,
+      );
+      expect(
+        ImportMatches(Song(id: 'a', title: 'Echo'), [local]).exact,
+        isNull,
+      );
+    },
+  );
   testWidgets('offline history pauses and resumes the same download', (
     tester,
   ) async {
@@ -155,7 +193,7 @@ void main() {
       }
 
       await open('home');
-      expect(find.text('完成 65'), findsOneWidget);
+      expect(find.text('已写入 65'), findsOneWidget);
       for (int i = 1; i <= 3; i++) {
         await tester.tap(find.bySemanticsLabel('下一页'));
         await tester.pumpAndSettle();

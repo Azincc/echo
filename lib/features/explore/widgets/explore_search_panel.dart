@@ -10,11 +10,13 @@ import '../../../data/models/embed_service_config.dart';
 import '../../../data/models/song.dart';
 import '../../../data/sources/remote/embed_service_client.dart';
 import '../../../providers/explore_provider.dart';
-import '../../../providers/gd_music_provider.dart';
 import '../../../providers/library_provider.dart';
+import '../../../providers/music_provider.dart';
 import '../../../providers/offline_download_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
+import '../../offline/pages/offline_download_status_page.dart';
+import '../../offline/widgets/import_match_sheet.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import 'explore_charts_sliver.dart';
 import 'explore_metadata_actions.dart';
@@ -145,12 +147,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     });
 
     try {
-      final playSong = await ref
-          .read(externalTrackMediaProvider)
-          .resolvePreview(song);
-
-      if (!mounted || _resolvingSongId != song.id) return;
-      await ref.read(playerProvider.notifier).playPreviewSong(playSong);
+      await ref.read(playerProvider.notifier).playPreviewSong(song);
       Logger.infoWithTag(
         _logTag,
         'playPreview queued to player source=$source track=$trackId title="${song.title}"',
@@ -207,6 +204,12 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     );
     setState(() => _submittingDownloadKeys.add(downloadKey));
     try {
+      if (!force && !await confirmLibraryImport(context, song)) return;
+      if (!mounted ||
+          ref.read(activeLibraryProvider)?.id != activeLibrary.id ||
+          ref.read(activeEmbedServiceConfigProvider) != config) {
+        return;
+      }
       Logger.infoWithTag(
         _logTag,
         'enqueue single start source=${song.previewSource} track=${song.previewTrackId} title="${song.title}" force=$force',
@@ -223,13 +226,12 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
         _logTag,
         'enqueue single success source=${song.previewSource} track=${song.previewTrackId}',
       );
-      _showMessage(
-        force ? '已重新添加到离线下载队列' : '已添加到离线下载队列',
-        kind: EchoMessageKind.success,
-      );
+      if (mounted && ref.read(activeLibraryProvider)?.id == activeLibrary.id) {
+        showImportSubmitted(context);
+      }
     } on ExistingEmbedJobException catch (e) {
       if (e.canRedownload && !force) {
-        _showForceRedownloadDialog(song, e);
+        _showForceRedownloadDialog(song, e, activeLibrary.id);
       } else {
         _showMessage(e.toString());
       }
@@ -239,7 +241,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
         'enqueue single failed source=${song.previewSource} track=${song.previewTrackId} title="${song.title}"',
         e,
       );
-      _showMessage('下载失败: $e', kind: EchoMessageKind.error);
+      _showMessage('导入失败: $e', kind: EchoMessageKind.error);
     } finally {
       if (mounted) {
         setState(() => _submittingDownloadKeys.remove(downloadKey));
@@ -247,7 +249,11 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     }
   }
 
-  void _showForceRedownloadDialog(Song song, ExistingEmbedJobException job) {
+  void _showForceRedownloadDialog(
+    Song song,
+    ExistingEmbedJobException job,
+    String libraryId,
+  ) {
     if (!mounted) return;
     showEchoBottomSheet<bool>(
       context: context,
@@ -260,14 +266,14 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Text(
-              '重新下载会替换队列中的现有任务。',
+              '重新导入会替换队列中的现有任务。',
               style: context.echoTypography.body.copyWith(
                 color: context.echoColors.muted,
               ),
             ),
             SizedBox(height: context.echoSpacing.lg),
             EchoButton.primary(
-              label: '重新下载',
+              label: '重新导入',
               expand: true,
               onPressed: () => Navigator.of(sheetContext).pop(true),
             ),
@@ -281,7 +287,9 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
         ),
       ),
     ).then((confirmed) {
-      if (confirmed == true && mounted) {
+      if (confirmed == true &&
+          mounted &&
+          ref.read(activeLibraryProvider)?.id == libraryId) {
         _enqueuePreview(song, force: true);
       }
     });
@@ -303,12 +311,16 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     }
 
     final confirm = await _confirmDownload(
-      title: wholePage ? '下载本页所有歌曲' : '下载选中歌曲',
-      description: '将这 ${selected.length} 首歌曲加入离线下载队列。',
-      confirmLabel: '确认下载',
+      title: wholePage ? '导入本页所有歌曲' : '导入选中歌曲',
+      description: '将这 ${selected.length} 首歌曲导入到我的曲库。',
+      confirmLabel: '确认导入',
     );
 
-    if (confirm != true || !mounted) return;
+    if (confirm != true ||
+        !mounted ||
+        ref.read(activeLibraryProvider)?.id != activeLibrary.id) {
+      return;
+    }
 
     final config = EmbedServiceConfig.fromLibraryExtensions(
       activeLibrary.extensions,
@@ -371,7 +383,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
         ? EchoMessageKind.error
         : EchoMessageKind.warning;
     _showMessage(
-      '批量下载完成：成功 $success，已存在 $duplicated，失败 $failed$detail',
+      '批量导入：已提交 $success，已存在 $duplicated，失败 $failed$detail',
       kind: messageKind,
     );
   }
@@ -458,6 +470,13 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
         ],
       );
     }
+    final restoreLabel = ref.watch(
+      playerProvider.select((s) => s.isPreviewSession ? s.restoreLabel : null),
+    );
+    final localSongs = widget.query.isEmpty
+        ? const <Song>[]
+        : ref.watch(searchProvider(widget.query)).asData?.value.songs ??
+              const <Song>[];
     final current =
         remote.query == widget.query &&
         remote.source == source &&
@@ -498,7 +517,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
                         0,
                         context.echoPageHorizontalPadding,
                         context.echoSpacing.xxl +
-                            (_isSelectionMode
+                            (_isSelectionMode || restoreLabel != null
                                 ? 0
                                 : context.echoShellBottomObstruction),
                       ),
@@ -544,7 +563,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
                                       },
                                       description:
                                           '${remote.songs.length} 首 · ${_sources[source] ?? source}',
-                                      actionLabel: '下载本页',
+                                      actionLabel: '导入本页',
                                       onAction: _isBatchDownloading
                                           ? null
                                           : () => _enqueueSongs(
@@ -580,6 +599,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
                               itemBuilder: (context, index) => _remoteSongRow(
                                 remote.songs[index],
                                 queuedKeys,
+                                localSongs,
                               ),
                             ),
                           ),
@@ -615,6 +635,22 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
               ),
             ),
           ),
+          if (restoreLabel != null && !_isSelectionMode)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                context.echoPageHorizontalPadding,
+                0,
+                context.echoPageHorizontalPadding,
+                context.echoShellBottomObstruction,
+              ),
+              child: EchoActionRow(
+                icon: AppIcons.back,
+                title: '返回之前的播放',
+                subtitle: restoreLabel,
+                onPressed: () =>
+                    ref.read(playerProvider.notifier).restorePreviousQueue(),
+              ),
+            ),
           if (_isSelectionMode)
             Padding(
               padding: EdgeInsets.only(
@@ -724,7 +760,12 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
     ],
   );
 
-  Widget _remoteSongRow(Song song, Set<String> queuedKeys) {
+  Widget _remoteSongRow(
+    Song song,
+    Set<String> queuedKeys,
+    List<Song> localSongs,
+  ) {
+    final local = ImportMatches(song, localSongs).exact;
     final downloadKey = _previewDownloadKey(song);
     final isResolving = _resolvingSongId == song.id;
     final isSelected = _selectedSongIds.contains(song.id);
@@ -747,6 +788,11 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
       onToggleSelected: () => _toggleSelection(song.id),
       onMorePressed: () => _showPreviewActions(song),
       onMetadataLongPress: _showMetadataActions,
+      onPlayLocal: local == null
+          ? null
+          : () => ref.read(playerProvider.notifier).playQueue([
+              local,
+            ], sourceLabel: '我的曲库'),
       onDownload: () => _enqueuePreview(song),
     );
   }

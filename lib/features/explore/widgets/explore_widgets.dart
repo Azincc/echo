@@ -84,6 +84,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
     required this.onMorePressed,
     required this.onDownload,
     this.onMetadataLongPress,
+    this.onPlayLocal,
   });
 
   final Song song;
@@ -97,6 +98,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
   final VoidCallback onMorePressed;
   final VoidCallback onDownload;
   final ExploreMetadataSearch? onMetadataLongPress;
+  final VoidCallback? onPlayLocal;
 
   @override
   Widget build(BuildContext context) {
@@ -111,10 +113,11 @@ class ExploreRemoteSongRow extends StatelessWidget {
         song.title,
         metadata,
         '远程试听',
+        if (onPlayLocal != null) '已在我的曲库',
         if (selected) '已选择',
         if (resolving) '正在解析播放地址',
-        if (downloadState == ExploreRemoteDownloadState.submitting) '正在提交下载',
-        if (downloadState == ExploreRemoteDownloadState.queued) '已加入下载队列',
+        if (downloadState == ExploreRemoteDownloadState.submitting) '正在提交导入',
+        if (downloadState == ExploreRemoteDownloadState.queued) '已提交曲库导入',
       ].join('，'),
       semanticsMode: EchoPressableSemanticsMode.explicitChildren,
       selected: selected,
@@ -147,9 +150,9 @@ class ExploreRemoteSongRow extends StatelessWidget {
                         onLongPress: selectionMode ? null : onMetadataLongPress,
                       ),
                       SizedBox(height: context.echoSpacing.xxs),
-                      const _InlineMetadata(
+                      _InlineMetadata(
                         icon: AppIcons.headphones,
-                        label: '试听',
+                        label: onPlayLocal == null ? '试听' : '试听 · 已在我的曲库',
                       ),
                     ],
                   ),
@@ -181,25 +184,33 @@ class ExploreRemoteSongRow extends StatelessWidget {
                       label: '${song.title}，更多试听操作',
                       onPressed: onMorePressed,
                     ),
-                    EchoContentReveal(
-                      loading:
-                          downloadState ==
-                          ExploreRemoteDownloadState.submitting,
-                      skeleton: _RemoteDownloadStatus(
-                        songTitle: song.title,
-                        submitting: true,
+                    if (onPlayLocal != null)
+                      EchoIconButton(
+                        icon: AppIcons.playCircleOutline,
+                        label: '播放本库版本 ${song.title}',
+                        onPressed: onPlayLocal,
+                      )
+                    else
+                      EchoContentReveal(
+                        loading:
+                            downloadState ==
+                            ExploreRemoteDownloadState.submitting,
+                        skeleton: _RemoteDownloadStatus(
+                          songTitle: song.title,
+                          submitting: true,
+                        ),
+                        child:
+                            downloadState == ExploreRemoteDownloadState.queued
+                            ? _RemoteDownloadStatus(
+                                songTitle: song.title,
+                                submitting: false,
+                              )
+                            : EchoIconButton(
+                                icon: AppIcons.downloadOutline,
+                                label: '导入 ${song.title} 到我的曲库',
+                                onPressed: onDownload,
+                              ),
                       ),
-                      child: downloadState == ExploreRemoteDownloadState.queued
-                          ? _RemoteDownloadStatus(
-                              songTitle: song.title,
-                              submitting: false,
-                            )
-                          : EchoIconButton(
-                              icon: AppIcons.downloadOutline,
-                              label: '添加 ${song.title} 到离线下载队列',
-                              onPressed: onDownload,
-                            ),
-                    ),
                   ],
                 ),
             ],
@@ -256,9 +267,7 @@ class _RemoteDownloadStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.echoColors;
-    final label = submitting
-        ? '正在添加 $songTitle 到离线下载队列'
-        : '$songTitle 已加入离线下载队列';
+    final label = submitting ? '正在导入 $songTitle 到我的曲库' : '$songTitle 已提交曲库导入';
 
     return Semantics(
       liveRegion: true,
@@ -318,7 +327,7 @@ class ExploreSelectionBar extends StatelessWidget {
           ),
         ),
         child: EchoButton.primary(
-          label: '下载选中',
+          label: '导入选中',
           leadingIcon: AppIcons.downloadOutline,
           onPressed: onDownload,
         ),

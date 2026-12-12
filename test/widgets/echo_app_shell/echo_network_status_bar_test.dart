@@ -4,6 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('opens verified local music from the offline notice', (
+    tester,
+  ) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: EchoNetworkStatusBar(
+          status: EchoNetworkStatus.offline,
+          offlineSongCount: 12,
+          onOpenDownloads: () => opened++,
+        ),
+      ),
+    );
+    expect(find.text('当前离线 · 12 首可播放'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('去听歌'));
+    expect(opened, 1);
+  });
   testWidgets(
     'reveals and removes a compact notice through the same transition',
     (tester) async {

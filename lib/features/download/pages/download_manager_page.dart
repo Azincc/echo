@@ -11,6 +11,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/cover_art_image.dart';
+import 'local_music.dart';
 
 typedef _DownloadScanResult = ({int valid, int missing, int orphan});
 
@@ -19,24 +20,27 @@ class DownloadManagerPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tasksAsync = ref.watch(downloadTasksProvider);
     final libraryId = ref.watch(
       authStateProvider.select((auth) => auth.currentLibrary?.id),
     );
-    final completedCount =
-        tasksAsync.valueOrNull
-            ?.where(
-              (task) =>
-                  task.libraryId == libraryId &&
-                  task.status == DownloadTaskStatus.completed,
-            )
-            .length ??
-        0;
-
+    final tasks = Consumer(
+      builder: (context, ref, _) => ref
+          .watch(downloadTasksProvider)
+          .whenEchoContent(
+            data: (tasks) => _DownloadTaskList(tasks: tasks),
+            error: (error, stackTrace) => EchoErrorState(
+              title: '下载任务加载失败',
+              description: '无法读取下载记录，请稍后重试。',
+              actionLabel: '重试',
+              onAction: () => ref.invalidate(downloadTasksProvider),
+            ),
+            loading: () => const LocalMusicSkeleton(),
+          ),
+    );
     return EchoScaffold(
       topBar: EchoTopBar.back(
         context: context,
-        title: '下载管理',
+        title: '本机下载',
         actions: <Widget>[
           EchoIconButton(
             icon: AppIcons.more,
@@ -45,35 +49,35 @@ class DownloadManagerPage extends ConsumerWidget {
           ),
         ],
       ),
-      bottomBar: libraryId != null && completedCount > 0
-          ? SafeArea(
-              top: false,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  context.echoSpacing.md,
-                  context.echoSpacing.xs,
-                  context.echoSpacing.md,
-                  context.echoSpacing.sm,
-                ),
-                child: EchoButton.primary(
-                  label: '播放当前库已下载歌曲',
-                  leadingIcon: AppIcons.play,
-                  expand: true,
-                  onPressed: () => _playAllDownloaded(context, ref, libraryId),
-                ),
+      body: libraryId == null || libraryId.isEmpty
+          ? tasks
+          : DefaultTabController(
+              key: ValueKey(libraryId),
+              length: 4,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.echoPageHorizontalPadding,
+                      vertical: context.echoSpacing.xs,
+                    ),
+                    child: const EchoSegmentedControl(
+                      labels: ['单曲', '专辑', '歌单', '任务'],
+                    ),
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        LocalMusic(libraryId: libraryId),
+                        LocalCollections(libraryId: libraryId, isAlbum: true),
+                        LocalCollections(libraryId: libraryId, isAlbum: false),
+                        tasks,
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            )
-          : null,
-      body: tasksAsync.whenEchoContent(
-        data: (tasks) => _DownloadTaskList(tasks: tasks),
-        error: (error, stackTrace) => EchoErrorState(
-          title: '下载任务加载失败',
-          description: '无法读取下载记录，请稍后重试。',
-          actionLabel: '重试',
-          onAction: () => ref.invalidate(downloadTasksProvider),
-        ),
-        loading: () => const _DownloadTaskSkeleton(),
-      ),
+            ),
     );
   }
 
@@ -85,6 +89,7 @@ class DownloadManagerPage extends ConsumerWidget {
       isScrollControlled: true,
       builder: (sheetContext) => EchoBottomSheet(
         title: '下载批量操作',
+        subtitle: '以下操作适用于本机所有音乐库。',
         constrainToAvailableHeight: true,
         child: ListView(
           shrinkWrap: true,
@@ -110,9 +115,22 @@ class DownloadManagerPage extends ConsumerWidget {
             EchoActionRow(
               icon: AppIcons.clearAll,
               title: '清除已完成记录',
-              onPressed: () {
-                Navigator.of(sheetContext).pop();
-                service.clearCompleted();
+              destructive: true,
+              onPressed: () async {
+                Navigator.pop(sheetContext);
+                final confirmed = await showEchoBottomSheet<bool>(
+                  context: context,
+                  useRootNavigator: true,
+                  builder: (dialog) => EchoBottomSheet(
+                    title: '清除所有库的已完成记录？',
+                    subtitle: '不会删除文件，但对应歌曲将从本机下载中移除，无法再离线播放。',
+                    child: EchoButton.destructive(
+                      label: '确认清除记录',
+                      onPressed: () => Navigator.pop(dialog, true),
+                    ),
+                  ),
+                );
+                if (confirmed == true) await service.clearCompleted();
               },
             ),
             EchoActionRow(
@@ -144,27 +162,6 @@ class DownloadManagerPage extends ConsumerWidget {
       ),
     );
   }
-
-  Future<void> _playAllDownloaded(
-    BuildContext context,
-    WidgetRef ref,
-    String libraryId,
-  ) async {
-    final service = ref.read(downloadServiceProvider);
-    final tasks = await service.getDownloadedTasks(libraryId: libraryId);
-    if (!context.mounted ||
-        ref.read(authStateProvider).currentLibrary?.id != libraryId) {
-      return;
-    }
-    if (tasks.isEmpty) {
-      ToastNotifier.show('找不到当前音乐库的下载文件，请重新下载');
-      return;
-    }
-
-    final songs = tasks.map(DownloadService.taskToSong).toList();
-    unawaited(ref.read(playerProvider.notifier).playQueue(songs));
-    ToastNotifier.show('播放 ${songs.length} 首已下载歌曲');
-  }
 }
 
 class _DownloadTaskList extends ConsumerWidget {
@@ -177,7 +174,7 @@ class _DownloadTaskList extends ConsumerWidget {
     if (tasks.isEmpty) {
       return const EchoEmptyState(
         title: '暂无下载任务',
-        description: '在歌曲、专辑或歌单操作中选择下载，任务会显示在这里。',
+        description: '在歌曲、专辑或歌单操作中选择「保存到本机」，任务会显示在这里。',
         icon: AppIcons.downloadCloud,
       );
     }
@@ -543,41 +540,6 @@ class _ScanResultRow extends StatelessWidget {
   }
 }
 
-class _DownloadTaskSkeleton extends StatelessWidget {
-  const _DownloadTaskSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(
-        context.echoSpacing.md,
-        context.echoSpacing.md,
-        context.echoSpacing.md,
-        context.echoSpacing.md + context.echoShellBottomObstruction,
-      ),
-      itemCount: 5,
-      separatorBuilder: (context, index) =>
-          SizedBox(height: context.echoSpacing.md),
-      itemBuilder: (context, index) => Row(
-        children: <Widget>[
-          const EchoSkeleton(width: 48, height: 48),
-          SizedBox(width: context.echoSpacing.sm),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                EchoSkeleton.line(width: 190),
-                SizedBox(height: 8),
-                EchoSkeleton.line(width: 120, height: 10),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ScanSkeleton extends StatelessWidget {
   const _ScanSkeleton();
 
@@ -671,7 +633,9 @@ Future<void> _playTask(
     return;
   }
   final song = DownloadService.taskToSong(task);
-  unawaited(ref.read(playerProvider.notifier).playQueue([song]));
+  unawaited(
+    ref.read(playerProvider.notifier).playQueue([song], sourceLabel: '本机下载'),
+  );
   ToastNotifier.show('正在播放：${task.title}');
 }
 

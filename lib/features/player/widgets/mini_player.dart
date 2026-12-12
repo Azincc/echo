@@ -471,6 +471,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                       Positioned.fill(
                         child: Hero(
                           tag: playerBackgroundHeroTag,
+                          createRectTween: playerBackgroundRectTween,
                           transitionOnUserGestures: true,
                           flightShuttleBuilder:
                               playerBackgroundFlightShuttleBuilder,
@@ -829,7 +830,7 @@ class _MiniPlayerTrack extends StatelessWidget {
     final title = Material(
       type: MaterialType.transparency,
       child: Text(
-        song.title,
+        song.title.replaceAll(RegExp(r'[\r\n]+'), ' '),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: context.echoTypography.title,
@@ -859,6 +860,7 @@ class _MiniPlayerTrack extends StatelessWidget {
               if (useHero)
                 Hero(
                   tag: playerTitleHeroTag,
+                  placeholderBuilder: miniPlayerTextPlaceholder,
                   transitionOnUserGestures: true,
                   createRectTween: playerLinearRectTween,
                   flightShuttleBuilder: playerTextFlightShuttleBuilder,
@@ -870,6 +872,7 @@ class _MiniPlayerTrack extends StatelessWidget {
                 if (useHero)
                   Hero(
                     tag: playerSubtitleHeroTag,
+                    placeholderBuilder: miniPlayerTextPlaceholder,
                     transitionOnUserGestures: true,
                     createRectTween: playerLinearRectTween,
                     flightShuttleBuilder: playerTextFlightShuttleBuilder,

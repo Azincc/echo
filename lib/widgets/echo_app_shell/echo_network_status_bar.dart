@@ -11,6 +11,8 @@ class EchoNetworkStatusBar extends StatelessWidget {
     required this.status,
     this.includeBottomSafeArea = false,
     this.actionLabel = '重试',
+    this.offlineSongCount,
+    this.onOpenDownloads,
     this.onRetry,
     this.onDismiss,
   });
@@ -18,6 +20,8 @@ class EchoNetworkStatusBar extends StatelessWidget {
   final EchoNetworkStatus status;
   final bool includeBottomSafeArea;
   final String actionLabel;
+  final int? offlineSongCount;
+  final VoidCallback? onOpenDownloads;
   final VoidCallback? onRetry;
   final VoidCallback? onDismiss;
 
@@ -98,7 +102,11 @@ class EchoNetworkStatusBar extends StatelessWidget {
     final colors = context.echoColors;
     final (label, icon, tone) = switch (status) {
       EchoNetworkStatus.offline => (
-        '当前离线 · 可播放已下载歌曲',
+        switch (offlineSongCount) {
+          null => '当前离线 · 可播放已下载歌曲',
+          0 => '当前离线 · 暂无可播放的下载',
+          final count => '当前离线 · $count 首可播放',
+        },
         AppIcons.wifiOff,
         colors.warning,
       ),
@@ -125,7 +133,14 @@ class EchoNetworkStatusBar extends StatelessWidget {
       background: background,
     );
     final reconnecting = status == EchoNetworkStatus.reconnecting;
-    final allowRetry = status == EchoNetworkStatus.unreachable;
+    final action = switch (status) {
+      EchoNetworkStatus.unreachable => onRetry,
+      EchoNetworkStatus.offline => onOpenDownloads,
+      _ => null,
+    };
+    final actionText = status == EchoNetworkStatus.offline
+        ? '去听歌'
+        : actionLabel;
     final spacing = context.echoSpacing;
     final notice = EchoSurface(
       key: const ValueKey<String>('echo-network-status-surface'),
@@ -167,17 +182,17 @@ class EchoNetworkStatusBar extends StatelessWidget {
                   ),
                 ),
               ),
-              if (allowRetry && onRetry != null)
+              if (action != null)
                 EchoPressable(
                   minimumSize: const Size(48, 44),
-                  semanticLabel: actionLabel,
-                  onPressed: onRetry,
+                  semanticLabel: actionText,
+                  onPressed: action,
                   child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: spacing.xs),
                     child: Center(
                       widthFactor: 1,
                       child: Text(
-                        actionLabel,
+                        actionText,
                         style: context.echoTypography.label.copyWith(
                           color: foreground,
                         ),

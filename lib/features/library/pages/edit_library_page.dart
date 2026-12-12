@@ -194,7 +194,7 @@ class _EditLibraryPageState extends ConsumerState<EditLibraryPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         EchoSectionHeader(
-          title: 'Embed Service 离线下载',
+          title: 'Embed Service 曲库导入',
           description:
               '启用并保存 URL 和 API Key 后，本库搜索页会显示“外部探索”。'
               '网易云搜索、试听、封面、歌词和曲库导入使用该服务设置的音源顺序。',

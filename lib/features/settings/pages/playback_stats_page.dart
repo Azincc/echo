@@ -349,7 +349,7 @@ class _TopSongsList extends ConsumerWidget {
             value: '${_formatInteger(items[index].playCount)} 次',
             onPressed: () => ref
                 .read(playerProvider.notifier)
-                .playQueue(queue, startIndex: index),
+                .playQueue(queue, startIndex: index, sourceLabel: '播放统计'),
           ),
       ],
     );

@@ -5,6 +5,7 @@ import '../../theme/app_icons.dart';
 import '../echo_context.dart';
 import '../tokens/echo_colors.dart';
 import 'echo_icon_button.dart';
+import 'echo_pressable.dart';
 import 'echo_surface.dart';
 
 enum EchoMessageKind { info, success, warning, error }
@@ -15,11 +16,15 @@ class EchoMessage extends StatelessWidget {
     required this.message,
     this.kind = EchoMessageKind.info,
     this.onDismiss,
-  });
+    this.actionLabel,
+    this.onAction,
+  }) : assert((actionLabel == null) == (onAction == null));
 
   final String message;
   final EchoMessageKind kind;
   final VoidCallback? onDismiss;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -70,13 +75,44 @@ class EchoMessage extends StatelessWidget {
               child: ExcludeSemantics(
                 child: Text(
                   message,
+                  maxLines: onAction == null ? null : 3,
+                  overflow: onAction == null ? null : TextOverflow.ellipsis,
                   style: context.echoTypography.body.copyWith(
                     color: foreground,
                   ),
                 ),
               ),
             ),
-            if (onDismiss != null) ...<Widget>[
+            if (actionLabel != null) ...<Widget>[
+              SizedBox(width: context.echoSpacing.xs),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.36,
+                ),
+                child: EchoPressable(
+                  semanticLabel: actionLabel!,
+                  onPressed: onAction,
+                  minimumSize: Size.square(
+                    context.echoInteraction.minimumTouchTarget,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.echoSpacing.xs,
+                    ),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Text(
+                        actionLabel!,
+                        textAlign: TextAlign.center,
+                        style: context.echoTypography.label.copyWith(
+                          color: foreground,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ] else if (onDismiss != null) ...<Widget>[
               SizedBox(width: context.echoSpacing.xs),
               EchoIconButton(
                 icon: AppIcons.close,
@@ -99,6 +135,8 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showEchoMessage(
   EchoMessageKind kind = EchoMessageKind.info,
   ScaffoldMessengerState? messenger,
   Duration? duration,
+  String? actionLabel,
+  VoidCallback? onAction,
   ValueListenable<bool>? dismissSignal,
 }) {
   final messengerState = messenger ?? ScaffoldMessenger.of(context);
@@ -107,10 +145,22 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showEchoMessage(
   final motion = context.echoMotion;
   messengerState.hideCurrentSnackBar();
 
+  var actionHandled = false;
   final content = EchoMessage(
     message: message,
     kind: kind,
     onDismiss: messengerState.hideCurrentSnackBar,
+    actionLabel: actionLabel,
+    onAction: onAction == null
+        ? null
+        : () {
+            if (actionHandled) return;
+            actionHandled = true;
+            messengerState.hideCurrentSnackBar(
+              reason: SnackBarClosedReason.action,
+            );
+            onAction();
+          },
   );
   var dismissalScheduled = false;
   final snackBar = SnackBar(
@@ -129,7 +179,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showEchoMessage(
     dismissDirection: DismissDirection.horizontal,
     duration:
         duration ??
-        (kind == EchoMessageKind.error
+        (kind == EchoMessageKind.error || onAction != null
             ? const Duration(seconds: 5)
             : const Duration(seconds: 3)),
     content: dismissSignal == null

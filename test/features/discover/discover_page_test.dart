@@ -18,6 +18,7 @@ import 'package:echoes/features/library/pages/album_detail_page.dart';
 import 'package:echoes/features/settings/pages/app_settings_page.dart';
 import 'package:echoes/providers/api_provider.dart';
 import 'package:echoes/providers/home_layout_provider.dart';
+import 'package:echoes/providers/home_pins_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
@@ -187,6 +188,39 @@ void main() {
     expect(player.queues.single.map((song) => song.id), ['2', '1']);
     expect(player.startIndices.single, 1);
   });
+
+  testWidgets(
+    'home pins, recent singles and selected song queue use the active library',
+    (tester) async {
+      final player = _RecordingPlayerNotifier();
+      await _pumpDiscover(tester, player: player, libraries: _LocalLibraries());
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DiscoverPage)),
+        listen: false,
+      );
+      final history = container.read(songHistoryProvider('home').notifier);
+      for (final song in _songs(count: 5, titlePrefix: '往日')) {
+        await history.record(song);
+      }
+      final pin = HomePin.album(_albums('首页固定').first);
+      await container
+          .read(currentHomePinsProvider.notifier)
+          .setPinned(pin, true);
+      await tester.pumpAndSettle();
+      expect(find.text('首页固定 1'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('最近单曲'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DiscoverRecentAlbumRail), findsNothing);
+      await tester.tap(find.text('往日 4'));
+      expect(player.queues.single.length, 5);
+      expect(player.startIndices.single, 1);
+      await tester.tap(find.text('管理'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('取消首页固定：首页固定 1'));
+      await tester.pumpAndSettle();
+      expect(container.read(currentHomePinsProvider), isEmpty);
+    },
+  );
 
   testWidgets('discover uses four distinct music-flow compositions', (
     tester,
@@ -710,6 +744,7 @@ class _RecordingPlayerNotifier extends TestPlayerNotifier {
     List<Song> songs, {
     int startIndex = 0,
     bool albumQueue = false,
+    String? sourceLabel,
   }) async {
     queues.add(List<Song>.of(songs));
     startIndices.add(startIndex);
@@ -737,7 +772,9 @@ Future<void> _pumpDiscover(
   addTearDown(connectivity.stop);
   final overrides = <Override>[
     connectivityMonitorProvider.overrideWithValue(connectivity),
-    libraryRepositoryProvider.overrideWithValue(libraries ?? EmptyLibraryRepository()),
+    libraryRepositoryProvider.overrideWithValue(
+      libraries ?? EmptyLibraryRepository(),
+    ),
     playerProvider.overrideWith((ref) => player ?? _RecordingPlayerNotifier()),
     if (extraOverrides.isEmpty) ...<Override>[
       randomSongsProvider.overrideWith((ref) async => songs ?? _songs()),

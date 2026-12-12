@@ -323,6 +323,7 @@ class _CollectionPlayer extends TestPlayerNotifier {
     List<Song> songs, {
     int startIndex = 0,
     bool albumQueue = false,
+    String? sourceLabel,
   }) async {
     this.songs = songs;
     this.startIndex = startIndex;

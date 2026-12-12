@@ -22,13 +22,23 @@ enum HomeSection {
 }
 
 class HomeLayout {
-  const HomeLayout._(this.order, this.hidden, this.libraryMerged);
+  const HomeLayout._(
+    this.order,
+    this.hidden,
+    this.libraryMerged, [
+    this.recentSongs = false,
+  ]);
 
   static const defaults = HomeLayout._(HomeSection.values, {}, false);
 
   final List<HomeSection> order;
   final Set<HomeSection> hidden;
   final bool libraryMerged;
+  final bool recentSongs;
+
+  HomeLayout withRecentSongs(bool songs) => songs == recentSongs
+      ? this
+      : HomeLayout._(order, hidden, libraryMerged, songs);
 
   List<HomeSection> get editableSections =>
       order.where((s) => libraryMerged || !s.isLibrary).toList();
@@ -36,8 +46,9 @@ class HomeLayout {
   List<HomeSection> get visibleSections =>
       editableSections.where((s) => !hidden.contains(s)).toList();
 
-  HomeLayout withLibraryMerged(bool merged) =>
-      merged == libraryMerged ? this : HomeLayout._(order, hidden, merged);
+  HomeLayout withLibraryMerged(bool merged) => merged == libraryMerged
+      ? this
+      : HomeLayout._(order, hidden, merged, recentSongs);
 
   HomeLayout withVisibility(HomeSection section, bool visible) {
     final wasVisible = !hidden.contains(section);
@@ -48,7 +59,12 @@ class HomeLayout {
     } else {
       next.add(section);
     }
-    return HomeLayout._(order, Set.unmodifiable(next), libraryMerged);
+    return HomeLayout._(
+      order,
+      Set.unmodifiable(next),
+      libraryMerged,
+      recentSongs,
+    );
   }
 
   /// [toIndex] is the final position among the rows shown in the editor.
@@ -66,13 +82,19 @@ class HomeLayout {
       for (final item in order)
         if (libraryMerged || !item.isLibrary) rows[index++] else item,
     ];
-    return HomeLayout._(List.unmodifiable(next), hidden, libraryMerged);
+    return HomeLayout._(
+      List.unmodifiable(next),
+      hidden,
+      libraryMerged,
+      recentSongs,
+    );
   }
 
   Map<String, Object> toJson() => {
     'order': order.map((s) => s.name).toList(),
     'hidden': hidden.map((s) => s.name).toList(),
     'libraryMerged': libraryMerged,
+    'recentSongs': recentSongs,
   };
 
   factory HomeLayout.fromJson(Map<String, dynamic> json) {
@@ -89,6 +111,7 @@ class HomeLayout {
       }),
       Set.unmodifiable(readSections(json['hidden'])),
       json['libraryMerged'] == true,
+      json['recentSongs'] == true,
     );
   }
 }
@@ -126,6 +149,9 @@ class HomeLayoutNotifier extends StateNotifier<HomeLayout> {
       _initialized = true;
     }
   }
+
+  Future<void> setRecentSongs(bool songs) =>
+      _update((layout) => layout.withRecentSongs(songs));
 
   Future<void> setLibraryMerged(bool merged) =>
       _update((layout) => layout.withLibraryMerged(merged));

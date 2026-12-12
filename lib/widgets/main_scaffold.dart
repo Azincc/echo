@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../core/design/echo_design.dart';
 import '../core/utils/logger.dart';
 import '../features/player/widgets/mini_player.dart';
+import '../features/download/pages/download_manager_page.dart';
 import '../providers/api_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/navigation_provider.dart';
@@ -242,6 +243,14 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     final library = liveStatus && networkStatus != EchoNetworkStatus.online
         ? ref.watch(activeLibraryProvider)
         : null;
+    final localCount =
+        library != null && networkStatus == EchoNetworkStatus.offline
+        ? ref.watch(
+            playableDownloadsProvider(
+              library.id,
+            ).select((songs) => songs.valueOrNull?.length),
+          )
+        : null;
     final actionLabel = switch (library) {
       null => '设置音乐库',
       _ when library.addresses.isEmpty => '配置线路',
@@ -290,6 +299,21 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
           showMiniPlayer: hasMiniPlayer,
           networkStatus: networkStatus,
           networkActionLabel: actionLabel,
+          offlineSongCount: localCount,
+          onOpenDownloads: localCount == null || localCount == 0
+              ? null
+              : () {
+                  ref.read(networkBannerProvider.notifier).dismiss();
+                  final branch = widget
+                      .branchNavigatorKeys[currentBranchIndex]
+                      .currentState;
+                  (branch ?? Navigator.of(context)).push<void>(
+                    EchoPageRoute<void>(
+                      context: context,
+                      builder: (_) => const DownloadManagerPage(),
+                    ),
+                  );
+                },
           onNetworkRetry: liveStatus ? _retryNetwork : null,
           onNetworkDismiss: liveStatus
               ? () => ref.read(networkBannerProvider.notifier).dismiss()

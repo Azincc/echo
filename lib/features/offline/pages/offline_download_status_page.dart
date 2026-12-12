@@ -8,12 +8,38 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/design/echo_design.dart';
 import '../../../core/utils/toast_notifier.dart';
 import '../../../data/models/embed_service_config.dart';
+import '../../../data/models/song.dart';
 import '../../../data/sources/remote/embed_service_client.dart';
 import '../../../providers/library_provider.dart';
 import '../../../providers/offline_download_provider.dart';
+import '../widgets/import_match_sheet.dart';
+
+void showImportSubmitted(BuildContext context) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final libraryId = container.read(activeLibraryProvider)?.id;
+  showEchoMessage(
+    context,
+    '已提交曲库导入',
+    kind: EchoMessageKind.success,
+    actionLabel: '查看进度',
+    onAction: () {
+      if (!context.mounted ||
+          container.read(activeLibraryProvider)?.id != libraryId) {
+        return;
+      }
+      Navigator.of(context).push<void>(
+        EchoPageRoute<void>(
+          context: context,
+          builder: (_) => const OfflineDownloadStatusPage(showLatest: true),
+        ),
+      );
+    },
+  );
+}
 
 class OfflineDownloadStatusPage extends ConsumerWidget {
-  const OfflineDownloadStatusPage({super.key});
+  const OfflineDownloadStatusPage({super.key, this.showLatest = false});
+  final bool showLatest;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -25,6 +51,7 @@ class OfflineDownloadStatusPage extends ConsumerWidget {
     return _OfflineHistory(
       key: ValueKey((scope, config)),
       preferenceKey: 'offline.downloads.page.$scope',
+      showLatest: showLatest,
       config: config,
     );
   }
@@ -34,10 +61,12 @@ class _OfflineHistory extends ConsumerStatefulWidget {
   const _OfflineHistory({
     required super.key,
     required this.preferenceKey,
+    required this.showLatest,
     required this.config,
   });
 
   final String preferenceKey;
+  final bool showLatest;
   final EmbedServiceConfig config;
 
   @override
@@ -65,7 +94,7 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
     int saved = 0;
     try {
       _preferences = await SharedPreferences.getInstance();
-      saved = _preferences?.getInt(preferenceKey) ?? 0;
+      if (!widget.showLatest) saved = _preferences?.getInt(preferenceKey) ?? 0;
     } on Exception {
       // The history remains available when local preferences are inaccessible.
     }
@@ -166,7 +195,7 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
     final count = selectedIds.length;
     final confirmed = await _confirmDelete(
       context: context,
-      title: '删除离线任务',
+      title: '删除导入任务',
       message: '确定要删除选中的 $count 个任务吗？',
     );
     if (!confirmed || !mounted) return;
@@ -196,7 +225,7 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
 
     return EchoScaffold(
       topBar: EchoTopBar(
-        title: _selectMode ? '已选 ${_selected.length} 项' : '离线下载状态',
+        title: _selectMode ? '已选 ${_selected.length} 项' : '曲库导入',
         leading: EchoIconButton(
           icon: _selectMode ? AppIcons.close : AppIcons.back,
           label: _selectMode ? '退出批量管理' : '返回',
@@ -221,7 +250,7 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
             : <Widget>[
                 EchoIconButton(
                   icon: AppIcons.refresh,
-                  label: '刷新离线任务',
+                  label: '刷新导入任务',
                   onPressed: _refresh,
                 ),
                 EchoIconButton(
@@ -241,10 +270,10 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
                 if (jobs.isEmpty) {
                   return EchoEmptyState(
                     title: widget.config.isEnabledAndConfigured
-                        ? '暂无离线任务'
-                        : '离线下载未启用',
+                        ? '暂无导入任务'
+                        : '曲库导入未启用',
                     description: widget.config.isEnabledAndConfigured
-                        ? '开始离线下载后，这里会显示匹配、转码和写入状态。'
+                        ? '从外部探索导入歌曲后，可在此查看进度并打开本库版本。'
                         : '可在当前音乐库的设置中启用 Embed Service。',
                     icon: AppIcons.offline,
                   );
@@ -278,7 +307,7 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
               },
               loading: () => const _OfflineJobsSkeleton(),
               error: (error, stackTrace) => EchoErrorState(
-                title: '离线任务加载失败',
+                title: '导入任务加载失败',
                 description: '无法读取嵌入服务的任务状态，请重试。',
                 actionLabel: '重试',
                 onAction: _refresh,
@@ -346,7 +375,7 @@ class _OfflineSummaryBar extends ConsumerWidget {
             color: context.echoColors.accent,
           ),
           _SummaryMetric(
-            label: '完成',
+            label: '已写入',
             value: summary.completed,
             color: context.echoColors.ink,
           ),
@@ -411,6 +440,12 @@ class _OfflineJobRow extends ConsumerWidget {
   final bool selected;
   final VoidCallback onSelect;
 
+  String get _status => switch (job.status) {
+    'done' => '文件已写入 · 点按核对曲库',
+    'scanning' => '等待曲库更新',
+    _ => job.statusDisplayName,
+  };
+
   static bool _isUrl(String text) {
     final normalized = text.trim().toLowerCase();
     return normalized.startsWith('http://') ||
@@ -430,9 +465,7 @@ class _OfflineJobRow extends ConsumerWidget {
     ].join(' · ');
     final progress = job.progressRatio.clamp(0.0, 1.0).toDouble();
     final percentage = (progress * 100).round();
-    final status = job.isActive
-        ? '${job.statusDisplayName} · $percentage%'
-        : job.statusDisplayName;
+    final status = job.isActive ? '$_status · $percentage%' : _status;
     final showMessage =
         job.message?.trim().isNotEmpty == true && !_isUrl(job.message!);
     final presentation = _jobPresentation(context, job);
@@ -568,11 +601,21 @@ class _OfflineJobRow extends ConsumerWidget {
       isScrollControlled: true,
       builder: (sheetContext) => EchoBottomSheet(
         title: title,
-        subtitle: job.statusDisplayName,
+        subtitle: job.isDone ? '文件已写入服务器' : _status,
         constrainToAvailableHeight: true,
         child: ListView(
           shrinkWrap: true,
           children: <Widget>[
+            if (job.isDone && (job.title?.trim().isNotEmpty ?? false))
+              ImportedSongActions(
+                host: context,
+                song: Song(
+                  id: job.jobId,
+                  title: title,
+                  artist: job.artist,
+                  album: job.album,
+                ),
+              ),
             if (job.canPause || job.isPaused)
               EchoActionRow(
                 icon: job.isPaused ? AppIcons.play : AppIcons.pause,

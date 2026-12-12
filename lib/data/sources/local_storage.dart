@@ -156,6 +156,29 @@ class LocalStorage {
   static String _sessionKey(String libraryId) =>
       'playback_session_v2_$libraryId';
 
+  static String _progressKey(String libraryId) =>
+      'playback_progress_v1_$libraryId';
+
+  /// Avoid re-encoding the current and interrupted queues on each tick.
+  /// A generation check prevents a stale position being applied to a new song.
+  static Future<void> savePlaybackProgress(
+    String libraryId, {
+    required int revision,
+    required int positionMs,
+    required bool playing,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _progressKey(libraryId),
+      jsonEncode({
+        'revision': revision,
+        'positionMs': positionMs,
+        'isPlaying': playing,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      }),
+    );
+  }
+
   static Future<void> savePlaybackSession(
     String libraryId,
     Map<String, dynamic> session,
@@ -181,7 +204,19 @@ class LocalStorage {
       }
       await prefs.remove(_keyPlaybackSession);
     }
-    return _decodePlaybackSession(prefs.getString(_sessionKey(libraryId)));
+    final session = _decodePlaybackSession(
+      prefs.getString(_sessionKey(libraryId)),
+    );
+    if (session == null || session['revision'] == null) return session;
+    final progress = _decodePlaybackSession(
+      prefs.getString(_progressKey(libraryId)),
+    );
+    if (progress != null && progress['revision'] == session['revision']) {
+      session['positionMs'] = progress['positionMs'];
+      session['isPlaying'] = progress['isPlaying'];
+      session['updatedAt'] = progress['updatedAt'];
+    }
+    return session;
   }
 
   static Map<String, dynamic>? _decodePlaybackSession(String? raw) {
@@ -197,6 +232,7 @@ class LocalStorage {
   static Future<void> clearPlaybackSession(String libraryId) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_sessionKey(libraryId));
+    await prefs.remove(_progressKey(libraryId));
   }
 
   /// 读取主题模式（system / light / dark）

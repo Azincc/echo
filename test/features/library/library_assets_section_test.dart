@@ -112,13 +112,13 @@ void main() {
     await tester.pump();
     expect(find.text('2 项进行中'), findsOneWidget);
     expect(find.text('1 项进行中'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('下载管理.*2 项进行中')), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('离线下载状态.*1 项进行中')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('本机下载.*2 项进行中')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('曲库导入.*1 项进行中')), findsOneWidget);
     downloads.add(0);
     jobs.add([job('done')]);
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel(RegExp('项进行中')), findsNothing);
-    await tester.tap(find.text('离线下载状态'));
+    await tester.tap(find.text('曲库导入'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(OfflineDownloadStatusPage), findsOneWidget);

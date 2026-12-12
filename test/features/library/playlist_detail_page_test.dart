@@ -63,6 +63,27 @@ final _playlist = Playlist(
 
 final _playlistSnapshotProvider = StateProvider<Playlist>((ref) => _playlist);
 
+class _RecordingPlayer extends TestPlayerNotifier {
+  _RecordingPlayer() : super(PlayerState());
+
+  @override
+  Future<void> playQueue(
+    List<Song> songs, {
+    int startIndex = 0,
+    bool albumQueue = false,
+    String? sourceLabel,
+  }) async {
+    emit(
+      PlayerState(
+        queue: songs,
+        currentSong: songs[startIndex],
+        currentIndex: startIndex,
+        sourceLabel: sourceLabel ?? '',
+      ),
+    );
+  }
+}
+
 class _MockLibraryRepository extends Mock implements LibraryRepository {}
 
 class _RemovalCall {
@@ -75,6 +96,10 @@ class _RemovalCall {
 class _RecordingPlaylistRepository extends Fake implements PlaylistRepository {
   final List<_RemovalCall> removalCalls = <_RemovalCall>[];
   Object? failure;
+  Playlist current = _playlist;
+
+  @override
+  Future<Playlist?> getPlaylist(String playlistId) async => current;
 
   @override
   Future<void> updatePlaylist({
@@ -127,7 +152,7 @@ Future<void> _pumpPage(
 
   final connectivityMonitor = ConnectivityMonitor(AddressPool(Dio()));
   final libraryRepository = _MockLibraryRepository();
-  final player = TestPlayerNotifier(PlayerState());
+  final player = _RecordingPlayer();
   when(
     () => libraryRepository.watchLibraries(),
   ).thenAnswer((_) => Stream.value(const <MusicLibrary>[]));
@@ -176,10 +201,83 @@ Future<void> _confirmRemoval(WidgetTester tester) async {
   expect(find.text('移除歌曲'), findsOneWidget);
   expect(find.widgetWithText(EchoButton, '移除'), findsOneWidget);
   await tester.tap(find.widgetWithText(EchoButton, '移除'));
+  await _finishRemoval(tester);
+}
+
+Future<void> _finishRemoval(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  expect(find.text('撤销'), findsOneWidget);
+  await tester.pump(const Duration(seconds: 5));
   await tester.pumpAndSettle();
 }
 
 void main() {
+  testWidgets(
+    'search plays the requested occurrence in the complete playlist',
+    (tester) async {
+      final repository = _RecordingPlaylistRepository();
+      await _pumpPage(tester, playlistRepository: repository);
+      await tester.tap(find.bySemanticsLabel('歌单内搜索'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'bravo artist');
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('定位到第 3 首，Bravo duplicate'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(EchoBottomSheet),
+          matching: find.text('Bravo duplicate'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlaylistDetailPage)),
+        listen: false,
+      );
+      final state = container.read(playerProvider);
+      expect(state.queue, _songs);
+      expect(state.currentIndex, 2);
+      expect(state.sourceLabel, '歌单 · ${_playlist.name}');
+    },
+  );
+
+  testWidgets('server reorder during undo window aborts removal', (
+    tester,
+  ) async {
+    final repository = _RecordingPlaylistRepository();
+    await _pumpPage(tester, playlistRepository: repository);
+    await tester.longPress(_playlistRow(0));
+    await tester.pumpAndSettle();
+    repository.current = Playlist(
+      id: _playlistId,
+      name: _playlist.name,
+      songCount: _songs.length,
+      duration: _playlist.duration,
+      songs: _songs.reversed.toList(),
+    );
+    await _confirmRemoval(tester);
+    expect(repository.removalCalls, isEmpty);
+    expect(_playlistRow(0), findsOneWidget);
+  });
+
+  testWidgets('undo preserves the exact occurrence without server writes', (
+    tester,
+  ) async {
+    final repository = _RecordingPlaylistRepository();
+    await _pumpPage(tester, playlistRepository: repository);
+    await tester.tap(find.bySemanticsLabel('${_songs[2].title}，更多操作'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('从歌单移除'));
+    await tester.tap(find.text('从歌单移除'));
+    await tester.pumpAndSettle();
+    expect(_playlistRow(2), findsNothing);
+    expect(_playlistRow(0), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    expect(_playlistRow(2), findsOneWidget);
+    expect(repository.removalCalls, isEmpty);
+  });
+
   testWidgets(
     'long press enters selection and duplicate song ids select independently',
     (tester) async {
@@ -224,7 +322,7 @@ void main() {
     expect(removeAction, findsOneWidget);
     await tester.ensureVisible(removeAction);
     await tester.tap(removeAction);
-    await tester.pumpAndSettle();
+    await _finishRemoval(tester);
 
     expect(repository.removalCalls, hasLength(1));
     expect(repository.removalCalls.single.playlistId, _playlistId);
@@ -328,7 +426,7 @@ void main() {
     expect(find.textContaining('4'), findsWidgets);
 
     await tester.tap(find.widgetWithText(EchoButton, '移除'));
-    await tester.pumpAndSettle();
+    await _finishRemoval(tester);
 
     expect(repository.removalCalls, hasLength(1));
     expect(repository.removalCalls.single.playlistId, _playlistId);

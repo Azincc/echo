@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../core/utils/logger.dart';
@@ -11,17 +12,21 @@ import '../../../data/sources/subsonic_api_client.dart';
 import '../../../providers/api_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
+import '../../../providers/library_provider.dart';
 import '../../../providers/metadata_cache_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
+import '../../../providers/home_pins_provider.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
+import '../../discover/pages/search_page.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import '../utils/library_sorting.dart';
 import '../widgets/media_detail_components.dart';
 import '../widgets/media_detail_scaffold.dart';
 import '../widgets/playlist_manage_dialogs.dart';
 import '../widgets/playlist_options_sheet.dart';
+import '../widgets/playlist_search.dart';
 
 class PlaylistDetailPage extends ConsumerStatefulWidget {
   const PlaylistDetailPage({
@@ -43,7 +48,9 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
   SongSortOption _sortOption = SongSortOption.defaultOrder;
   final Set<int> _selectedSongIndexes = <int>{};
   bool _selectionMode = false;
-  bool _isRemovingSongs = false;
+  final _scrollController = ItemScrollController();
+  Set<int> _pendingRemoval = const {};
+  bool get _isRemovingSongs => _pendingRemoval.isNotEmpty;
   int? _selectionRevision;
   bool _selectionResetScheduled = false;
   int _mutationGeneration = 0;
@@ -55,7 +62,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     _mutationGeneration++;
     _selectionMode = false;
     _selectedSongIndexes.clear();
-    _isRemovingSongs = false;
+    _pendingRemoval = const {};
     _selectionRevision = null;
     _selectionResetScheduled = false;
   }
@@ -83,7 +90,8 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
         _selectedSongIndexes.every(
           (originalIndex) => originalIndex < currentSongCount,
         );
-    final topBar = _selectionMode
+    final selectionMode = _selectionMode && !_isRemovingSongs;
+    final topBar = selectionMode
         ? EchoTopBar(
             title: '已选 ${_selectedSongIndexes.length} 首',
             leading: EchoIconButton(
@@ -107,6 +115,12 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
           )
         : null;
     final actions = <Widget>[
+      if (currentPlaylist != null && currentSongCount > 0)
+        EchoIconButton(
+          icon: AppIcons.search,
+          label: '歌单内搜索',
+          onPressed: _isRemovingSongs ? null : () => _search(currentPlaylist),
+        ),
       EchoIconButton(
         icon: AppIcons.selectAll,
         label: '管理歌单歌曲',
@@ -132,7 +146,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     ];
 
     return PopScope<void>(
-      canPop: !_selectionMode,
+      canPop: !selectionMode,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && _selectionMode && !_isRemovingSongs) {
           _exitSelectionMode();
@@ -153,7 +167,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
           loadingView: playlist == null && playlistAsync.isLoading
               ? const MediaDetailLoadingView()
               : null,
-          bottomBar: _selectionMode && currentPlaylist != null
+          bottomBar: selectionMode && currentPlaylist != null
               ? _PlaylistSelectionBar(
                   selectedCount: _selectedSongIndexes.length,
                   removing: _isRemovingSongs,
@@ -178,126 +192,139 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
                     );
             }
 
-            final entries = _sortPlaylistEntries(
-              currentPlaylist?.songs ?? const <Song>[],
-              _sortOption,
-            );
+            final entries =
+                _sortPlaylistEntries(
+                      currentPlaylist?.songs ?? const <Song>[],
+                      _sortOption,
+                    )
+                    .where(
+                      (entry) => !_pendingRemoval.contains(entry.originalIndex),
+                    )
+                    .toList();
             final songs = entries
                 .map((entry) => entry.song)
                 .toList(growable: false);
+            final source = '歌单 · ${playlist.name}';
             return Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1400),
-                child: CustomScrollView(
-                  slivers: <Widget>[
-                    SliverToBoxAdapter(
-                      child: _PlaylistIdentityHeader(
-                        playlist: playlist,
-                        songCount: currentPlaylist == null
-                            ? playlist.songCount
-                            : songs.length,
-                        titleKey: titleKey,
-                        heroTag: widget.heroTag,
-                        onPlay: songs.isEmpty
-                            ? null
-                            : () => ref
-                                  .read(playerProvider.notifier)
-                                  .playQueue(songs),
-                      ),
-                    ),
-                    if (currentPlaylist == null)
-                      const MediaDetailLoadingSliver()
-                    else ...[
-                      if (loadFailed)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              context.echoSpacing.md,
-                              context.echoSpacing.md,
-                              context.echoSpacing.md,
-                              0,
+                child: ScrollablePositionedList.builder(
+                  key: ValueKey(playlist.id),
+                  itemScrollController: _scrollController,
+                  // Index 0 is the identity header, and the last item clears the mini player.
+                  itemCount: songs.length + 2,
+                  itemBuilder: (context, item) {
+                    if (item == 0) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _PlaylistIdentityHeader(
+                            playlist: playlist,
+                            songCount: currentPlaylist == null
+                                ? playlist.songCount
+                                : songs.length,
+                            titleKey: titleKey,
+                            heroTag: widget.heroTag,
+                            onPlay: songs.isEmpty
+                                ? null
+                                : () => ref
+                                      .read(playerProvider.notifier)
+                                      .playQueue(songs, sourceLabel: source),
+                          ),
+                          if (currentPlaylist == null)
+                            Padding(
+                              padding: EdgeInsets.all(context.echoSpacing.md),
+                              child: const MediaDetailTracksSkeleton(),
+                            )
+                          else ...[
+                            if (loadFailed)
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  context.echoSpacing.md,
+                                  context.echoSpacing.md,
+                                  context.echoSpacing.md,
+                                  0,
+                                ),
+                                child: MediaLoadNotice(
+                                  message: '网络连接异常，当前可能显示缓存的歌单内容。',
+                                  onRetry: _retry,
+                                ),
+                              ),
+                            EchoSectionHeader(
+                              title: '歌曲',
+                              description: selectionMode
+                                  ? '轻触歌曲选择要从歌单移除的条目'
+                                  : songs.isEmpty
+                                  ? '歌单中暂时没有歌曲'
+                                  : '${songs.length} 首 · ${_sortOption.label}',
+                              padding: EdgeInsets.fromLTRB(
+                                context.echoSpacing.md,
+                                context.echoSpacing.lg,
+                                context.echoSpacing.md,
+                                context.echoSpacing.xs,
+                              ),
                             ),
-                            child: MediaLoadNotice(
-                              message: '网络连接异常，当前可能显示缓存的歌单内容。',
-                              onRetry: _retry,
-                            ),
-                          ),
-                        ),
-                      SliverToBoxAdapter(
-                        child: EchoSectionHeader(
-                          title: '歌曲',
-                          description: _selectionMode
-                              ? '轻触歌曲选择要从歌单移除的条目'
-                              : songs.isEmpty
-                              ? '歌单中暂时没有歌曲'
-                              : '${songs.length} 首 · ${_sortOption.label}',
-                          padding: EdgeInsets.fromLTRB(
-                            context.echoSpacing.md,
-                            context.echoSpacing.lg,
-                            context.echoSpacing.md,
-                            context.echoSpacing.xs,
-                          ),
-                        ),
-                      ),
-                      if (songs.isEmpty)
-                        const SliverToBoxAdapter(
-                          child: EchoEmptyState(
-                            title: '歌单还是空的',
-                            description: '通过歌曲操作菜单把喜欢的内容加入这个歌单。',
-                            icon: AppIcons.playlistAdd,
-                            padding: EdgeInsets.all(32),
-                          ),
-                        )
-                      else
-                        SliverList(
-                          delegate: SliverChildBuilderDelegate((
-                            context,
-                            index,
-                          ) {
-                            final entry = entries[index];
-                            final song = entry.song;
-                            return SongListItem(
-                              key: ValueKey<String>(
-                                'playlist-song-${entry.originalIndex}',
+                            if (songs.isEmpty && !_isRemovingSongs)
+                              EchoEmptyState(
+                                title: '歌单还是空的',
+                                description: '通过歌曲操作菜单把喜欢的内容加入这个歌单。',
+                                icon: AppIcons.playlistAdd,
+                                padding: EdgeInsets.all(context.echoSpacing.lg),
+                                actionLabel: '搜索音乐库',
+                                onAction: () =>
+                                    Navigator.of(context).push<void>(
+                                      EchoPageRoute<void>(
+                                        context: context,
+                                        builder: (_) => const SearchPage(),
+                                      ),
+                                    ),
                               ),
-                              song: song,
-                              index: index,
-                              variant: SongListItemVariant.standard,
-                              selectionMode: _selectionMode,
-                              selected: _selectedSongIndexes.contains(
-                                entry.originalIndex,
-                              ),
-                              onToggleSelected: () => _toggleSongSelection(
-                                playlist,
-                                entry.originalIndex,
-                              ),
-                              onTap: () => ref
-                                  .read(playerProvider.notifier)
-                                  .playQueue(songs, startIndex: index),
-                              onLongPress: () => _enterSelectionMode(
-                                playlist,
-                                originalIndex: entry.originalIndex,
-                              ),
-                              onMorePressed: () =>
-                                  _showSongActions(playlist, entry),
-                            );
-                          }, childCount: songs.length),
-                        ),
-                    ],
-                    SliverToBoxAdapter(
-                      child: SizedBox(
+                          ],
+                        ],
+                      );
+                    }
+                    if (item > songs.length) {
+                      return SizedBox(
                         key: const ValueKey<String>(
                           'playlist-detail-bottom-spacer',
                         ),
                         height:
                             context.echoSpacing.xxl +
-                            (_selectionMode
+                            (selectionMode
                                 ? 0
                                 : context.echoShellBottomObstruction),
+                      );
+                    }
+                    final index = item - 1;
+                    final entry = entries[index];
+                    return SongListItem(
+                      key: ValueKey<String>(
+                        'playlist-song-${entry.originalIndex}',
                       ),
-                    ),
-                  ],
+                      song: entry.song,
+                      index: index,
+                      variant: SongListItemVariant.standard,
+                      selectionMode: selectionMode,
+                      selected: _selectedSongIndexes.contains(
+                        entry.originalIndex,
+                      ),
+                      onToggleSelected: () =>
+                          _toggleSongSelection(playlist, entry.originalIndex),
+                      onTap: () => ref
+                          .read(playerProvider.notifier)
+                          .playQueue(
+                            songs,
+                            startIndex: index,
+                            sourceLabel: source,
+                          ),
+                      onLongPress: () => _enterSelectionMode(
+                        playlist,
+                        originalIndex: entry.originalIndex,
+                      ),
+                      onMorePressed: () => _showSongActions(playlist, entry),
+                    );
+                  },
                 ),
               ),
             );
@@ -305,6 +332,40 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _search(Playlist playlist) async {
+    final songs = _sortPlaylistEntries(
+      playlist.songs!,
+      _sortOption,
+    ).map((entry) => entry.song).toList();
+    final libraryId = ref.read(activeLibraryProvider)?.id;
+    final choice = await searchPlaylist(context, songs);
+    if (!mounted ||
+        choice == null ||
+        libraryId != ref.read(activeLibraryProvider)?.id) {
+      return;
+    }
+    final current = ref
+        .read(playlistDetailProvider(widget.playlistId))
+        .valueOrNull;
+    if (current == null ||
+        _playlistRevision(current) != _playlistRevision(playlist)) {
+      ToastNotifier.show('歌单内容已更新，请重新搜索');
+      return;
+    }
+    if (_scrollController.isAttached) {
+      _scrollController.jumpTo(index: choice.index + 1, alignment: 0.25);
+    }
+    if (choice.play) {
+      await ref
+          .read(playerProvider.notifier)
+          .playQueue(
+            songs,
+            startIndex: choice.index,
+            sourceLabel: '歌单 · ${playlist.name}',
+          );
+    }
   }
 
   Future<void> _selectSortOption() async {
@@ -489,10 +550,52 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     if (indexes.isEmpty) return;
 
     final mutationToken = ++_mutationGeneration;
-    setState(() => _isRemovingSongs = true);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final originalLibrary = container.read(activeLibraryProvider)?.id;
+    setState(() => _pendingRemoval = indexes.toSet());
+    // The API can only append, not reinsert at an index. Defer the write so
+    // undo preserves ordering and duplicate occurrences without rewriting
+    // unrelated tracks on the server. Leaving the page doesn't cancel a write.
+    var undo = false;
+    final message = showEchoMessage(
+      context,
+      successMessage,
+      duration: const Duration(seconds: 4),
+      actionLabel: '撤销',
+      onAction: () => undo = true,
+    );
+    await message.closed;
     try {
-      await ref.read(ensureActiveAddressProvider)();
-      if (!_isCurrentMutation(mutationToken, playlist.id)) return;
+      bool sameLibrary() =>
+          originalLibrary == container.read(activeLibraryProvider)?.id;
+      if (undo || !sameLibrary()) {
+        if (!undo) ToastNotifier.show('音乐库已切换，已取消移除');
+        if (_isCurrentMutation(mutationToken, playlist.id)) {
+          setState(() => _pendingRemoval = const {});
+          _exitSelectionMode();
+        }
+        return;
+      }
+      await container.read(ensureActiveAddressProvider)();
+      // Indexes can become stale while the undo notification is visible,
+      // including when another device edits a shared playlist.
+      final current = sameLibrary()
+          ? await repository.getPlaylist(playlist.id)
+          : null;
+      if (current == null ||
+          !sameLibrary() ||
+          _playlistRevision(current) != _playlistRevision(latestPlaylist)) {
+        if (_isCurrentMutation(mutationToken, playlist.id)) {
+          setState(() => _pendingRemoval = const {});
+          _resetStaleSelection();
+        } else {
+          ToastNotifier.show('歌单内容已变化，已取消移除');
+        }
+        if (sameLibrary()) {
+          container.invalidate(playlistDetailProvider(playlist.id));
+        }
+        return;
+      }
       await repository.updatePlaylist(
         playlistId: playlist.id,
         songIndexesToRemove: indexes,
@@ -527,21 +630,19 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
           }
         }
       }
-      if (mounted) {
-        ref.invalidate(playlistsProvider);
-        ref.invalidate(playlistDetailProvider(playlist.id));
-      }
+      container.invalidate(playlistsProvider);
+      container.invalidate(playlistDetailProvider(playlist.id));
       if (!_isCurrentMutation(mutationToken, playlist.id)) return;
       setState(() {
-        _isRemovingSongs = false;
+        _pendingRemoval = const {};
         _selectionMode = false;
         _selectedSongIndexes.clear();
         _selectionRevision = null;
       });
-      ToastNotifier.show(successMessage, kind: EchoMessageKind.success);
     } catch (error) {
-      if (!_isCurrentMutation(mutationToken, playlist.id)) return;
-      setState(() => _isRemovingSongs = false);
+      if (_isCurrentMutation(mutationToken, playlist.id)) {
+        setState(() => _pendingRemoval = const {});
+      }
       if (error is SubsonicException && error.code == 50) {
         NetworkErrorNotifier.show('无权修改该歌单，或该歌单不支持移除歌曲');
       } else if (error is SubsonicException) {
@@ -642,7 +743,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
   ) async {
     switch (action) {
       case PlaylistOptionsAction.download:
-        await _downloadPlaylist(songs);
+        await _downloadPlaylist(playlist.name, songs);
       case PlaylistOptionsAction.addToQueue:
         _addPlaylistToQueue(songs);
       case PlaylistOptionsAction.edit:
@@ -652,7 +753,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     }
   }
 
-  Future<void> _downloadPlaylist(List<Song> songs) async {
+  Future<void> _downloadPlaylist(String name, List<Song> songs) async {
     if (songs.isEmpty) {
       NetworkErrorNotifier.show('歌单暂无可用歌曲');
       return;
@@ -665,10 +766,15 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
 
     await ref
         .read(downloadServiceProvider)
-        .enqueueBatch(songs, libraryId: libraryId);
+        .enqueuePlaylist(
+          songs,
+          libraryId: libraryId,
+          playlistId: widget.playlistId,
+          name: name,
+        );
     if (mounted) {
       ToastNotifier.show(
-        '已添加 ${songs.length} 首歌曲到下载队列',
+        '已添加 ${songs.length} 首歌曲到本机下载队列',
         kind: EchoMessageKind.success,
       );
     }
@@ -681,7 +787,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     }
     ref.read(playerProvider.notifier).addAllToQueue(songs);
     ToastNotifier.show(
-      '已添加 ${songs.length} 首到播放列表',
+      '已添加 ${songs.length} 首到播放队尾',
       kind: EchoMessageKind.success,
     );
   }
@@ -711,12 +817,14 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
 
     try {
       await ref.read(ensureActiveAddressProvider)();
+      final pins = ref.read(currentHomePinsProvider.notifier);
       await repository.updatePlaylist(
         playlistId: playlist.id,
         name: formResult.name,
         comment: formResult.comment,
         public: formResult.isPublic,
       );
+      pins.updatePlaylist(playlist.id, name: formResult.name);
       ref.invalidate(playlistsProvider);
       ref.invalidate(playlistDetailProvider(playlist.id));
       if (mounted) {
@@ -745,7 +853,9 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
 
     try {
       await ref.read(ensureActiveAddressProvider)();
+      final pins = ref.read(currentHomePinsProvider.notifier);
       await repository.deletePlaylist(playlist.id);
+      pins.updatePlaylist(playlist.id);
       ref.invalidate(playlistsProvider);
       ref.invalidate(playlistDetailProvider(playlist.id));
       if (mounted) {

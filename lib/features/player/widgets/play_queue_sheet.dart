@@ -9,6 +9,7 @@ import '../../../data/models/song.dart';
 import '../../../providers/palette_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../widgets/song_list_item.dart';
+import '../../library/widgets/add_to_playlist_sheet.dart';
 import 'song_options_sheet.dart';
 import 'player_palette_transition.dart';
 
@@ -25,11 +26,37 @@ Future<void> showPlayQueueSheet({
 }
 
 /// Playback queue bound to the production player provider.
-class PlayQueueSheet extends ConsumerWidget {
+class PlayQueueSheet extends ConsumerStatefulWidget {
   const PlayQueueSheet({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlayQueueSheet> createState() => _PlayQueueSheetState();
+}
+
+class _PlayQueueSheetState extends ConsumerState<PlayQueueSheet> {
+  Timer? _undoTimer;
+  VoidCallback? _undo;
+
+  @override
+  void dispose() {
+    _undoTimer?.cancel();
+    super.dispose();
+  }
+
+  void _remove(int index) {
+    if (!mounted) return;
+    final undo = ref
+        .read(playerProvider.notifier)
+        .removeQueueItemWithUndo(index);
+    _undoTimer?.cancel();
+    setState(() => _undo = undo);
+    _undoTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _undo = null);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final queueSnapshot = ref.watch(
       playerProvider.select(
         (state) => (
@@ -37,6 +64,11 @@ class PlayQueueSheet extends ConsumerWidget {
           queue: state.queue,
           currentIndex: state.currentIndex,
           isPlaying: state.isPlaying,
+          sourceLabel: state.sourceLabel,
+          restoreLabel: state.restoreLabel,
+          isPreviewSession: state.isPreviewSession,
+          stopAfterQueue: state.stopAfterQueue,
+          shuffleEnabled: state.shuffleEnabled,
         ),
       ),
     );
@@ -46,6 +78,11 @@ class PlayQueueSheet extends ConsumerWidget {
       queue: queueSnapshot.queue,
       currentIndex: queueSnapshot.currentIndex,
       isPlaying: queueSnapshot.isPlaying,
+      sourceLabel: queueSnapshot.sourceLabel,
+      restoreLabel: queueSnapshot.restoreLabel,
+      isPreviewSession: queueSnapshot.isPreviewSession,
+      stopAfterQueue: queueSnapshot.stopAfterQueue,
+      shuffleEnabled: queueSnapshot.shuffleEnabled,
     );
 
     return PlayQueueSheetView(
@@ -53,7 +90,18 @@ class PlayQueueSheet extends ConsumerWidget {
       mediaVisuals: visuals,
       onSelect: ref.read(playerProvider.notifier).skipToQueueItem,
       onReorder: ref.read(playerProvider.notifier).moveQueueItem,
-      onRemove: ref.read(playerProvider.notifier).removeFromQueue,
+      onRemove: _remove,
+      onRestore: ref.read(playerProvider.notifier).restorePreviousQueue,
+      onStopAfterQueue: ref.read(playerProvider.notifier).setStopAfterQueue,
+      onSave: () =>
+          showAddToPlaylistSheet(context: context, songs: queueSnapshot.queue),
+      onUndo: _undo == null
+          ? null
+          : () {
+              _undoTimer?.cancel();
+              _undo?.call();
+              setState(() => _undo = null);
+            },
       onClear: () async {
         await ref.read(playerProvider.notifier).clearQueue();
         if (context.mounted) Navigator.of(context).pop();
@@ -69,9 +117,10 @@ class PlayQueueSheet extends ConsumerWidget {
               title: '从队列移除',
               isDestructive: true,
               onPressed: () {
+                if (!mounted) return;
                 final queue = ref.read(playerProvider).queue;
                 if (index < queue.length && queue[index].id == song.id) {
-                  ref.read(playerProvider.notifier).removeFromQueue(index);
+                  _remove(index);
                 }
               },
             ),
@@ -96,6 +145,10 @@ class PlayQueueSheetView extends StatefulWidget {
     required this.onOpenSongActions,
     this.onReorder,
     this.onRemove,
+    this.onRestore,
+    this.onStopAfterQueue,
+    this.onSave,
+    this.onUndo,
     this.mediaVisuals,
     this.albumColor,
   });
@@ -110,6 +163,10 @@ class PlayQueueSheetView extends StatefulWidget {
   final QueueSongAction onOpenSongActions;
   final void Function(int from, int to)? onReorder;
   final ValueChanged<int>? onRemove;
+  final Future<void> Function()? onRestore;
+  final ValueChanged<bool>? onStopAfterQueue;
+  final Future<void> Function()? onSave;
+  final VoidCallback? onUndo;
 
   @override
   State<PlayQueueSheetView> createState() => _PlayQueueSheetViewState();
@@ -133,6 +190,13 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
     super.didUpdateWidget(oldWidget);
     if (identical(widget.playerState.queue, oldWidget.playerState.queue)) {
       return;
+    }
+    if (widget.playerState.sourceLabel != oldWidget.playerState.sourceLabel ||
+        widget.playerState.shuffleEnabled !=
+            oldWidget.playerState.shuffleEnabled ||
+        widget.playerState.isPreviewSession !=
+            oldWidget.playerState.isPreviewSession) {
+      _positioned = false;
     }
     // Keep a distinct row identity for each occurrence, including repeated songs.
     final byId = <String, Queue<_QueueSlot>>{};
@@ -204,7 +268,9 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
 
   @override
   Widget build(BuildContext context) {
-    final queue = widget.playerState.queue;
+    final player = widget.playerState;
+    final queue = player.queue;
+    final label = player.restoreLabel;
     final currentIndex = widget.playerState.currentSong == null
         ? -1
         : widget.playerState.currentIndex;
@@ -288,7 +354,11 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                                 ),
                                 SizedBox(height: context.echoSpacing.xxs),
                                 Text(
-                                  '${queue.length} 首曲目',
+                                  currentIndex < 0 || player.sourceLabel.isEmpty
+                                      ? '${queue.length} 首曲目'
+                                      : '${currentIndex + 1} / ${queue.length} 首 · ${player.sourceLabel}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: context.echoTypography.metadata,
                                 ),
                               ],
@@ -310,6 +380,41 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                         ],
                       ),
                     ),
+                    if (widget.onRestore != null && label != null)
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.echoSpacing.md,
+                        ),
+                        child: EchoPressable(
+                          semanticLabel: '恢复原队列，$label',
+                          onPressed: () => unawaited(widget.onRestore!()),
+                          child: Row(
+                            children: [
+                              Icon(
+                                AppIcons.history,
+                                size: 18,
+                                color: context.echoColors.accent,
+                              ),
+                              SizedBox(width: context.echoSpacing.xs),
+                              Expanded(
+                                child: Text(
+                                  '返回 · $label',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.echoTypography.label.copyWith(
+                                    color: context.echoColors.accent,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                AppIcons.chevronRight,
+                                size: 18,
+                                color: context.echoColors.muted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     const EchoDivider(),
                     Expanded(
                       child: queue.isEmpty
@@ -436,17 +541,85 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                         context.echoSpacing.md,
                         context.echoSpacing.sm,
                       ),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: EchoButton.ghost(
-                          label: '清空后续队列',
-                          semanticLabel: '清空后续播放队列，保留当前曲目',
-                          leadingIcon: AppIcons.clearAll,
-                          onPressed: queue.isEmpty
-                              ? null
-                              : () => unawaited(widget.onClear()),
-                        ),
-                      ),
+                      child: widget.onUndo != null
+                          ? Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '已从队列移除',
+                                    style: context.echoTypography.body,
+                                  ),
+                                ),
+                                EchoButton.ghost(
+                                  label: '撤销',
+                                  onPressed: widget.onUndo,
+                                ),
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Flexible(
+                                  flex: 3,
+                                  child: EchoButton.ghost(
+                                    label: '清空后续队列',
+                                    semanticLabel: '清空后续播放队列，保留当前及已播放曲目',
+                                    leadingIcon: AppIcons.clearAll,
+                                    onPressed: currentIndex >= queue.length - 1
+                                        ? null
+                                        : () => unawaited(widget.onClear()),
+                                  ),
+                                ),
+                                if (widget.onStopAfterQueue != null &&
+                                    !player.isPreviewSession)
+                                  Flexible(
+                                    flex: 2,
+                                    child: EchoPressable(
+                                      semanticLabel: '播完队列停止',
+                                      toggled: player.stopAfterQueue,
+                                      onPressed: queue.isEmpty
+                                          ? null
+                                          : () => widget.onStopAfterQueue!(
+                                              !player.stopAfterQueue,
+                                            ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            player.stopAfterQueue
+                                                ? AppIcons.radioSelected
+                                                : AppIcons.radio,
+                                            size: 18,
+                                            color: player.stopAfterQueue
+                                                ? context.echoColors.accent
+                                                : context.echoColors.muted,
+                                          ),
+                                          SizedBox(
+                                            width: context.echoSpacing.xxs,
+                                          ),
+                                          Flexible(
+                                            child: Text(
+                                              '播完停止',
+                                              style:
+                                                  context.echoTypography.label,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                if (widget.onSave != null &&
+                                    !player.isPreviewSession)
+                                  EchoIconButton(
+                                    icon: AppIcons.playlistAdd,
+                                    label: '保存队列到歌单',
+                                    onPressed:
+                                        !queue.any((song) => !song.isPreview)
+                                        ? null
+                                        : () => unawaited(widget.onSave!()),
+                                  ),
+                              ],
+                            ),
                     ),
                   ],
                 ),

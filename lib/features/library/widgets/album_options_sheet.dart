@@ -13,7 +13,8 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
-import '../../../providers/playlist_provider.dart';
+import '../../discover/widgets/home_pins.dart';
+import 'add_to_playlist_sheet.dart';
 
 Future<void> showAlbumOptionsSheet({
   required BuildContext context,
@@ -54,6 +55,7 @@ class _AlbumOptionsSheet extends ConsumerWidget {
     return EchoBottomSheet(
       title: album.name,
       subtitle: artistName,
+      constrainToAvailableHeight: true,
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -80,9 +82,10 @@ class _AlbumOptionsSheet extends ConsumerWidget {
                 }
               }),
             ),
+            HomePinAction(pin: HomePin.album(album)),
             EchoActionRow(
               icon: AppIcons.downloadOutline,
-              title: '下载专辑',
+              title: '保存专辑到本机',
               subtitle: canDownload ? null : '请先选择音乐库',
               onPressed: canDownload
                   ? () => _closeAndRun(context, () async {
@@ -99,21 +102,26 @@ class _AlbumOptionsSheet extends ConsumerWidget {
 
                       await hostRef
                           .read(downloadServiceProvider)
-                          .enqueueBatch(songs, libraryId: currentLibraryId);
-                      _showMessage('已添加 ${songs.length} 首到下载队列');
+                          .enqueueAlbum(
+                            songs,
+                            libraryId: currentLibraryId,
+                            albumId: album.id,
+                            name: album.name,
+                          );
+                      _showMessage('已添加 ${songs.length} 首到本机下载队列');
                     })
                   : null,
             ),
             EchoActionRow(
               icon: AppIcons.queueAdd,
-              title: '添加到播放列表',
+              title: '加入队尾',
               onPressed: () => _closeAndRun(context, () async {
                 final songs = await _loadAlbumSongs();
                 if (songs == null || songs.isEmpty) return;
                 hostRef
                     .read(playerProvider.notifier)
                     .addAllToQueue(songs, albumQueue: true);
-                _showMessage('已添加 ${songs.length} 首到播放列表');
+                _showMessage('已添加 ${songs.length} 首到播放队尾');
               }),
             ),
             EchoActionRow(
@@ -125,15 +133,9 @@ class _AlbumOptionsSheet extends ConsumerWidget {
                   return;
                 }
 
-                await showEchoBottomSheet<void>(
+                await showAddToPlaylistSheet(
                   context: hostContext,
-                  useRootNavigator: true,
-                  isScrollControlled: true,
-                  builder: (_) => _AddAlbumToPlaylistSheet(
-                    hostContext: hostContext,
-                    album: album,
-                    songs: songs,
-                  ),
+                  songs: songs,
                 );
               }),
             ),
@@ -193,142 +195,5 @@ class _AlbumOptionsSheet extends ConsumerWidget {
   void _showMessage(String message) {
     if (!hostContext.mounted) return;
     ToastNotifier.show(message, kind: EchoMessageKind.success);
-  }
-}
-
-class _AddAlbumToPlaylistSheet extends ConsumerWidget {
-  const _AddAlbumToPlaylistSheet({
-    required this.hostContext,
-    required this.album,
-    required this.songs,
-  });
-
-  final BuildContext hostContext;
-  final Album album;
-  final List<Song> songs;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final playlistsAsync = ref.watch(playlistsProvider);
-    final loadFailed = ref.watch(playlistsLoadFailedProvider);
-    final songIds = songs.map((song) => song.id).toSet().toList();
-    final maxListHeight = MediaQuery.sizeOf(context).height * 0.56;
-
-    return EchoBottomSheet(
-      title: '添加到歌单',
-      subtitle: album.name,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxListHeight),
-        child: playlistsAsync.whenEchoContent(
-          data: (playlists) {
-            if (playlists.isEmpty) {
-              return EchoEmptyState(
-                title: loadFailed ? '歌单暂时不可用' : '还没有歌单',
-                description: loadFailed ? '网络连接恢复后重试。' : '先创建一个歌单，再把这张专辑加入其中。',
-                icon: loadFailed ? AppIcons.cloudOff : AppIcons.playlist,
-                actionLabel: loadFailed ? '重试' : null,
-                onAction: loadFailed
-                    ? () => ref.invalidate(playlistsProvider)
-                    : null,
-                padding: const EdgeInsets.all(24),
-              );
-            }
-
-            return ListView.builder(
-              shrinkWrap: true,
-              itemCount: playlists.length,
-              itemBuilder: (context, index) {
-                final playlist = playlists[index];
-                return EchoActionRow(
-                  icon: AppIcons.playlist,
-                  title: playlist.name,
-                  subtitle: '${playlist.songCount} 首',
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    unawaited(
-                      _addToPlaylist(
-                        ref: ref,
-                        playlistId: playlist.id,
-                        playlistName: playlist.name,
-                        songIds: songIds,
-                      ),
-                    );
-                  },
-                );
-              },
-            );
-          },
-          loading: () => const _PlaylistSkeletonList(),
-          error: (_, _) => EchoErrorState(
-            title: '歌单加载失败',
-            description: '无法读取歌单，请检查网络后重试。',
-            actionLabel: '重试',
-            onAction: () => ref.invalidate(playlistsProvider),
-            padding: const EdgeInsets.all(24),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _addToPlaylist({
-    required WidgetRef ref,
-    required String playlistId,
-    required String playlistName,
-    required List<String> songIds,
-  }) async {
-    final repository = ref.read(playlistRepositoryProvider);
-    if (repository == null) {
-      NetworkErrorNotifier.show('未选择音乐库');
-      return;
-    }
-
-    try {
-      await ref.read(ensureActiveAddressProvider)();
-      await repository.updatePlaylist(
-        playlistId: playlistId,
-        songIdsToAdd: songIds,
-      );
-      ref.invalidate(playlistsProvider);
-      ref.invalidate(playlistDetailProvider(playlistId));
-      if (hostContext.mounted) {
-        ToastNotifier.show(
-          '已将「${album.name}」添加到歌单「$playlistName」',
-          kind: EchoMessageKind.success,
-        );
-      }
-    } catch (_) {
-      NetworkErrorNotifier.show('网络异常，添加失败');
-    }
-  }
-}
-
-class _PlaylistSkeletonList extends StatelessWidget {
-  const _PlaylistSkeletonList();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      shrinkWrap: true,
-      itemCount: 3,
-      separatorBuilder: (context, index) =>
-          SizedBox(height: context.echoSpacing.xs),
-      itemBuilder: (context, index) => Row(
-        children: <Widget>[
-          const EchoSkeleton.circle(size: 48),
-          SizedBox(width: context.echoSpacing.sm),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                EchoSkeleton.line(width: 160),
-                SizedBox(height: 8),
-                EchoSkeleton.line(width: 72, height: 10),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

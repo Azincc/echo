@@ -3,7 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/album.dart';
+import '../../../data/models/song.dart';
+import '../../../providers/discover_mix_provider.dart';
 import '../../../providers/home_layout_provider.dart';
+import '../../../providers/home_pins_provider.dart';
+import '../../../providers/song_history_provider.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/playlist_provider.dart';
 import '../../../providers/navigation_provider.dart';
@@ -16,6 +20,7 @@ import '../../library/widgets/library_assets_section.dart';
 import '../../settings/pages/app_settings_page.dart';
 import '../../player/widgets/song_options_sheet.dart';
 import '../widgets/discover_media_widgets.dart';
+import '../widgets/home_pins.dart';
 import 'home_layout_editor_page.dart';
 import 'search_page.dart';
 import 'song_history_page.dart';
@@ -28,13 +33,23 @@ class DiscoverPage extends ConsumerWidget {
     final layout = ref.watch(homeLayoutProvider);
     final ready = !ref.watch(homeLayoutReadyProvider).isLoading;
     final sections = ready ? layout.visibleSections : const <HomeSection>[];
+    final pins = ref.watch(currentHomePinsProvider);
+    final mix = ref.watch(mixChoiceProvider);
+    bool local(HomeSection section) =>
+        (section == HomeSection.recentAlbums && layout.recentSongs) ||
+        (section == HomeSection.randomSongs && mix.kind != MixKind.random);
 
     Future<void> refresh() async {
+      if (sections.contains(HomeSection.randomSongs) &&
+          mix.kind != MixKind.random) {
+        ref.invalidate(customMixProvider(mix));
+      }
       await Future.wait([
         if (sections.contains(HomeSection.listeningAndDownloads))
           refreshLibraryListeningStats(ref),
         for (final section in sections)
-          if (_source(section) case final source?) ref.refresh(source),
+          if (!local(section))
+            if (_source(section) case final source?) ref.refresh(source),
       ]);
     }
 
@@ -93,7 +108,8 @@ class DiscoverPage extends ConsumerWidget {
                               context.echoShellBottomObstruction,
                         ),
                         children: <Widget>[
-                          if (sections.isEmpty)
+                          if (pins.isNotEmpty) HomePinsSection(pins: pins),
+                          if (sections.isEmpty && pins.isEmpty)
                             const EchoEmptyState(
                               title: '首页还没有栏目',
                               description: '在下方选择想看的内容。',
@@ -105,7 +121,9 @@ class DiscoverPage extends ConsumerWidget {
                               padding: EdgeInsets.only(
                                 bottom: context.echoSpacing.xl,
                               ),
-                              child: _buildSection(context, section),
+                              child: local(section)
+                                  ? _sectionContent(context, section)
+                                  : _buildSection(context, section),
                             ),
                           Align(
                             alignment: Alignment.center,
@@ -188,18 +206,7 @@ class DiscoverPage extends ConsumerWidget {
     final Widget content;
     switch (section) {
       case HomeSection.recentAlbums:
-        header = EchoSectionHeader(
-          title: '最近播放',
-          description: '重新打开最近听过的专辑。',
-          actionLabel: '单曲历史',
-          onAction: () => Navigator.of(context).push<void>(
-            EchoPageRoute<void>(
-              context: context,
-              builder: (_) => const SongHistoryPage(),
-            ),
-          ),
-        );
-        content = const RecentAlbumsSection();
+        return const _RecentSection();
       case HomeSection.newestAlbums:
         header = const EchoSectionHeader(
           title: '最近入库',
@@ -242,6 +249,129 @@ class DiscoverPage extends ConsumerWidget {
   }
 }
 
+class _RecentSection extends ConsumerWidget {
+  const _RecentSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final songs = ref.watch(homeLayoutProvider.select((s) => s.recentSongs));
+    final library = ref.watch(homeLibraryIdProvider);
+    final history = songs && library.isNotEmpty
+        ? ref.watch(songHistoryProvider(library))
+        : const AsyncData<List<Song>>([]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        EchoSectionHeader(
+          title: '最近播放',
+          trailing: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: context.echoColors.raised,
+                  borderRadius: context.echoRadii.pill,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final showSongs in [false, true])
+                      EchoPressable(
+                        semanticLabel: showSongs ? '最近单曲' : '最近专辑',
+                        selected: showSongs == songs,
+                        onPressed: () => ref
+                            .read(homeLayoutProvider.notifier)
+                            .setRecentSongs(showSongs),
+                        child: Container(
+                          constraints: BoxConstraints(
+                            minWidth:
+                                context.echoInteraction.minimumTouchTarget,
+                            minHeight:
+                                context.echoInteraction.minimumTouchTarget,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: context.echoRadii.pill,
+                            color: showSongs == songs
+                                ? context.echoColors.accent.withValues(
+                                    alpha: .14,
+                                  )
+                                : null,
+                          ),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: context.echoSpacing.sm,
+                          ),
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: Text(
+                              showSongs ? '单曲' : '专辑',
+                              style: context.echoTypography.label.copyWith(
+                                color: showSongs == songs
+                                    ? context.echoColors.accent
+                                    : context.echoColors.muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              EchoButton.ghost(
+                label: '单曲历史',
+                onPressed: () => Navigator.of(context).push<void>(
+                  EchoPageRoute<void>(
+                    context: context,
+                    builder: (_) => const SongHistoryPage(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: context.echoSpacing.sm),
+        if (!songs)
+          const RecentAlbumsSection()
+        else
+          history.whenEchoContent(
+            loading: () => const DiscoverSongLoading(count: 3),
+            error: (_, _) => DiscoverSectionMessage(
+              title: '无法读取单曲历史',
+              description: '请重新读取本机记录。',
+              icon: AppIcons.history,
+              onRetry: () => ref.invalidate(songHistoryProvider(library)),
+            ),
+            data: (items) => items.isEmpty
+                ? const DiscoverSectionMessage(
+                    title: '还没有听过的歌曲',
+                    description: '在本机听过的歌曲会出现在这里。',
+                    icon: AppIcons.history,
+                  )
+                : Column(
+                    children: [
+                      for (final (index, song) in items.take(4).indexed)
+                        DiscoverSongTile(
+                          song: song,
+                          onPressed: () => ref
+                              .read(playerProvider.notifier)
+                              .playQueue(
+                                items,
+                                startIndex: index,
+                                sourceLabel: '单曲历史',
+                              ),
+                          onOpenActions: () => showSongOptionsSheet(
+                            context: context,
+                            song: song,
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+      ],
+    );
+  }
+}
+
 class RandomSongsSection extends ConsumerStatefulWidget {
   const RandomSongsSection({super.key});
 
@@ -252,14 +382,90 @@ class RandomSongsSection extends ConsumerStatefulWidget {
 class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
   bool _expanded = false;
 
+  Future<void> _chooseMix(MixChoice current) async {
+    final song = ref.read(playerProvider).currentSong;
+    final libraryId = ref.read(homeLibraryIdProvider);
+    final kind = await showEchoBottomSheet<MixKind>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (context) => EchoBottomSheet(
+        title: '选择随心听',
+        constrainToAvailableHeight: true,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final kind in MixKind.values)
+                if (kind != MixKind.similar ||
+                    (song != null && !song.isPreview))
+                  EchoActionRow(
+                    icon: kind == current.kind
+                        ? AppIcons.check
+                        : AppIcons.music,
+                    title: kind.label,
+                    selected: kind == current.kind,
+                    subtitle: kind == MixKind.similar
+                        ? song?.title
+                        : kind.description,
+                    onPressed: () => Navigator.pop(context, kind),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted ||
+        kind == null ||
+        libraryId != ref.read(homeLibraryIdProvider)) {
+      return;
+    }
+    ref.read(mixChoiceProvider.notifier).state = (
+      kind: kind,
+      seed: kind == MixKind.similar ? song : null,
+    );
+    setState(() => _expanded = false);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final randomSongsAsync = ref.watch(randomSongsProvider);
-    final loadFailed = ref.watch(randomSongsLoadFailedProvider);
+    final mix = ref.watch(mixChoiceProvider);
+    final random = mix.kind == MixKind.random;
+    final source = random ? randomSongsProvider : customMixProvider(mix);
+    final randomSongsAsync = ref.watch(source);
+    final loadFailed = random && ref.watch(randomSongsLoadFailedProvider);
     final loadedSongs = randomSongsAsync.valueOrNull;
+    final isAlbum = mix.kind == MixKind.album;
+    final label = isAlbum ? loadedSongs?.firstOrNull?.album : mix.seed?.title;
+    final sourceLabel = random
+        ? '随心听'
+        : '${mix.kind.label}${label == null ? '' : ' · $label'}';
+    void play(int index) {
+      if (loadedSongs == null || loadedSongs.isEmpty) return;
+      ref
+          .read(playerProvider.notifier)
+          .playQueue(
+            loadedSongs,
+            startIndex: index,
+            albumQueue: isAlbum,
+            sourceLabel: sourceLabel,
+          );
+    }
+
     final content = randomSongsAsync.whenEchoContent(
       skipLoadingOnRefresh: loadedSongs?.isNotEmpty == true,
       data: (songs) {
+        if (songs.isEmpty && !random) {
+          return DiscoverSectionMessage(
+            title: '暂无符合条件的歌曲',
+            description: switch (mix.kind) {
+              MixKind.similar => '曲库没有返回相似歌曲，请更换曲目或选择其他主题。',
+              MixKind.favorites => '给喜欢的歌曲点亮红心后再来看看。',
+              _ => '试试换一批，或选择其他主题。',
+            },
+            icon: AppIcons.music,
+          );
+        }
         if (songs.isEmpty) {
           return DiscoverSectionMessage(
             title: loadFailed ? '随心听暂时不可用' : '还没有可播放的歌曲',
@@ -300,11 +506,7 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
                         width: itemWidth,
                         child: DiscoverSongTile(
                           song: visibleSongs[index],
-                          onPressed: () {
-                            ref
-                                .read(playerProvider.notifier)
-                                .playQueue(songs, startIndex: index);
-                          },
+                          onPressed: () => play(index),
                           onOpenActions: () => showSongOptionsSheet(
                             context: context,
                             song: visibleSongs[index],
@@ -331,9 +533,11 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
       loading: () => const DiscoverSongLoading(),
       error: (error, stackTrace) => DiscoverSectionMessage(
         title: '随心听加载失败',
-        description: '请检查网络或切换线路后重试。',
+        description: mix.kind == MixKind.similar
+            ? '请检查网络和曲库的相似歌曲支持，或选择其他主题。'
+            : '请检查网络或切换线路后重试。',
         icon: AppIcons.cloudOff,
-        onRetry: () => ref.invalidate(randomSongsProvider),
+        onRetry: () => ref.invalidate(source),
       ),
     );
 
@@ -349,21 +553,60 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            EchoSectionHeader(
-              title: '随心听',
-              description: '从音乐库随机挑选，点一首即可开始。',
-              trailing: EchoButton.primary(
-                label: '立即播放',
-                semanticLabel: '播放随心听',
-                leadingIcon: AppIcons.shuffle,
-                onPressed: loadedSongs == null || loadedSongs.isEmpty
-                    ? null
-                    : () => ref
-                          .read(playerProvider.notifier)
-                          .playQueue(loadedSongs),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: context.echoSpacing.sm,
+                runSpacing: context.echoSpacing.xs,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text('随心听', style: context.echoTypography.headline),
+                  ),
+                  EchoButton.primary(
+                    label: '立即播放',
+                    semanticLabel: '播放随心听',
+                    leadingIcon: isAlbum ? AppIcons.play : AppIcons.shuffle,
+                    onPressed: loadedSongs == null || loadedSongs.isEmpty
+                        ? null
+                        : () => play(0),
+                  ),
+                ],
               ),
             ),
-            SizedBox(height: context.echoSpacing.md),
+            if (label != null)
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: context.echoTypography.body.copyWith(
+                  color: context.echoColors.muted,
+                ),
+              ),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                EchoButton.ghost(
+                  label: mix.kind.label,
+                  semanticLabel: '选择随心听：${mix.kind.label}',
+                  trailingIcon: AppIcons.chevronDown,
+                  onPressed: () => _chooseMix(mix),
+                ),
+                EchoButton.ghost(
+                  label: '换一批',
+                  leadingIcon: AppIcons.refresh,
+                  onPressed: randomSongsAsync.isLoading
+                      ? null
+                      : () {
+                          setState(() => _expanded = false);
+                          ref.invalidate(source);
+                        },
+                ),
+              ],
+            ),
+            SizedBox(height: context.echoSpacing.xs),
             content,
           ],
         ),

@@ -12,6 +12,8 @@ import '../../../providers/offline_download_provider.dart';
 import '../../../providers/playlist_provider.dart';
 import '../../../widgets/echo_artwork.dart';
 import '../../library/pages/playlist_detail_page.dart';
+import '../../offline/pages/offline_download_status_page.dart';
+import '../../offline/widgets/import_match_sheet.dart';
 
 String? _neteasePlaylistId(String text) {
   final value = text.trim();
@@ -283,6 +285,11 @@ class _ExternalPlaylistPageState extends ConsumerState<ExternalPlaylistPage> {
   Future<void> _download(Song song) async {
     setState(() => _busy.add(song.id));
     try {
+      if (!await confirmLibraryImport(context, song) ||
+          !mounted ||
+          ref.read(activeEmbedServiceConfigProvider) != widget.config) {
+        return;
+      }
       await ref
           .read(offlineDownloadServiceProvider)
           .enqueuePreviewSong(
@@ -292,7 +299,7 @@ class _ExternalPlaylistPageState extends ConsumerState<ExternalPlaylistPage> {
           );
       if (!mounted) return;
       setState(() => _queued.add(song.id));
-      ToastNotifier.show('已加入离线下载队列');
+      showImportSubmitted(context);
     } catch (error) {
       if (mounted) {
         ToastNotifier.show(_message(error), kind: EchoMessageKind.error);
@@ -361,8 +368,8 @@ class _ExternalPlaylistPageState extends ConsumerState<ExternalPlaylistPage> {
                     EchoIconButton(
                       icon: queued ? AppIcons.check : AppIcons.downloadOutline,
                       label: queued
-                          ? '${song.title}已加入队列'
-                          : '离线下载 ${song.title}',
+                          ? '${song.title}已提交曲库导入'
+                          : '导入 ${song.title} 到我的曲库',
                       onPressed: queued || _busy.contains(song.id)
                           ? null
                           : () => _download(song),
@@ -398,7 +405,7 @@ class _ExternalPlaylistPageState extends ConsumerState<ExternalPlaylistPage> {
                             ? '正在提交…'
                             : state?.canRetry == true
                             ? '重试未完成曲目'
-                            : '整单离线并加入歌单',
+                            : '导入整个歌单',
                         onPressed:
                             detail.songs.isEmpty ||
                                 _checking ||

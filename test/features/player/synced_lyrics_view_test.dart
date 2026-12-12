@@ -23,6 +23,7 @@ void main() {
     double textScale = 1,
     bool disableAnimations = true,
     StructuredLyrics? subjectLyrics,
+    int calibrationMs = 0,
     TextDirection textDirection = TextDirection.ltr,
   }) {
     return MaterialApp(
@@ -42,6 +43,7 @@ void main() {
         child: Scaffold(
           body: SyncedLyricsSurface(
             lyrics: subjectLyrics ?? lyrics,
+            calibrationMs: calibrationMs,
             position: position,
             onSeek: onSeek,
           ),
@@ -49,6 +51,41 @@ void main() {
       ),
     );
   }
+
+  testWidgets(
+    'local calibration moves highlighting and seek together without mutating lyrics',
+    (tester) async {
+      final subject = StructuredLyrics(
+        synced: true,
+        offsetMs: 200,
+        lines: lyrics.lines,
+      );
+      final seeks = <Duration>[];
+      Future<void> display(int ms) async {
+        await tester.pumpWidget(
+          buildSubject(
+            position: const Duration(milliseconds: 2000),
+            subjectLyrics: subject,
+            calibrationMs: ms,
+            onSeek: (target) async => seeks.add(target),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await display(500);
+      expect(find.bySemanticsLabel(RegExp('当前歌词，Second line')), findsOneWidget);
+      await tester.tap(find.text('Current line'));
+      await display(-500);
+      expect(
+        find.bySemanticsLabel(RegExp('当前歌词，Current line')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Opening line'));
+      expect(seeks, [const Duration(milliseconds: 2700), Duration.zero]);
+      expect(subject.offsetMs, 200);
+    },
+  );
 
   testWidgets('announces the current line and exposes semantic seek actions', (
     tester,

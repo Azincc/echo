@@ -1,10 +1,9 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -15,6 +14,7 @@ import '../../../data/models/audio_quality.dart';
 import '../../../data/models/music_library.dart';
 import '../../../data/models/server_address.dart';
 import '../../../providers/api_provider.dart';
+import '../../../providers/app_update_provider.dart';
 import '../../../providers/audio_quality_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/crossfade_provider.dart';
@@ -37,8 +37,7 @@ import 'theme_settings_page.dart';
 
 final appVersionLabelProvider = FutureProvider<String?>((ref) async {
   try {
-    final info = await PackageInfo.fromPlatform();
-    final version = UpdateChecker.displayVersion(info.version);
+    final version = await UpdateChecker.installedVersion();
     if (version.isEmpty) return null;
     return 'v$version';
   } catch (_) {
@@ -47,20 +46,32 @@ final appVersionLabelProvider = FutureProvider<String?>((ref) async {
 });
 
 /// 顶栏设置快捷按钮
-class AppSettingsButton extends StatelessWidget {
+class AppSettingsButton extends ConsumerWidget {
   const AppSettingsButton({super.key});
 
   @override
-  Widget build(BuildContext context) => EchoIconButton(
-    icon: AppIcons.settings,
-    label: '设置',
-    onPressed: () => Navigator.of(context).push<void>(
-      EchoPageRoute<void>(
-        context: context,
-        builder: (_) => const AppSettingsPage(),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final version = ref.watch(
+      availableUpdateProvider.select((update) => update?.latestVersion),
+    );
+    return EchoIconButton(
+      icon: AppIcons.settings,
+      label: version == null ? '设置' : '设置，有新版本 $version',
+      iconBuilder: version == null
+          ? null
+          : (icon) => Badge(
+              backgroundColor: context.echoColors.error,
+              smallSize: 8,
+              child: icon,
+            ),
+      onPressed: () => Navigator.of(context).push<void>(
+        EchoPageRoute<void>(
+          context: context,
+          builder: (_) => const AppSettingsPage(),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// 全屏设置页
@@ -118,16 +129,19 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
 
   Future<void> _checkForUpdates() async {
     var development = false;
-    if (!kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
+    if (UpdateChecker.supportsChannels) {
+      final isDev =
+          ref.read(appVersionLabelProvider).valueOrNull?.contains('-dev.') ??
+          false;
       final selected = await showEchoBottomSheet<bool>(
         context: context,
         useRootNavigator: true,
         isScrollControlled: true,
         builder: (context) => EchoBottomSheet(
           title: '检查更新',
-          subtitle: '两个通道共用本机数据，只提供比当前版本更新的安装包。',
+          subtitle: isDev
+              ? '每天自动检查正式版和开发版。手动检查也会显示已忽略的版本。'
+              : '每天自动检查正式版。手动检查开发版不会改变提醒范围。',
           constrainToAvailableHeight: true,
           child: SingleChildScrollView(
             child: Column(
@@ -156,7 +170,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     setState(() => _isCheckingUpdate = true);
 
     try {
-      final result = await UpdateChecker.check(development: development);
+      final result = await ref
+          .read(availableUpdateProvider.notifier)
+          .check(development: development);
       if (!mounted) return;
 
       if (result.hasUpdate) {
@@ -176,7 +192,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   }
 
   void _showUpdateSheet(UpdateCheckResult result) {
-    final development = result.latestVersion.contains('-dev.');
+    final development = result.isDevelopment;
     showEchoBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -249,6 +265,28 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     label: '去GitHub下载',
                     onPressed: () => _openUrl(result.githubReleaseUrl),
                   ),
+                  if (UpdateChecker.supportsChannels &&
+                      (!development ||
+                          UpdateChecker.isDevelopment(result.currentVersion)))
+                    EchoButton.ghost(
+                      label: '忽略此版本',
+                      onPressed: () async {
+                        final notifier = ref.read(
+                          availableUpdateProvider.notifier,
+                        );
+                        Navigator.of(sheetContext).pop();
+                        final saved = await notifier.ignore(result);
+                        if (!mounted) return;
+                        _showMessage(
+                          saved
+                              ? '已忽略 v${result.latestVersion}，仍可手动检查'
+                              : '未能保存忽略设置',
+                          kind: saved
+                              ? EchoMessageKind.success
+                              : EchoMessageKind.error,
+                        );
+                      },
+                    ),
                   EchoButton.ghost(
                     label: '稍后再说',
                     onPressed: () => Navigator.of(sheetContext).pop(),
@@ -298,6 +336,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
       replayGainSettingsProvider.select((settings) => settings.mode),
     );
     final versionLabel = ref.watch(appVersionLabelProvider).valueOrNull;
+    final available = ref.watch(availableUpdateProvider);
 
     final availableLibraries = librariesAsync.valueOrNull;
     final hasMultipleLibraries =
@@ -321,6 +360,18 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
               context.echoSpacing.xxl + context.echoShellBottomObstruction,
             ),
             children: <Widget>[
+              if (available != null) ...[
+                EchoSurface(
+                  level: EchoSurfaceLevel.raised,
+                  child: EchoSettingRow(
+                    icon: AppIcons.downloadCloud,
+                    title: available.isDevelopment ? '发现新开发版' : '发现新正式版',
+                    description: 'v${available.latestVersion} · 查看更新说明和安装包',
+                    onPressed: () => _showUpdateSheet(available),
+                  ),
+                ),
+                SizedBox(height: context.echoSpacing.lg),
+              ],
               EchoSettingsSection(
                 title: '服务器与连接',
                 children: <Widget>[

@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
 import 'features/auth/pages/login_page.dart';
+import 'providers/app_update_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/theme_provider.dart';
 import 'widgets/main_scaffold.dart';
@@ -77,6 +78,7 @@ class App extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(updateLifecycleProvider);
     final router = ref.watch(routerProvider);
     final themeSettings = ref.watch(themeSettingsProvider);
     final appearance = themeSettings.appearance;

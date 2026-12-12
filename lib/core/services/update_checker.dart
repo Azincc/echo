@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -24,6 +26,23 @@ class UpdateCheckResult {
 
   /// Direct download URLs for release assets (APK, etc.).
   final List<ReleaseAsset> assets;
+
+  bool get isDevelopment => UpdateChecker.isDevelopment(latestVersion);
+
+  // Persist the public release fields, never a cached hasUpdate decision.
+  String toCache() => jsonEncode({
+    'tag_name': Uri.parse(githubReleaseUrl).pathSegments.last,
+    'prerelease': isDevelopment,
+    'body': releaseNotes,
+    'assets': [
+      for (final asset in assets)
+        {
+          'name': asset.name,
+          'size': asset.size,
+          'browser_download_url': asset.downloadUrl,
+        },
+    ],
+  });
 
   const UpdateCheckResult({
     required this.hasUpdate,
@@ -68,6 +87,25 @@ class UpdateChecker {
     return dev.isNotEmpty ? dev : nativeVersion.trim();
   }
 
+  static bool get supportsChannels =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  static bool isDevelopment(String version) => _devTag.hasMatch(version);
+
+  static Future<String> installedVersion() async =>
+      displayVersion((await PackageInfo.fromPlatform()).version);
+
+  static UpdateCheckResult fromCache(
+    String raw,
+    String current, {
+    required bool development,
+  }) {
+    final data = jsonDecode(raw);
+    return development ? _latestDev([data], current) : _stable(data, current);
+  }
+
   static final _dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 10),
@@ -81,21 +119,10 @@ class UpdateChecker {
     bool development = false,
   }) async {
     final http = client ?? _dio;
-    final current = displayVersion((await PackageInfo.fromPlatform()).version);
+    final current = await installedVersion();
     Future<UpdateCheckResult> fetch(String endpoint) async {
       final data = (await http.get<Object?>(endpoint)).data;
-      if (development) return _latestDev(data, current);
-      if (data is! Map<String, dynamic> ||
-          data['draft'] == true ||
-          data['prerelease'] == true) {
-        throw const FormatException('Invalid stable release');
-      }
-      final tag = data['tag_name'];
-      final version = tag is String
-          ? _releaseTag.firstMatch(tag)?.group(1)
-          : null;
-      if (version == null) throw const FormatException('Invalid release tag');
-      return _result(data, current, version);
+      return development ? _latestDev(data, current) : _stable(data, current);
     }
 
     // The stable mirror has a dedicated endpoint. For development, query GitHub
@@ -108,12 +135,27 @@ class UpdateChecker {
     return fetch(development ? _mirrorReleases : _githubUrl);
   }
 
+  static UpdateCheckResult _stable(Object? data, String current) {
+    if (data is! Map<String, dynamic> ||
+        data['draft'] == true ||
+        data['prerelease'] == true) {
+      throw const FormatException('Invalid stable release');
+    }
+    final tag = data['tag_name'];
+    final version = tag is String
+        ? _releaseTag.firstMatch(tag)?.group(1)
+        : null;
+    if (version == null) throw const FormatException('Invalid release tag');
+    final result = _result(data, current, version);
+    if (supportsChannels && result.assets.isEmpty) {
+      throw const FormatException('No package for this platform');
+    }
+    return result;
+  }
+
   static UpdateCheckResult _latestDev(Object? data, String current) {
     if (data is! List) throw const FormatException('Invalid release list');
     UpdateCheckResult? latest;
-    final extension = defaultTargetPlatform == TargetPlatform.iOS
-        ? '.ipa'
-        : '.apk';
     for (final release in data.whereType<Map<String, dynamic>>()) {
       final tag = release['tag_name'];
       if (tag is! String ||
@@ -122,12 +164,15 @@ class UpdateChecker {
           release['draft'] == true) {
         continue;
       }
-      if (latest != null && _compareVersions(tag, latest.latestVersion) <= 0) {
+      if (latest != null && compareVersions(tag, latest.latestVersion) <= 0) {
         continue;
       }
-      final candidate = _result(release, current, tag);
-      if (candidate.assets.any((file) => file.name.endsWith(extension))) {
-        latest = candidate;
+      try {
+        final candidate = _result(release, current, tag);
+        if (candidate.assets.isNotEmpty) latest = candidate;
+      } on FormatException {
+        // A broken or partially uploaded build must not hide the next usable one.
+        continue;
       }
     }
     if (latest == null) throw const FormatException('No development packages');
@@ -139,16 +184,24 @@ class UpdateChecker {
     String currentVersion,
     String version,
   ) {
-    if (data['assets'] is! List) {
-      throw const FormatException('Invalid release assets');
+    if (data['assets'] is! List ||
+        (data['body'] != null && data['body'] is! String)) {
+      throw const FormatException('Invalid release fields');
     }
     final tag = data['tag_name'] as String;
+    final extension = defaultTargetPlatform == TargetPlatform.iOS
+        ? '.ipa'
+        : '.apk';
     final assets = <ReleaseAsset>[];
     for (final asset in data['assets'] as List) {
       if (asset case {
         'name': String name,
         'size': int size,
       } when name.trim().isNotEmpty && size >= 0) {
+        if (supportsChannels && (!name.endsWith(extension) || size == 0)) {
+          continue;
+        }
+        if (asset['state'] != null && asset['state'] != 'uploaded') continue;
         assets.add(
           ReleaseAsset(
             name: name,
@@ -161,7 +214,7 @@ class UpdateChecker {
       }
     }
     return UpdateCheckResult(
-      hasUpdate: _compareVersions(currentVersion, version) < 0,
+      hasUpdate: compareVersions(currentVersion, version) < 0,
       currentVersion: currentVersion,
       latestVersion: version,
       githubReleaseUrl: 'https://github.com/Azincc/echo/releases/tag/$tag',
@@ -186,7 +239,7 @@ class UpdateChecker {
 
   // A stable patch follows all its development builds. Build numbers must be
   // compared numerically: 1.1.9-dev.9 < 1.1.9-dev.10 < 1.1.9 < 1.1.10-dev.1.
-  static int _compareVersions(String a, String b) {
+  static int compareVersions(String a, String b) {
     List<int> parts(String value) {
       final split = value.split('-dev.');
       return [

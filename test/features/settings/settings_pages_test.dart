@@ -1,4 +1,5 @@
 import 'package:echoes/core/design/echo_design.dart';
+import 'package:echoes/core/services/update_checker.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/appearance_settings.dart';
 import 'package:echoes/data/sources/local_storage.dart';
@@ -11,6 +12,7 @@ import 'package:echoes/features/settings/pages/cache_management_page.dart';
 import 'package:echoes/features/settings/pages/cover_providers_page.dart';
 import 'package:echoes/features/settings/pages/lyrics_providers_page.dart';
 import 'package:echoes/providers/api_provider.dart';
+import 'package:echoes/providers/app_update_provider.dart';
 import 'package:echoes/providers/audio_cache_provider.dart';
 import 'package:echoes/providers/auth_provider.dart';
 import 'package:echoes/providers/download_provider.dart';
@@ -20,6 +22,7 @@ import 'package:echoes/providers/theme_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TestAuthNotifier extends StateNotifier<AuthState>
@@ -127,6 +130,67 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
     },
   );
+
+  testWidgets('startup shows a quiet update badge and ignoring clears it', (
+    tester,
+  ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Echoes',
+      packageName: 'com.az1n.echoes',
+      version: '1.1.9-dev.3',
+      buildNumber: '292003',
+      buildSignature: '',
+    );
+    final requests = <bool>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith((_) => _TestAuthNotifier(AuthState())),
+          librariesProvider.overrideWith((_) => Stream.value([])),
+          availableUpdateProvider.overrideWith(
+            (_) => AppUpdateNotifier(
+              fetch: ({required bool development}) async {
+                requests.add(development);
+                return UpdateCheckResult(
+                  currentVersion: '1.1.9-dev.3',
+                  hasUpdate: development,
+                  latestVersion: development ? '1.1.9-dev.4' : '1.1.8',
+                  githubReleaseUrl:
+                      'https://github.com/Azincc/echo/releases/tag/1.1.9-dev.4',
+                );
+              },
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Consumer(
+            builder: (context, ref, _) {
+              ref.watch(updateLifecycleProvider);
+              return const Scaffold(body: AppSettingsButton());
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(requests, [false, true]);
+    expect(find.byType(Badge), findsOneWidget);
+    expect(find.byType(EchoBottomSheet), findsNothing);
+    await tester.tap(find.byType(AppSettingsButton));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('v1.1.9-dev.4'), findsOneWidget);
+    await tester.tap(find.text('发现新开发版'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('忽略此版本'));
+    await tester.pumpAndSettle();
+    expect(find.text('发现新开发版'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Badge), findsNothing);
+    expect(requests, [false, true]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'settings page groups sections cleanly and adapts library row for single vs multiple libraries',

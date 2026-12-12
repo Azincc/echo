@@ -99,6 +99,27 @@ void main() {
             {...dev('1.1.9-dev.11'), 'assets': []},
             {...dev('1.1.9-dev.12'), 'draft': true},
             {...dev('1.1.9-dev.13'), 'prerelease': false},
+            {
+              ...dev('1.1.9-dev.14'),
+              'assets': [
+                {
+                  'name': 'app.ipa',
+                  'size': 24,
+                  'browser_download_url': githubAsset,
+                },
+              ],
+            },
+            {
+              ...dev('1.1.9-dev.15'),
+              'assets': [
+                {
+                  'name': 'app.apk',
+                  'size': 0,
+                  'state': 'starter',
+                  'browser_download_url': githubAsset,
+                },
+              ],
+            },
           ],
         }),
       );

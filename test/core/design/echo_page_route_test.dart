@@ -128,6 +128,7 @@ void main() {
                             semanticLabel: '列表封面',
                             heroTag: tag,
                             size: 56,
+                            borderRadius: BorderRadius.all(Radius.circular(4)),
                           ),
                         ),
                       ),
@@ -143,11 +144,20 @@ void main() {
         of: find.byType(EchoArtwork),
         matching: find.byType(CoverArtImage),
       );
+      double radius(Finder cover) => tester
+          .element(cover)
+          .findAncestorWidgetOfExactType<ClipRRect>()!
+          .borderRadius
+          .resolve(TextDirection.ltr)
+          .topLeft
+          .x;
+      expect(radius(listCover), 4);
       final thumbnailRect = tester.getRect(listCover);
       final route = detailRoute();
       navigator.currentState!.push(route);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 105));
+      final midpoint = route.transitionDuration ~/ 2;
+      await tester.pump(midpoint);
       final flyingCover = find.byElementPredicate((element) {
         return element.widget is CoverArtImage &&
             element.findAncestorWidgetOfExactType<EchoArtwork>() == null &&
@@ -156,6 +166,9 @@ void main() {
       expect(flyingCover, findsOneWidget);
       final flyingRect = tester.getRect(flyingCover);
       expect(flyingRect.width, inExclusiveRange(thumbnailRect.width, 240));
+      expect(radius(flyingCover), inExclusiveRange(4, 16));
+      await tester.pump(midpoint - const Duration(milliseconds: 16));
+      expect(radius(flyingCover), closeTo(16, .1));
       await tester.pumpAndSettle();
 
       final detailCover = find.descendant(
@@ -170,6 +183,7 @@ void main() {
           reason: 'The detail cover must still paint inside the detail page.',
         );
         expect(tester.getRect(detailCover), tester.getRect(slot));
+        expect(radius(detailCover), 16);
         expect(flyingCover, findsNothing);
       }
 
@@ -211,6 +225,7 @@ void main() {
           reason: 'Committing starts the return flight.',
         );
         final startRect = tester.getRect(flyingCover);
+        expect(radius(flyingCover), 16);
         expect((startRect.topLeft - heldRect.topLeft).distance, lessThan(1));
         expect(
           (startRect.bottomRight - heldRect.bottomRight).distance,
@@ -218,6 +233,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 75));
         final midway = tester.getRect(flyingCover);
+        expect(radius(flyingCover), inExclusiveRange(4, 16));
         expect(
           midway.width,
           inExclusiveRange(thumbnailRect.width, heldRect.width),
@@ -229,6 +245,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(MediaDetailArtwork), findsNothing);
         expect(tester.getRect(listCover), thumbnailRect);
+        expect(radius(listCover), 4);
         expect(flyingCover, findsNothing);
         expect(navigator.currentState!.userGestureInProgress, isFalse);
       }

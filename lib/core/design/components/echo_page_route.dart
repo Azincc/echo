@@ -341,6 +341,33 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
     super.dispose();
   }
 
+  // The Hero animation is 0 at the list and 1 at the detail, including during
+  // an interactive pop. Interpolate the clip, not the already clipped image.
+  static Widget _artworkFrame(
+    Animation<double> animation,
+    Widget thumbnail,
+    Widget detail,
+  ) {
+    if (thumbnail is! ClipRRect ||
+        detail is! ClipRRect ||
+        thumbnail.borderRadius == detail.borderRadius) {
+      return thumbnail;
+    }
+    return AnimatedBuilder(
+      animation: animation,
+      child: thumbnail.child,
+      builder: (_, child) => ClipRRect(
+        borderRadius: BorderRadiusGeometry.lerp(
+          thumbnail.borderRadius,
+          detail.borderRadius,
+          animation.value,
+        )!,
+        clipBehavior: thumbnail.clipBehavior,
+        child: child,
+      ),
+    );
+  }
+
   /// Uses the decoded list thumbnail for both legs of a detail artwork flight.
   static Widget artworkFlightShuttle(
     BuildContext context,
@@ -350,8 +377,13 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
     BuildContext to,
   ) {
     final entering = direction == HeroFlightDirection.push;
-    final thumbnail = ((entering ? from : to).widget as Hero).child;
-    final route = ModalRoute.of(entering ? to : from);
+    final detail = entering ? to : from;
+    final thumbnail = _artworkFrame(
+      animation,
+      ((entering ? from : to).widget as Hero).child,
+      (detail.widget as Hero).child,
+    );
+    final route = ModalRoute.of(detail);
     if (route is! EchoPageRoute ||
         Theme.of(context).platform != TargetPlatform.android) {
       return thumbnail;

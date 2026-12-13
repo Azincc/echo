@@ -11,12 +11,14 @@ class DiscoverSongTile extends StatelessWidget {
   const DiscoverSongTile({
     super.key,
     required this.song,
+    this.number,
     required this.onPressed,
     required this.onOpenActions,
     this.onLongPress,
   });
 
   final Song song;
+  final int? number;
   final VoidCallback onPressed;
   final VoidCallback onOpenActions;
   final VoidCallback? onLongPress;
@@ -29,6 +31,10 @@ class DiscoverSongTile extends StatelessWidget {
       ),
       child: EchoSongRow(
         song: song,
+        variant: number == null
+            ? EchoSongRowVariant.standard
+            : EchoSongRowVariant.topRank,
+        rank: number,
         contentPadding: EdgeInsets.symmetric(vertical: context.echoSpacing.xxs),
         onPressed: onPressed,
         onLongPress: onLongPress ?? onOpenActions,

@@ -123,6 +123,9 @@ class HomePinsSection extends StatelessWidget {
                               coverArtId: pin.coverArt,
                               semanticLabel: pin.name,
                               size: size,
+                              requestSize: pin.type == HomePinType.playlist
+                                  ? playlistArtworkRequestSize
+                                  : null,
                               borderRadius: context.echoRadii.control,
                               shape: pin.type == HomePinType.artist
                                   ? EchoArtworkShape.circle

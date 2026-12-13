@@ -12,16 +12,20 @@ import 'package:echoes/data/models/server_address.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/repositories/library_repository.dart';
 import 'package:echoes/data/repositories/playlist_repository.dart';
+import 'package:echoes/features/library/pages/library_page.dart';
 import 'package:echoes/features/library/pages/playlist_detail_page.dart';
 import 'package:echoes/providers/api_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
+import 'package:echoes/providers/palette_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:echoes/providers/playlist_provider.dart';
+import 'package:echoes/widgets/cover_art_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../helpers/mocks.dart' show MockSubsonicApiClient;
 import '../player/test_player_notifier.dart';
 
 const _playlistId = 'playlist-1';
@@ -142,6 +146,8 @@ void _expectSongSelected(
 Future<void> _pumpPage(
   WidgetTester tester, {
   required _RecordingPlaylistRepository playlistRepository,
+  Widget home = const PlaylistDetailPage(playlistId: _playlistId),
+  List<Override> overrides = const [],
   Size size = const Size(800, 1200),
   double textScale = 1,
 }) async {
@@ -177,6 +183,7 @@ Future<void> _pumpPage(
         playlistDetailProvider(
           _playlistId,
         ).overrideWith((ref) async => ref.watch(_playlistSnapshotProvider)),
+        ...overrides,
       ],
       child: MaterialApp(
         scaffoldMessengerKey: rootScaffoldMessengerKey,
@@ -187,7 +194,7 @@ Future<void> _pumpPage(
           ).copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
-        home: const PlaylistDetailPage(playlistId: _playlistId),
+        home: home,
       ),
     ),
   );
@@ -212,6 +219,57 @@ Future<void> _finishRemoval(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('playlist detail reuses the list mosaic and follows edits', (
+    tester,
+  ) async {
+    Playlist playlist(String cover) => Playlist(
+      id: _playlistId,
+      name: '四宫格歌单',
+      coverArt: cover,
+      songCount: 4,
+      duration: 720,
+    );
+    var summary = playlist('list-mosaic');
+    final api = MockSubsonicApiClient();
+    when(
+      () => api.getCoverArtUrl(any(), size: any(named: 'size')),
+    ).thenReturn('');
+    await _pumpPage(
+      tester,
+      playlistRepository: _RecordingPlaylistRepository(),
+      home: const Scaffold(body: LibraryPlaylistsSection()),
+      overrides: [
+        subsonicApiClientProvider.overrideWithValue(api),
+        mediaPaletteProvider.overrideWith((_, _) async => null),
+        playlistsProvider.overrideWith((_) async => [summary]),
+        _playlistSnapshotProvider.overrideWith(
+          (_) => playlist('detail-mosaic'),
+        ),
+      ],
+    );
+    CoverArtImage cover() => tester.widget(find.byType(CoverArtImage));
+    final row = cover();
+    expect(row.coverArtId, 'list-mosaic');
+    await tester.tap(find.text(summary.name));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistDetailPage), findsOneWidget);
+    expect(cover().coverArtId, row.coverArtId);
+    expect(cover().requestSize, row.requestSize);
+
+    summary = playlist('edited-mosaic');
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(PlaylistDetailPage)),
+      listen: false,
+    );
+    container.invalidate(playlistsProvider);
+    await tester.pumpAndSettle();
+    expect(cover().coverArtId, 'edited-mosaic');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistDetailPage), findsNothing);
+    expect(cover().coverArtId, 'edited-mosaic');
+  });
+
   testWidgets(
     'search plays the requested occurrence in the complete playlist',
     (tester) async {

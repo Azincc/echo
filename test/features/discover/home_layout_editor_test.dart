@@ -9,6 +9,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test(
+    'independent recent modes survive reordering and invalid options fall back per feed',
+    () {
+      final layout =
+          HomeLayout.fromJson({
+                'displays': {
+                  'recentAlbums': {'style': 'rail', 'count': 6},
+                  'randomSongs': {'style': 'grid', 'count': -1},
+                  'unknown': true,
+                },
+              })
+              .withRecentSongs(true)
+              .withDisplay(
+                HomeFeed.recentSongs,
+                style: HomeStyle.numbered,
+                count: 10,
+              )
+              .withLibraryMerged(true)
+              .move(HomeSection.playlists, 0)
+              .withVisibility(HomeSection.favorites, false);
+      final restored = HomeLayout.fromJson(jsonDecode(jsonEncode(layout)));
+      expect(
+        restored.displayFor(HomeFeed.randomSongs),
+        HomeFeed.randomSongs.display(),
+      );
+      expect(restored.displayFor(HomeFeed.recentSongs), (
+        style: HomeStyle.numbered,
+        count: 10,
+      ));
+      expect(
+        restored.withRecentSongs(false).displayFor(HomeFeed.recentAlbums),
+        (style: HomeStyle.rail, count: 6),
+      );
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('an unreadable layout still opens the default home', () async {

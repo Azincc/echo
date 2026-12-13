@@ -17,6 +17,7 @@ import '../../../providers/metadata_cache_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
 import '../../../providers/home_pins_provider.dart';
+import '../../../widgets/echo_artwork.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../discover/pages/search_page.dart';
@@ -67,6 +68,24 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     _selectionResetScheduled = false;
   }
 
+  String? _coverArtId(Playlist? playlist) {
+    // Follow the tapped row (including refreshes after edits). A direct link
+    // has no row to match and should not have to load the playlist list.
+    final initial = widget.initialPlaylist;
+    if (initial == null || initial.id != widget.playlistId) {
+      return playlist?.coverArt;
+    }
+    final summary = ref.watch(
+      playlistsProvider.select(
+        (state) => state.valueOrNull
+            ?.where((item) => item.id == initial.id)
+            .firstOrNull,
+      ),
+    );
+    final cover = (summary ?? initial).coverArt?.trim() ?? '';
+    return cover.isEmpty ? playlist?.coverArt : cover;
+  }
+
   @override
   Widget build(BuildContext context) {
     final playlistAsync = ref.watch(playlistDetailProvider(widget.playlistId));
@@ -77,6 +96,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     final playlist =
         currentPlaylist ??
         (playlistAsync.isLoading ? widget.initialPlaylist : null);
+    final coverArtId = _coverArtId(playlist);
     _scheduleSelectionResetIfStale(currentPlaylist);
     final hasActiveLibrary = ref.watch(
       authStateProvider.select((state) {
@@ -221,6 +241,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
                         children: [
                           _PlaylistIdentityHeader(
                             playlist: playlist,
+                            coverArtId: coverArtId,
                             songCount: currentPlaylist == null
                                 ? playlist.songCount
                                 : songs.length,
@@ -999,6 +1020,7 @@ class _PlaylistSelectionBar extends StatelessWidget {
 class _PlaylistIdentityHeader extends StatelessWidget {
   const _PlaylistIdentityHeader({
     required this.playlist,
+    required this.coverArtId,
     required this.songCount,
     required this.heroTag,
     required this.titleKey,
@@ -1006,6 +1028,7 @@ class _PlaylistIdentityHeader extends StatelessWidget {
   });
 
   final Playlist playlist;
+  final String? coverArtId;
   final int songCount;
   final Object? heroTag;
   final Key titleKey;
@@ -1017,7 +1040,7 @@ class _PlaylistIdentityHeader extends StatelessWidget {
     final owner = playlist.owner?.trim();
 
     return MediaDetailHeaderSurface(
-      coverArtId: playlist.coverArt,
+      coverArtId: coverArtId,
       child: Padding(
         padding: EdgeInsets.all(context.echoSpacing.lg),
         child: LayoutBuilder(
@@ -1026,10 +1049,10 @@ class _PlaylistIdentityHeader extends StatelessWidget {
             final cover = SizedBox.square(
               dimension: wide ? 176 : 120,
               child: MediaDetailArtwork(
-                coverArtId: playlist.coverArt,
+                coverArtId: coverArtId,
                 semanticLabel: '${playlist.name} 封面',
                 heroTag: heroTag,
-                requestSize: 480,
+                requestSize: playlistArtworkRequestSize,
               ),
             );
             final information = Column(

@@ -13,6 +13,7 @@ import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
 import '../../../providers/home_pins_provider.dart';
+import '../../../widgets/cover_grid.dart';
 import '../../../widgets/echo_artwork.dart';
 import '../../settings/pages/app_settings_page.dart';
 import '../widgets/library_assets_section.dart';
@@ -177,7 +178,16 @@ void _push(BuildContext context, Widget page) {
 }
 
 class LibraryPlaylistsSection extends ConsumerStatefulWidget {
-  const LibraryPlaylistsSection({super.key});
+  const LibraryPlaylistsSection({
+    super.key,
+    this.grid = false,
+    this.limit = 0,
+    this.preview = false,
+  });
+
+  final bool grid;
+  final int limit;
+  final bool preview;
 
   @override
   ConsumerState<LibraryPlaylistsSection> createState() =>
@@ -187,6 +197,7 @@ class LibraryPlaylistsSection extends ConsumerStatefulWidget {
 class _LibraryPlaylistsSectionState
     extends ConsumerState<LibraryPlaylistsSection> {
   PlaylistSortOption _playlistSortOption = PlaylistSortOption.defaultOrder;
+  bool _expanded = false;
 
   Future<void> _createPlaylist(BuildContext context, WidgetRef ref) async {
     final repository = ref.read(playlistRepositoryProvider);
@@ -431,20 +442,22 @@ class _LibraryPlaylistsSectionState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          EchoSectionHeader(
-            title: '我的歌单',
-            actionLabel: _playlistSortOption.label,
-            onAction: () => _showPlaylistSortSheet(context),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: EchoButton.ghost(
-              label: '新建歌单',
-              leadingIcon: AppIcons.add,
-              onPressed: () => _createPlaylist(context, ref),
+          if (!widget.preview) ...[
+            EchoSectionHeader(
+              title: '我的歌单',
+              actionLabel: _playlistSortOption.label,
+              onAction: () => _showPlaylistSortSheet(context),
             ),
-          ),
-          SizedBox(height: context.echoSpacing.xs),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: EchoButton.ghost(
+                label: '新建歌单',
+                leadingIcon: AppIcons.add,
+                onPressed: () => _createPlaylist(context, ref),
+              ),
+            ),
+            SizedBox(height: context.echoSpacing.xs),
+          ],
           playlistsAsync.whenEchoContent(
             skipLoadingOnRefresh:
                 playlistsAsync.asData?.value.isNotEmpty == true,
@@ -470,26 +483,44 @@ class _LibraryPlaylistsSectionState
                 playlists,
                 _playlistSortOption,
               );
+              final limited =
+                  widget.limit > 0 && sortedPlaylists.length > widget.limit;
+              final count = limited && !_expanded
+                  ? widget.limit
+                  : sortedPlaylists.length;
+              final rows = <Widget>[
+                for (final playlist in sortedPlaylists.take(count))
+                  _PlaylistRow(
+                    playlist: playlist,
+                    grid: widget.grid,
+                    onMore: () async {
+                      final action = await showPlaylistOptionsSheet(
+                        context: context,
+                        playlist: playlist,
+                        canDownload: hasActiveLibrary,
+                        hasSongs: playlist.songCount > 0,
+                      );
+                      if (action == null || !context.mounted) return;
+                      await _onPlaylistMenuSelected(
+                        context,
+                        ref,
+                        playlist,
+                        action,
+                      );
+                    },
+                  ),
+              ];
               return Column(
-                children: <Widget>[
-                  for (final playlist in sortedPlaylists)
-                    _PlaylistRow(
-                      playlist: playlist,
-                      onMore: () async {
-                        final action = await showPlaylistOptionsSheet(
-                          context: context,
-                          playlist: playlist,
-                          canDownload: hasActiveLibrary,
-                          hasSongs: playlist.songCount > 0,
-                        );
-                        if (action == null || !context.mounted) return;
-                        await _onPlaylistMenuSelected(
-                          context,
-                          ref,
-                          playlist,
-                          action,
-                        );
-                      },
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.grid) CoverGrid(children: rows) else ...rows,
+                  if (limited && !widget.preview)
+                    EchoButton.ghost(
+                      label: _expanded ? '收起歌单' : '更多歌单',
+                      leadingIcon: _expanded
+                          ? AppIcons.chevronUp
+                          : AppIcons.chevronDown,
+                      onPressed: () => setState(() => _expanded = !_expanded),
                     ),
                 ],
               );
@@ -600,27 +631,83 @@ class _LibraryDestinationRow extends StatelessWidget {
 }
 
 class _PlaylistRow extends StatelessWidget {
-  const _PlaylistRow({required this.playlist, required this.onMore});
+  const _PlaylistRow({
+    required this.playlist,
+    required this.onMore,
+    required this.grid,
+  });
 
   final Playlist playlist;
   final VoidCallback onMore;
+  final bool grid;
 
   @override
   Widget build(BuildContext context) {
     final heroTag = 'playlist-cover-${playlist.id}';
+    final artwork = EchoArtwork(
+      coverArtId: playlist.coverArt,
+      semanticLabel: '${playlist.name} 封面',
+      size: grid ? null : context.echoInteraction.minimumTouchTarget,
+      requestSize: playlistArtworkRequestSize,
+      heroTag: heroTag,
+      borderRadius: grid ? context.echoRadii.control : context.echoRadii.detail,
+    );
+    final more = EchoIconButton(
+      icon: AppIcons.more,
+      label: '${playlist.name} 的歌单操作',
+      onPressed: onMore,
+    );
+    final label = '${playlist.name}，${playlist.songCount} 首';
+    void open() => _push(
+      context,
+      PlaylistDetailPage(
+        playlistId: playlist.id,
+        initialPlaylist: playlist,
+        heroTag: heroTag,
+      ),
+    );
+    if (grid) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EchoPressable(
+            semanticLabel: label,
+            onPressed: open,
+            onLongPress: onMore,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AspectRatio(aspectRatio: 1, child: artwork),
+                SizedBox(height: context.echoSpacing.xs),
+                Text(
+                  playlist.name,
+                  style: context.echoTypography.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${playlist.songCount} 首',
+                  style: context.echoTypography.metadata,
+                ),
+              ),
+              more,
+            ],
+          ),
+        ],
+      );
+    }
     return Row(
       children: <Widget>[
         Expanded(
           child: EchoPressable(
-            semanticLabel: '${playlist.name}，${playlist.songCount} 首',
-            onPressed: () => _push(
-              context,
-              PlaylistDetailPage(
-                playlistId: playlist.id,
-                initialPlaylist: playlist,
-                heroTag: heroTag,
-              ),
-            ),
+            semanticLabel: label,
+            onPressed: open,
             minimumSize: const Size(double.infinity, 72),
             child: Padding(
               padding: EdgeInsets.symmetric(
@@ -629,14 +716,7 @@ class _PlaylistRow extends StatelessWidget {
               ),
               child: Row(
                 children: <Widget>[
-                  EchoArtwork(
-                    coverArtId: playlist.coverArt,
-                    semanticLabel: '${playlist.name} 封面',
-                    size: context.echoInteraction.minimumTouchTarget,
-                    requestSize: 192,
-                    heroTag: heroTag,
-                    borderRadius: context.echoRadii.detail,
-                  ),
+                  artwork,
                   SizedBox(width: context.echoSpacing.sm),
                   Expanded(
                     child: Column(
@@ -661,11 +741,7 @@ class _PlaylistRow extends StatelessWidget {
             ),
           ),
         ),
-        EchoIconButton(
-          icon: AppIcons.more,
-          label: '${playlist.name} 的歌单操作',
-          onPressed: onMore,
-        ),
+        more,
       ],
     );
   }

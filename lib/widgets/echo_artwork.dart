@@ -5,6 +5,10 @@ import 'cover_art_image.dart';
 
 enum EchoArtworkShape { rounded, circle }
 
+// A playlist mosaic is a single server-generated image. Different requested
+// sizes can contain different tracks, so all surfaces must share one rendition.
+const playlistArtworkRequestSize = 480;
+
 /// Echo's shared artwork frame.
 ///
 /// Network resolution, loading, and missing-cover states remain owned by
@@ -61,11 +65,9 @@ class EchoArtwork extends StatelessWidget {
       ),
     };
 
-    if (size != null) {
-      artwork = SizedBox.square(dimension: size, child: artwork);
-    }
-
     if (heroTag != null) {
+      // Keep the clip directly inside both Heroes. The shuttle interpolates
+      // their actual corner radii while the Hero controls the in-flight size.
       artwork = Hero(
         tag: heroTag!,
         transitionOnUserGestures: true,
@@ -73,6 +75,8 @@ class EchoArtwork extends StatelessWidget {
       );
     }
 
-    return artwork;
+    return size == null
+        ? artwork
+        : SizedBox.square(dimension: size, child: artwork);
   }
 }

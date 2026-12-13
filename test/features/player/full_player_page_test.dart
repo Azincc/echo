@@ -14,6 +14,7 @@ import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/lyrics_cover_provider.dart';
 import 'package:echoes/providers/palette_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
+import 'package:echoes/widgets/cover_art_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
@@ -579,8 +580,25 @@ void main() {
           ),
         ),
       );
+      final artwork = find.byWidgetPredicate(
+        (w) => w is CoverArtImage && w.heroTag == playerCoverHeroTag,
+      );
+      double radius() => tester
+          .element(artwork)
+          .findAncestorWidgetOfExactType<ClipRRect>()!
+          .borderRadius
+          .resolve(TextDirection.ltr)
+          .topLeft
+          .x;
+      expect(radius(), 4);
       await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pump();
+      await tester.pump(
+        EchoMotion.standard.scene - const Duration(milliseconds: 16),
+      );
+      expect(radius(), closeTo(16, .1));
       await tester.pumpAndSettle();
+      expect(radius(), 16);
       final cover = find.byKey(const ValueKey('full_player_cover'));
       final route = ModalRoute.of(tester.element(cover))!;
       final subtitle = find.text('${song.artist} · ${song.album}');
@@ -604,18 +622,21 @@ void main() {
 
       await gesture.moveBy(const Offset(0, 160));
       await tester.pump();
+      expect(radius(), inExclusiveRange(4, 16));
       expect(tester.getTopLeft(backdrop).dy, greaterThan(0));
       expect(opacity(), 0);
       // The multiline paragraph scales in paint, not by rewrapping lines.
       expect(tester.getSize(subtitle), paragraphSize);
       await gesture.cancel();
       await tester.pumpAndSettle();
+      expect(radius(), 16);
       expect(opacity(), 1);
       expect(route.animation!.value, 1);
       expect(route.navigator!.userGestureInProgress, isFalse);
       expect(find.bySemanticsLabel('收起播放器'), findsOneWidget);
       await tester.drag(cover, const Offset(0, 210));
       await tester.pumpAndSettle();
+      expect(radius(), 4);
       expect(find.byType(FullPlayerPage), findsNothing);
       expect(find.byKey(const Key('mini-player-track')), findsOneWidget);
       expect(notifier.nextCount, 0);

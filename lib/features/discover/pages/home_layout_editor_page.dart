@@ -4,12 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/design/echo_design.dart';
 import '../../../providers/home_layout_provider.dart';
 import '../../settings/widgets/echo_settings_components.dart';
+import '../widgets/home_inline_editor.dart';
 
-class HomeLayoutEditorPage extends ConsumerWidget {
+class HomeLayoutEditorPage extends ConsumerStatefulWidget {
   const HomeLayoutEditorPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeLayoutEditorPage> createState() =>
+      _HomeLayoutEditorPageState();
+}
+
+class _HomeLayoutEditorPageState extends ConsumerState<HomeLayoutEditorPage> {
+  HomeSection? _expanded;
+
+  @override
+  Widget build(BuildContext context) {
     final layout = ref.watch(homeLayoutProvider);
     final editor = ref.read(homeLayoutProvider.notifier);
     final rows = layout.editableSections;
@@ -45,7 +54,7 @@ class HomeLayoutEditorPage extends ConsumerWidget {
                     SizedBox(height: spacing.md),
                     const EchoSectionHeader(
                       title: '首页栏目',
-                      description: '点栏目名可显示或隐藏，拖动手柄或点箭头可调整顺序。',
+                      description: '点栏目名显示或隐藏，拖动手柄排序。点调节图标设置样式和数量。',
                     ),
                   ],
                 ),
@@ -63,21 +72,32 @@ class HomeLayoutEditorPage extends ConsumerWidget {
               ),
               itemCount: rows.length,
               buildDefaultDragHandles: false,
-              proxyDecorator: (child, index, animation) => EchoSurface(
-                level: EchoSurfaceLevel.raised,
-                child: child,
-              ),
+              proxyDecorator: (child, index, animation) =>
+                  EchoSurface(level: EchoSurfaceLevel.raised, child: child),
               onReorder: (from, to) {
                 editor.move(rows[from], to > from ? to - 1 : to);
               },
               itemBuilder: (context, index) {
                 final section = rows[index];
                 final visible = !layout.hidden.contains(section);
+                final configurable = visible && layout.feedFor(section) != null;
                 return _HomeSectionRow(
                   key: ValueKey(section),
                   section: section,
                   index: index,
                   visible: visible,
+                  onConfigure: !configurable
+                      ? null
+                      : () => setState(() {
+                          _expanded = _expanded == section ? null : section;
+                        }),
+                  choices: configurable && _expanded == section
+                      ? HomeDisplayChoices(
+                          layout: layout,
+                          section: section,
+                          onChanged: editor.apply,
+                        )
+                      : null,
                   onToggle: () => editor.setVisible(section, !visible),
                   onUp: index > 0
                       ? () => editor.move(section, index - 1)
@@ -101,6 +121,8 @@ class _HomeSectionRow extends StatelessWidget {
     required this.section,
     required this.index,
     required this.visible,
+    required this.choices,
+    required this.onConfigure,
     required this.onToggle,
     required this.onUp,
     required this.onDown,
@@ -109,6 +131,8 @@ class _HomeSectionRow extends StatelessWidget {
   final HomeSection section;
   final int index;
   final bool visible;
+  final Widget? choices;
+  final VoidCallback? onConfigure;
   final VoidCallback onToggle;
   final VoidCallback? onUp;
   final VoidCallback? onDown;
@@ -159,6 +183,13 @@ class _HomeSectionRow extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onConfigure != null)
+                EchoIconButton(
+                  icon: AppIcons.tune,
+                  label: '调整$label',
+                  selected: choices != null,
+                  onPressed: onConfigure,
+                ),
               EchoIconButton(
                 icon: AppIcons.chevronUp,
                 label: '上移$label',
@@ -172,6 +203,7 @@ class _HomeSectionRow extends StatelessWidget {
             ],
           ),
         ),
+        ?choices,
         const EchoDivider(),
       ],
     );

@@ -8,6 +8,7 @@ import 'package:echoes/core/network/connectivity_monitor.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/album.dart';
 import 'package:echoes/data/models/music_library.dart';
+import 'package:echoes/data/models/playlist.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/repositories/library_repository.dart';
 import 'package:echoes/data/repositories/music_repository.dart';
@@ -24,6 +25,7 @@ import 'package:echoes/providers/music_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:echoes/providers/playlist_provider.dart';
 import 'package:echoes/providers/song_history_provider.dart';
+import 'package:echoes/widgets/cover_grid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +36,124 @@ import '../player/test_player_notifier.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'inline preview is a draft; back cancels, done persists the displayed shelf',
+    (tester) async {
+      await _pumpDiscover(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DiscoverPage)),
+        listen: false,
+      );
+      Future<void> tap(String label) async {
+        final button = find.bySemanticsLabel(label);
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('编辑首页');
+      await tap('隐藏最近播放');
+      expect(find.byType(RecentAlbumsSection), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(RecentAlbumsSection), findsOneWidget);
+      await tap('编辑首页');
+      await tap('调整最近播放');
+      await tap('最近播放：网格');
+      await tap('最近播放：4 张');
+      expect(
+        tester.widget<CoverGrid>(find.byType(CoverGrid)).children,
+        hasLength(4),
+      );
+      expect(container.read(homeLayoutProvider), HomeLayout.defaults);
+      await tap('完成');
+      expect(
+        tester.widget<CoverGrid>(find.byType(CoverGrid)).children,
+        hasLength(4),
+      );
+      final restarted = ProviderContainer();
+      addTearDown(restarted.dispose);
+      await restarted.read(homeLayoutReadyProvider.future);
+      expect(
+        restarted.read(homeLayoutProvider).displayFor(HomeFeed.recentAlbums),
+        (style: HomeStyle.grid, count: 4),
+      );
+    },
+  );
+
+  testWidgets(
+    'merged playlist grid opens from the editor and expands without losing the limit',
+    (tester) async {
+      final playlists = List.generate(
+        7,
+        (i) => Playlist(id: 'p$i', name: '歌单$i', songCount: 3, duration: 500),
+      );
+      SharedPreferences.setMockInitialValues({
+        'home_layout_v1': jsonEncode({
+          'libraryMerged': true,
+          'order': ['playlists'],
+          'hidden': [
+            for (final section in HomeSection.values)
+              if (section != HomeSection.playlists) section.name,
+          ],
+        }),
+      });
+      await _pumpDiscover(
+        tester,
+        size: const Size(390, 1100),
+        extraOverrides: [
+          playlistsProvider.overrideWith((_) async => playlists),
+        ],
+      );
+      for (final label in ['编辑首页', '调整我的歌单', '我的歌单：网格', '我的歌单：4 个', '完成']) {
+        await tester.tap(find.bySemanticsLabel(label));
+        await tester.pumpAndSettle();
+      }
+      int count() =>
+          tester.widget<CoverGrid>(find.byType(CoverGrid)).children.length;
+      expect(count(), 4);
+      await tester.tap(find.text('更多歌单'));
+      await tester.pumpAndSettle();
+      expect(count(), 7);
+      await tester.ensureVisible(find.text('收起歌单'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('收起歌单'));
+      await tester.pumpAndSettle();
+      expect(count(), 4);
+    },
+  );
+
+  testWidgets(
+    'a shorter numbered mix preserves the full play queue and expands',
+    (tester) async {
+      final player = _RecordingPlayerNotifier();
+      final layout = HomeLayout.defaults
+          .move(HomeSection.randomSongs, 0)
+          .withDisplay(
+            HomeFeed.randomSongs,
+            count: 4,
+            style: HomeStyle.numbered,
+          );
+      SharedPreferences.setMockInitialValues({
+        'home_layout_v1': jsonEncode(layout),
+      });
+      await _pumpDiscover(tester, player: player);
+      expect(find.byType(DiscoverSongTile), findsNWidgets(4));
+      expect(
+        tester
+            .widget<DiscoverSongTile>(find.byType(DiscoverSongTile).last)
+            .number,
+        4,
+      );
+      await tester.tap(find.text('歌曲 4'));
+      expect(player.queues.single, hasLength(8));
+      expect(player.startIndices.single, 3);
+      await tester.tap(find.text('更多歌曲'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DiscoverSongTile), findsNWidgets(8));
+    },
+  );
 
   testWidgets(
     'hidden home makes no requests and the footer reopens the editor',

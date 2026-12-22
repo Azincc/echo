@@ -41,19 +41,30 @@ class LibraryListeningStatsBar extends ConsumerWidget {
     final time = _formatListeningTime(weeklyTime);
     final recent = recentCount == null ? '—' : '$recentCount 首';
     final colors = context.echoColors;
-    return EchoSurface(
-      level: EchoSurfaceLevel.raised,
+    final spacing = context.echoSpacing;
+    return EchoCanvasGroup(
       child: EchoPressable(
+        scaleOnPress: true,
+        borderRadius: context.echoRadii.scene,
         semanticLabel:
             '听歌统计，本周聆听 ${weeklyTime == null ? '暂无数据' : time}，本机最近听过 ${recentCount == null ? '暂无数据' : recent}',
         onPressed: () => _open(context, const PlaybackStatsPage()),
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: context.echoSpacing.md,
-            vertical: context.echoSpacing.sm,
+            vertical: spacing.lg,
           ),
           child: Row(
             children: [
+              if (MediaQuery.sizeOf(context).width >= 370 &&
+                  MediaQuery.textScalerOf(context).scale(1) <= 1.2) ...[
+                Icon(
+                  AppIcons.headphones,
+                  size: 30,
+                  color: context.echoColors.ink,
+                ),
+                SizedBox(width: spacing.sm),
+              ],
               Expanded(
                 child: _Metric(label: '本周聆听', value: time),
               ),
@@ -96,7 +107,14 @@ class _Metric extends StatelessWidget {
         ),
       ),
       SizedBox(height: context.echoSpacing.xxs),
-      Text(value, style: context.echoTypography.title),
+      Text(
+        value,
+        style: context.echoTypography.title.copyWith(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
     ],
   );
 }
@@ -112,23 +130,53 @@ class LibraryDownloadsSection extends ConsumerWidget {
     final offline = ref.watch(
       offlineDownloadSummaryProvider.select((summary) => summary.active),
     );
+    final entries = [
+      _DownloadRow(
+        title: '本机下载',
+        subtitle: '离线收听本机已保存的歌曲',
+        icon: AppIcons.downloadOutline,
+        count: downloads,
+        onPressed: () => _open(context, const DownloadManagerPage()),
+      ),
+      _DownloadRow(
+        title: '曲库导入',
+        subtitle: '查看导入服务器曲库的进度与结果',
+        icon: AppIcons.downloadCloud,
+        count: offline,
+        onPressed: () => _open(context, const OfflineDownloadStatusPage()),
+      ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showHeading) const EchoSectionHeader(title: '下载与导入'),
-        _DownloadRow(
-          title: '本机下载',
-          subtitle: '离线收听本机已保存的歌曲',
-          icon: AppIcons.downloadOutline,
-          count: downloads,
-          onPressed: () => _open(context, const DownloadManagerPage()),
-        ),
-        _DownloadRow(
-          title: '曲库导入',
-          subtitle: '查看导入服务器曲库的进度与结果',
-          icon: AppIcons.downloadCloud,
-          count: offline,
-          onPressed: () => _open(context, const OfflineDownloadStatusPage()),
+        if (showHeading) ...[
+          const EchoSectionHeader(title: '下载与导入'),
+          SizedBox(height: context.echoSpacing.sm),
+        ],
+        EchoCanvasGroup(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 315 ||
+                  MediaQuery.textScalerOf(context).scale(1) > 1.15) {
+                return Column(children: entries);
+              }
+              return Row(
+                children: [
+                  for (final row in entries) ...[
+                    if (row != entries.first)
+                      SizedBox(
+                        height: 24,
+                        child: VerticalDivider(
+                          width: 1,
+                          color: context.echoColors.divider,
+                        ),
+                      ),
+                    Expanded(child: row),
+                  ],
+                ],
+              );
+            },
+          ),
         ),
       ],
     );
@@ -152,48 +200,87 @@ class _DownloadRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => EchoActionRow(
-      icon: icon,
-      title: title,
-      subtitle: subtitle,
-      semanticLabel: [title, subtitle, if (count > 0) '$count 项进行中'].join('，'),
-      onPressed: onPressed,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (count > 0) ...[
-            Container(
-              constraints: BoxConstraints(
-                maxWidth: constraints.maxWidth * 0.34,
-              ),
-              decoration: BoxDecoration(
-                color: context.echoColors.accent,
-                borderRadius: context.echoRadii.pill,
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: context.echoSpacing.xs,
-                  vertical: context.echoSpacing.xxs,
+    builder: (context, constraints) {
+      final colors = context.echoColors;
+      final spacing = context.echoSpacing;
+      final label = [title, subtitle, if (count > 0) '$count 项进行中'].join('，');
+      if (constraints.maxWidth < 280 &&
+          MediaQuery.textScalerOf(context).scale(1) <= 1.15) {
+        return EchoPressable(
+          semanticLabel: label,
+          onPressed: onPressed,
+          scaleOnPress: true,
+          borderRadius: context.echoRadii.surface,
+          child: Padding(
+            padding: EdgeInsets.all(spacing.sm),
+            child: Row(
+              children: [
+                Icon(icon, color: colors.ink, size: 22),
+                SizedBox(width: spacing.xs),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: context.echoTypography.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-                child: Text(
-                  '$count 项进行中',
-                  textAlign: TextAlign.center,
-                  style: context.echoTypography.label.copyWith(
-                    color: context.echoColors.onAccent,
+                if (count > 0)
+                  Badge(
+                    backgroundColor: colors.accent,
+                    textColor: colors.onAccent,
+                    label: Text(count > 99 ? '99+' : '$count'),
+                  )
+                else
+                  Icon(AppIcons.chevronRight, size: 18, color: colors.muted),
+              ],
+            ),
+          ),
+        );
+      }
+      return EchoActionRow(
+        icon: icon,
+        title: title,
+        subtitle: subtitle,
+        semanticLabel: label,
+        onPressed: onPressed,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (count > 0) ...[
+              Container(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * 0.34,
+                ),
+                decoration: BoxDecoration(
+                  color: context.echoColors.accent,
+                  borderRadius: context.echoRadii.pill,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.echoSpacing.xs,
+                    vertical: context.echoSpacing.xxs,
+                  ),
+                  child: Text(
+                    '$count 项进行中',
+                    textAlign: TextAlign.center,
+                    style: context.echoTypography.label.copyWith(
+                      color: context.echoColors.onAccent,
+                    ),
                   ),
                 ),
               ),
+              SizedBox(width: context.echoSpacing.xs),
+            ],
+            Icon(
+              AppIcons.chevronRight,
+              color: context.echoColors.muted,
+              size: 20,
             ),
-            SizedBox(width: context.echoSpacing.xs),
           ],
-          Icon(
-            AppIcons.chevronRight,
-            color: context.echoColors.muted,
-            size: 20,
-          ),
-        ],
-      ),
-    ),
+        ),
+      );
+    },
   );
 }
 

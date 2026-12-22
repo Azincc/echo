@@ -9,6 +9,7 @@ import 'package:echoes/widgets/playing_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart' show LoopMode;
 
 void main() {
   final songs = <Song>[
@@ -29,21 +30,26 @@ void main() {
     required QueueSongAction onOpenSongActions,
     void Function(int, int)? onReorder,
     ValueChanged<int>? onRemove,
+    ValueChanged<PlaybackMode>? onModeChanged,
+    Future<void> Function()? onSave,
+    ValueChanged<bool>? onStopAfterQueue,
     double textScale = 1,
+    ThemeData? theme,
+    bool glass = false,
     EchoMediaVisuals? mediaVisuals,
     Color? albumColor,
   }) {
     return ProviderScope(
       child: MaterialApp(
-        theme: AppTheme.dark(),
+        theme: theme ?? AppTheme.dark(),
         builder: (context, child) {
           final media = MediaQuery.of(context);
           return MediaQuery(
             data: media.copyWith(
               textScaler: TextScaler.linear(textScale),
-              disableAnimations: true,
+              disableAnimations: !glass,
             ),
-            child: child!,
+            child: glass ? EchoGlassHost(child: child!) : child!,
           );
         },
         home: Scaffold(
@@ -57,12 +63,155 @@ void main() {
               onOpenSongActions: onOpenSongActions,
               onReorder: onReorder,
               onRemove: onRemove,
+              onModeChanged: onModeChanged,
+              onSave: onSave,
+              onStopAfterQueue: onStopAfterQueue,
             ),
           ),
         ),
       ),
     );
   }
+
+  testWidgets('one track keeps its position and both repeat modes only', (
+    tester,
+  ) async {
+    final modes = <PlaybackMode>[];
+    for (final repeatOne in [false, true]) {
+      await tester.pumpWidget(
+        buildSubject(
+          state: PlayerState(
+            currentSong: songs.first,
+            queue: [songs.first],
+            loopMode: repeatOne ? LoopMode.one : LoopMode.off,
+          ),
+          onSelect: (_) async {},
+          onClear: () async {},
+          onOpenSongActions: (_, _, _) async {},
+          onModeChanged: modes.add,
+          onReorder: (_, _) {},
+        ),
+      );
+      await tester.pump();
+      expect(find.text('1 / 1 首'), findsOneWidget);
+      expect(find.bySemanticsLabel('定位当前歌曲'), findsNothing);
+      expect(find.bySemanticsLabel('随机播放'), findsNothing);
+      expect(find.byType(ReorderableDragStartListener), findsNothing);
+      await tester.tap(
+        find.bySemanticsLabel(repeatOne ? '单曲循环，切换到列表循环' : '列表循环，切换到单曲循环'),
+      );
+    }
+    expect(modes, [PlaybackMode.repeatOne, PlaybackMode.repeatAll]);
+  });
+
+  testWidgets(
+    'multi-track controls share one padded pill and keep action gaps',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        buildSubject(
+          state: PlayerState(
+            currentSong: songs.first,
+            queue: [
+              songs.first,
+              Song(id: 'b', title: 'Next song'),
+            ],
+          ),
+          theme: AppTheme.light(),
+          glass: true,
+          onSelect: (_) async {},
+          onClear: () async {},
+          onOpenSongActions: (_, _, _) async {},
+          onModeChanged: (_) {},
+          onSave: () async {},
+          onStopAfterQueue: (_) {},
+        ),
+      );
+      // The animated glass layer can continue scheduling frames while idle.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final capsule = find.byWidgetPredicate(
+        (w) => w is EchoGlassSurface && w.kind == EchoGlassKind.control,
+      );
+      final shuffle = find.bySemanticsLabel('随机播放');
+      final repeat = find.bySemanticsLabel('列表循环，切换到单曲循环');
+      final locate = find.bySemanticsLabel('定位当前歌曲');
+      final close = find.bySemanticsLabel('关闭播放队列');
+      expect(capsule, findsOneWidget);
+      expect(
+        find.descendant(of: capsule, matching: find.byType(EchoGlassOrb)),
+        findsNothing,
+      );
+      expect(find.byType(EchoGlassOrb), findsOneWidget);
+      expect(tester.getSize(shuffle), const Size.square(48));
+      expect(tester.getSize(repeat), const Size.square(48));
+      double gap(Finder a, Finder b) =>
+          tester.getRect(b).left - tester.getRect(a).right;
+      expect(tester.getRect(shuffle).left - tester.getRect(capsule).left, 4);
+      expect(gap(shuffle, repeat), 4);
+      expect(tester.getRect(capsule).right - tester.getRect(repeat).right, 4);
+      expect(gap(capsule, locate), 8);
+      expect(gap(locate, close), 8);
+      final selected = find.byWidgetPredicate(
+        (w) => w is EchoIconButton && w.icon == AppIcons.repeat && w.selected,
+      );
+      final context = tester.element(selected);
+      final fill = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(of: selected, matching: find.byType(DecoratedBox)),
+          )
+          .map((w) => w.decoration)
+          .whereType<BoxDecoration>()
+          .singleWhere((d) => d.color == EchoGlass.selectionFill(context));
+      expect(fill.boxShadow, isNotEmpty);
+      expect(fill.boxShadow, EchoGlass.selectionShadow(context));
+
+      final save = find.bySemanticsLabel('保存队列到歌单');
+      final stop = find.bySemanticsLabel('播完队列停止');
+      final clear = find.bySemanticsLabel(RegExp('清空后续播放队列'));
+      expect(gap(save, stop), 8);
+      expect(gap(stop, clear), 8);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'queue exposes modes, save and end-of-queue actions on a narrow phone',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+      final modes = <PlaybackMode>[];
+      bool saved = false, stop = false;
+      await tester.pumpWidget(
+        buildSubject(
+          state: PlayerState(
+            currentSong: songs.first,
+            queue: songs,
+            currentIndex: 0,
+          ),
+          textScale: 2,
+          onSelect: (index) async {},
+          onClear: () async {},
+          onOpenSongActions: (_, _, _) async {},
+          onModeChanged: modes.add,
+          onSave: () async => saved = true,
+          onStopAfterQueue: (value) => stop = value,
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('随机播放'));
+      await tester.tap(find.bySemanticsLabel('列表循环，切换到单曲循环'));
+      await tester.tap(find.bySemanticsLabel('保存队列到歌单'));
+      await tester.tap(find.bySemanticsLabel('播完队列停止'));
+      await tester.pump();
+      expect(modes, [PlaybackMode.shuffle, PlaybackMode.repeatOne]);
+      expect(saved && stop, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('queue rows remain operable at 200% text', (tester) async {
     tester.view.devicePixelRatio = 1;
@@ -137,7 +286,10 @@ void main() {
 
     final clearQueue = find.bySemanticsLabel(RegExp('清空后续播放队列'));
     await tester.tap(clearQueue);
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(cleared, 0);
+    await tester.tap(find.text('清空后续队列'));
+    await tester.pumpAndSettle();
     expect(cleared, 1);
   });
 
@@ -199,10 +351,21 @@ void main() {
       final handle = find.byWidgetPredicate(
         (w) => w is ReorderableDragStartListener && w.index == currentIndex,
       );
+      final nextHandle = find.byWidgetPredicate(
+        (w) => w is ReorderableDragStartListener && w.index == currentIndex + 1,
+      );
+      final distance =
+          tester.getCenter(nextHandle).dy - tester.getCenter(handle).dy;
       final gesture = await tester.startGesture(tester.getCenter(handle));
       await gesture.moveBy(const Offset(0, 20));
       await tester.pump();
-      await gesture.moveBy(const Offset(0, 112));
+      // Drag through the item's midpoint before settling over the next handle.
+      for (final fraction in [.35, .60, .85, 1.0]) {
+        await gesture.moveTo(
+          tester.getCenter(nextHandle) - Offset(0, (1 - fraction) * distance),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       await tester.pump(const Duration(milliseconds: 300));
       await gesture.up();
       await tester.pumpAndSettle();
@@ -222,7 +385,10 @@ void main() {
   testWidgets('queue content consumes the panel media color scope', (
     tester,
   ) async {
-    final visuals = EchoMediaVisuals.fallback(seed: const Color(0xFFBFD7EA));
+    final visuals = EchoMediaVisuals.fallback(
+      brightness: Brightness.dark,
+      seed: const Color(0xFFBFD7EA),
+    );
     await tester.pumpWidget(
       buildSubject(
         state: PlayerState(
@@ -239,7 +405,10 @@ void main() {
     );
     await tester.pump();
 
-    final surface = tester.widget<EchoSurface>(find.byType(EchoSurface).first);
+    final surface = tester.widget<EchoGlassSurface>(
+      find.byType(EchoGlassSurface).first,
+    );
+    expect(surface.kind, EchoGlassKind.sheet);
     final currentTitle = tester.widget<Text>(find.text(songs.first.title));
     expect(surface.color, visuals.panelSurface);
     expect(currentTitle.style?.color, visuals.controlAccent);
@@ -259,7 +428,12 @@ void main() {
     await tester.pump();
 
     expect(find.text('队列为空'), findsOneWidget);
-    expect(find.text('清空后续队列'), findsOneWidget);
+    final clear = tester.widget<EchoIconButton>(
+      find.byWidgetPredicate(
+        (w) => w is EchoIconButton && w.label.startsWith('清空后续'),
+      ),
+    );
+    expect(clear.onPressed, isNull);
     expect(tester.takeException(), isNull);
   });
 }

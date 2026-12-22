@@ -36,7 +36,7 @@ class _CoverRectTween extends RectTween {
     final top = mini.top + (stage.top - mini.top) * s;
     // Bend around the first line even on short screens. The horizontal
     // excursion peaks at 0.21 thumbnail widths, inside the mini padding.
-    final bend = mini.height * s * (1 - s) * (1 - s) * (1 - s);
+    final bend = mini.height.clamp(0.0, 48.0) * s * (1 - s) * (1 - s) * (1 - s);
     return Offset(bounds.left - 2 * bend, top - 3 * bend) & bounds.size;
   }
 }

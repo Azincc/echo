@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -68,7 +67,7 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
         ),
       ),
       itemCount: currentConfigs.length,
-      onReorderStart: (_) => HapticFeedback.selectionClick(),
+      onReorderStart: (_) => EchoHaptics.play(context, EchoHaptic.pickup),
       proxyDecorator: (child, index, animation) => EchoSurface(
         level: EchoSurfaceLevel.raised,
         borderRadius: context.echoRadii.control,
@@ -241,8 +240,7 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
                     label: '图片 URL 模板',
                     hintText:
                         'https://example.com/cover?artist={artist}&album={album}',
-                    helperText:
-                        '可用变量：{artist}、{album}、{mbid}。点击“清空”可移除已保存的地址。',
+                    helperText: '可用变量：{artist}、{album}、{mbid}。点击“清空”可移除已保存的地址。',
                     leadingIcon: AppIcons.cloud,
                     keyboardType: TextInputType.url,
                     autocorrect: false,

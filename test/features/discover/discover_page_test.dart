@@ -292,7 +292,7 @@ void main() {
   ) async {
     final player = _RecordingPlayerNotifier();
     await _pumpDiscover(tester, player: player, libraries: _LocalLibraries());
-    await tester.tap(find.text('单曲历史'));
+    await tester.tap(find.bySemanticsLabel('最近播放，查看单曲历史'));
     await tester.pumpAndSettle();
     expect(find.text('还没有听过的歌曲'), findsOneWidget);
 
@@ -307,6 +307,7 @@ void main() {
     await tester.tap(find.text('昨日的歌'));
     expect(player.queues.single.map((song) => song.id), ['2', '1']);
     expect(player.startIndices.single, 1);
+    expect(player.sourceLabels.single, '单曲历史');
   });
 
   testWidgets(
@@ -334,6 +335,7 @@ void main() {
       await tester.tap(find.text('往日 4'));
       expect(player.queues.single.length, 5);
       expect(player.startIndices.single, 1);
+      expect(player.sourceLabels.single, '最近播放');
       await tester.tap(find.text('管理'));
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('取消首页固定：首页固定 1'));
@@ -560,10 +562,15 @@ void main() {
     );
 
     void expectCards(Color surface, Color divider) {
-      for (final rail in [
-        DiscoverRecentAlbumLoading,
-        DiscoverFrequentAlbumLoading,
-      ]) {
+      final covers = find.descendant(
+        of: find.byType(DiscoverRecentAlbumLoading),
+        matching: find.byType(EchoSkeleton),
+      );
+      expect(covers, findsWidgets);
+      final cover = tester.getSize(covers.first);
+      expect(cover.width, cover.height);
+      expect(tester.element(covers.first).echoColors.surface, surface);
+      for (final rail in [DiscoverFrequentAlbumLoading]) {
         final decorations = tester
             .widgetList<DecoratedBox>(
               find.descendant(
@@ -657,6 +664,7 @@ void main() {
 
     expect(player.queues, hasLength(2));
     expect(player.startIndices.last, 0);
+    expect(player.sourceLabels, ['随心听', '随心听']);
   });
 
   testWidgets(
@@ -692,7 +700,7 @@ void main() {
       final album = shared.single;
       await tester.tap(
         find.bySemanticsLabel(
-          '最近播放专辑 ${album.name}，${album.artist}，${album.songCount} 首歌曲',
+          '最近播放，专辑 ${album.name}，${album.artist}，${album.songCount} 首歌曲',
         ),
       );
       await tester.pumpAndSettle();
@@ -703,6 +711,35 @@ void main() {
       expect(detail.albumId, album.id);
       expect(detail.initialAlbum, same(album));
       expect(detail.heroTag, tags.first);
+    },
+  );
+
+  testWidgets(
+    'recent play control starts an album without opening its details',
+    (tester) async {
+      final album = _albums('清晨', count: 1).single;
+      final songs = _songs(count: 3);
+      final player = _RecordingPlayerNotifier();
+      await _pumpDiscover(
+        tester,
+        player: player,
+        extraOverrides: [
+          randomSongsProvider.overrideWith((ref) async => songs),
+          recentAlbumsProvider.overrideWith((ref) async => [album]),
+          newestAlbumsProvider.overrideWith((ref) async => []),
+          frequentAlbumsProvider.overrideWith((ref) async => []),
+          albumDetailProvider(album.id).overrideWith(
+            (ref) async => AlbumDetail(album: album, songs: songs),
+          ),
+        ],
+      );
+      await tester.tap(find.bySemanticsLabel('播放专辑 ${album.name}'));
+      await tester.pumpAndSettle();
+      expect(player.queues.single, songs);
+      expect(player.albumQueues.single, isTrue);
+      expect(player.startIndices.single, 0);
+      expect(player.sourceLabels.single, '最近播放 · ${album.name}');
+      expect(find.byType(AlbumDetailPage), findsNothing);
     },
   );
 
@@ -857,7 +894,9 @@ class _RecordingPlayerNotifier extends TestPlayerNotifier {
   _RecordingPlayerNotifier() : super(PlayerState());
 
   final List<List<Song>> queues = <List<Song>>[];
+  final List<bool> albumQueues = [];
   final List<int> startIndices = <int>[];
+  final List<String?> sourceLabels = [];
 
   @override
   Future<void> playQueue(
@@ -866,8 +905,10 @@ class _RecordingPlayerNotifier extends TestPlayerNotifier {
     bool albumQueue = false,
     String? sourceLabel,
   }) async {
+    albumQueues.add(albumQueue);
     queues.add(List<Song>.of(songs));
     startIndices.add(startIndex);
+    sourceLabels.add(sourceLabel);
   }
 }
 

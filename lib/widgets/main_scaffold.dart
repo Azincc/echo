@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../core/design/echo_design.dart';
 import '../core/utils/logger.dart';
 import '../features/player/widgets/mini_player.dart';
+import '../features/discover/pages/search_page.dart';
 import '../features/download/pages/download_manager_page.dart';
 import '../providers/api_provider.dart';
 import '../providers/download_provider.dart';
@@ -277,6 +278,16 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
             onNotification: (_) => true,
             child: widget.navigationShell,
           ),
+          onSearch: () {
+            final branch =
+                widget.branchNavigatorKeys[currentBranchIndex].currentState;
+            (branch ?? Navigator.of(context)).push<void>(
+              EchoPageRoute<void>(
+                context: context,
+                builder: (_) => const SearchPage(),
+              ),
+            );
+          },
           destinations: [
             _discoverDestination,
             EchoShellDestination(

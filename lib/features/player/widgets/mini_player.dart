@@ -1,10 +1,7 @@
 import 'dart:async';
-import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -14,18 +11,29 @@ import '../../../providers/player_provider.dart';
 import '../pages/full_player_page.dart';
 import 'play_queue_sheet.dart';
 import 'player_cover_art.dart';
+import 'player_expansion.dart';
 import 'player_hero_helpers.dart';
+import 'player_motion.dart';
+import 'player_stage.dart';
 import 'player_palette_transition.dart';
 import 'song_options_sheet.dart';
 
 /// Stable bridge between the application shell and the immersive player.
-class MiniPlayer extends ConsumerWidget {
+class MiniPlayer extends ConsumerStatefulWidget {
   const MiniPlayer({super.key});
 
   static const double height = 72;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MiniPlayer> createState() => _MiniPlayerState();
+}
+
+class _MiniPlayerState extends ConsumerState<MiniPlayer> {
+  FullPlayerRoute? _activeRoute;
+  bool get _inStage => _activeRoute != null;
+
+  @override
+  Widget build(BuildContext context) {
     final snapshot = ref.watch(
       playerProvider.select(
         (state) => (
@@ -36,7 +44,8 @@ class MiniPlayer extends ConsumerWidget {
           isPlaying: state.isPlaying,
           pendingPlayIntent: state.pendingPlayIntent,
           shuffleEnabled: state.shuffleEnabled,
-          duration: state.duration,
+          order: state.order,
+          isPreviewSession: state.isPreviewSession,
         ),
       ),
     );
@@ -47,37 +56,85 @@ class MiniPlayer extends ConsumerWidget {
       isPlaying: snapshot.isPlaying,
       pendingPlayIntent: snapshot.pendingPlayIntent,
       shuffleEnabled: snapshot.shuffleEnabled,
-      duration: snapshot.duration,
+      order: snapshot.order,
+      isPreviewSession: snapshot.isPreviewSession,
     );
-    final visuals = ref.watch(resolvedCurrentSongMediaVisualsProvider);
+    final visuals = ref.watch(
+      themedPlayerVisualsProvider(Theme.of(context).brightness),
+    );
     final currentSong = playerState.currentSong;
     if (currentSong == null) return const SizedBox.shrink();
 
-    return MiniPlayerView(
-      playerState: playerState,
-      mediaVisuals: visuals,
-      onOpenPlayer: () => _openFullPlayer(context),
-      onTogglePlayPause: () =>
-          ref.read(playerProvider.notifier).togglePlayPause(),
-      onPrevious: () => ref.read(playerProvider.notifier).previous(),
-      onNext: () => ref.read(playerProvider.notifier).next(),
-      onSeek: (position) => ref.read(playerProvider.notifier).seek(position),
-      progressLayer: const _ProviderMiniPlayerProgress(),
-      onOpenActions: () => _showPlayerActions(
-        context: context,
-        ref: ref,
-        playerState: playerState,
-        song: currentSong,
+    return IgnorePointer(
+      ignoring: _inStage,
+      child: Opacity(
+        opacity: _inStage ? 0 : 1,
+        child: MiniPlayerView(
+          playerState: playerState,
+          mediaVisuals: visuals,
+          onOpenPlayer: () => _openFullPlayer(0),
+          onExpand: _openFullPlayer,
+          onTogglePlayPause: () =>
+              ref.read(playerProvider.notifier).togglePlayPause(),
+          onPrevious: () => ref.read(playerProvider.notifier).previous(),
+          onNext: () => ref.read(playerProvider.notifier).next(),
+          previewBuilder: (origin, progress) => FullPlayerPage.preview(
+            song: currentSong,
+            visuals: visuals,
+            playing: playerState.isPlaying,
+            origin: origin,
+            progress: progress,
+          ),
+          onOpenActions: () => _showPlayerActions(
+            context: context,
+            ref: ref,
+            playerState: playerState,
+            song: currentSong,
+          ),
+        ),
       ),
     );
   }
 
-  static void _openFullPlayer(BuildContext context) {
-    final duration = context.echoMotion.resolve(
-      context,
-      context.echoMotion.scene,
+  void _openFullPlayer(double progress) {
+    if (_inStage) return;
+    final nav = Navigator.of(context);
+    Rect? measure() {
+      if (!mounted) return null;
+      final box = context.findRenderObject();
+      final overlay = nav.overlay?.context.findRenderObject();
+      if (box is! RenderBox ||
+          !box.attached ||
+          !box.hasSize ||
+          overlay == null ||
+          !overlay.attached) {
+        return null;
+      }
+      return MatrixUtils.transformRect(
+        box.getTransformTo(overlay),
+        Offset.zero & box.size,
+      );
+    }
+
+    final route = FullPlayerRoute(
+      duration: context.echoMotion.resolve(context, context.echoMotion.scene),
+      initialExpansion: progress,
+      measureOrigin: measure,
+      depth: PlayerDepthScope.of(context),
     );
-    Navigator.of(context).push(FullPlayerRoute(duration: duration));
+    void restoreMini() {
+      if (mounted && identical(_activeRoute, route)) {
+        setState(() => _activeRoute = null);
+      }
+    }
+
+    setState(() => _activeRoute = route);
+    unawaited(nav.push(route));
+    route.animation?.addStatusListener((status) {
+      if (status == AnimationStatus.dismissed) restoreMini();
+    });
+    // Also restore after removeRoute, which skips the reverse animation.
+    route.completed.whenComplete(restoreMini);
   }
 
   static Future<void> _showPlayerActions({
@@ -171,11 +228,11 @@ class MiniPlayerView extends StatefulWidget {
     required this.onTogglePlayPause,
     required this.onPrevious,
     required this.onNext,
-    required this.onSeek,
     required this.onOpenActions,
+    this.onExpand,
     this.mediaVisuals,
     this.albumColor,
-    this.progressLayer,
+    this.previewBuilder,
   });
 
   final PlayerState playerState;
@@ -184,31 +241,25 @@ class MiniPlayerView extends StatefulWidget {
   /// Compatibility seed for provider-free tests and older call sites.
   final Color? albumColor;
   final VoidCallback onOpenPlayer;
+  final ValueChanged<double>? onExpand;
   final Future<void> Function() onTogglePlayPause;
   final Future<void> Function() onPrevious;
   final Future<void> Function() onNext;
-  final Future<void> Function(Duration position) onSeek;
   final VoidCallback onOpenActions;
-  final Widget? progressLayer;
+  final Widget Function(Rect origin, double progress)? previewBuilder;
 
   @override
   State<MiniPlayerView> createState() => _MiniPlayerViewState();
 }
 
 class _MiniPlayerViewState extends State<MiniPlayerView>
-    with TickerProviderStateMixin {
-  static const double _swipeActionThreshold = 72;
-  static const double _verticalExpandThreshold = 36;
-  static const double _liftRatio = 0.25;
-  static const double _overdragFalloff = 96;
-
+    with SingleTickerProviderStateMixin {
   late final _swipe = AnimationController.unbounded(vsync: this);
-  late final _pullDistance = AnimationController.unbounded(vsync: this);
   double _swipeViewportWidth = 0;
-  bool _expandHapticSent = false;
-  bool _pullCancelled = false;
-  Song? _pendingVisualSong;
-  bool _awaitingSongConfirmation = false;
+  bool _swiping = false;
+  int? _pendingDirection;
+  Timer? _confirmationGuard;
+  bool get _awaitingSongConfirmation => _pendingDirection != null;
 
   PlayerState get _playerState => widget.playerState;
 
@@ -217,31 +268,45 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.playerState.currentSong?.id != _playerState.currentSong?.id ||
         oldWidget.playerState.currentIndex != _playerState.currentIndex) {
-      _pendingVisualSong = null;
-      _swipe.value = 0;
-      _awaitingSongConfirmation = false;
+      _confirmationGuard?.cancel();
+      final pending = _pendingDirection;
+      final continuing =
+          pending != null &&
+          PlayerMotion.neighbor(oldWidget.playerState, pending)?.id ==
+              _playerState.currentSong?.id;
+      _pendingDirection = null;
+      _swiping = false;
+      if (continuing) {
+        // Rebase the moving strip on the new centre. The audio command and
+        // the visual settle run concurrently, even for a fast local skip.
+        _swipe.value += pending * _swipeViewportWidth;
+        _settleSwipe(0);
+      } else {
+        _swipe.value = 0;
+      }
     }
   }
 
   @override
   void dispose() {
+    _confirmationGuard?.cancel();
     _swipe.dispose();
-    _pullDistance.dispose();
     super.dispose();
   }
 
   void _togglePlayPause() {
-    HapticFeedback.selectionClick();
+    EchoHaptics.play(context, EchoHaptic.control);
     unawaited(widget.onTogglePlayPause());
   }
 
   void _handleSwipeDragStart(DragStartDetails details) {
     if (_awaitingSongConfirmation) return;
+    _swiping = true;
     _swipe.stop();
   }
 
   void _handleSwipeDragUpdate(DragUpdateDetails details) {
-    if (_awaitingSongConfirmation) return;
+    if (!_swiping) return;
     _swipe.value = (_swipe.value + (details.primaryDelta ?? 0)).clamp(
       -_swipeViewportWidth,
       _swipeViewportWidth,
@@ -249,28 +314,30 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
   }
 
   void _handleSwipeDragEnd(DragEndDetails details) {
-    if (_awaitingSongConfirmation) return;
-    final shouldGoNext =
-        _swipe.value <= -_swipeActionThreshold && _playerState.hasNext;
-    final shouldGoPrevious =
-        _swipe.value >= _swipeActionThreshold && _playerState.hasPrevious;
-
-    if (shouldGoNext || shouldGoPrevious) {
-      unawaited(_switchTrack(next: shouldGoNext));
-      return;
+    if (!_swiping) return;
+    _swiping = false;
+    final direction = PlayerMotion.skipDirection(
+      _swipe.value,
+      details.primaryVelocity ?? 0,
+      _swipeViewportWidth,
+    );
+    if (direction > 0 && _playerState.hasNext ||
+        direction < 0 && _playerState.hasPrevious) {
+      unawaited(_switchTrack(next: direction > 0));
+    } else {
+      _settleSwipe(0);
     }
-
-    _handleSwipeDragCancel();
   }
 
   void _handleSwipeDragCancel() {
-    if (_awaitingSongConfirmation) return;
-    _settle(_swipe, 0);
+    if (!_swiping) return;
+    _swiping = false;
+    _settleSwipe(0);
   }
 
-  TickerFuture _settle(AnimationController controller, double target) {
+  void _settleSwipe(double target) {
     final motion = context.echoMotion;
-    return controller.animateTo(
+    _swipe.animateTo(
       target,
       duration: motion.resolve(context, motion.feedback),
       curve: motion.easeOut,
@@ -279,112 +346,33 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
 
   Future<void> _switchTrack({required bool next}) async {
     if (_awaitingSongConfirmation) return;
-    HapticFeedback.mediumImpact();
-    final canPredictVisualTarget = !_playerState.shuffleEnabled;
-    final targetSong = canPredictVisualTarget
-        ? _adjacentSong(_playerState, next ? 1 : -1)
-        : null;
-    final targetOffset = next ? -_swipeViewportWidth : _swipeViewportWidth;
-    setState(() => _awaitingSongConfirmation = true);
-
+    EchoHaptics.play(context, EchoHaptic.detent);
+    final direction = next ? 1 : -1;
+    final target = PlayerMotion.neighbor(_playerState, direction);
+    setState(() => _pendingDirection = direction);
+    _settleSwipe(target == null ? 0 : -direction * _swipeViewportWidth);
     try {
-      await _settle(_swipe, targetOffset).orCancel;
-      if (!mounted || !_awaitingSongConfirmation) return;
-      setState(() {
-        _pendingVisualSong = targetSong;
-        _swipe.value = 0;
-      });
-      if (next) {
-        await widget.onNext();
-      } else {
-        await widget.onPrevious();
-      }
-      if (mounted && _playerState.queue.length == 1) {
-        setState(() {
-          _pendingVisualSong = null;
-          _awaitingSongConfirmation = false;
-        });
-      }
-    } on TickerCanceled {
-      // The route was removed or the active queue item changed mid-swipe.
-      return;
+      await (next ? widget.onNext() : widget.onPrevious());
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _pendingVisualSong = null;
-        _swipe.value = 0;
-        _awaitingSongConfirmation = false;
-      });
-    }
-  }
-
-  double get _cardLift {
-    final pull = _pullDistance.value;
-    if (pull <= _verticalExpandThreshold) return pull * _liftRatio;
-
-    // Match the initial slope at the threshold, then taper toward 33dp.
-    final overdrag = pull - _verticalExpandThreshold;
-    final stretch =
-        _overdragFalloff * (1 - math.exp(-overdrag / _overdragFalloff));
-    return (_verticalExpandThreshold + stretch) * _liftRatio;
-  }
-
-  void _handleVerticalDragStart(DragStartDetails details) {
-    if (_awaitingSongConfirmation) return;
-    _pullDistance.stop();
-    _pullCancelled = false;
-    _expandHapticSent = false;
-  }
-
-  void _handleVerticalDragUpdate(DragUpdateDetails details) {
-    if (_awaitingSongConfirmation) return;
-    _pullDistance.value = math.max(
-      0.0,
-      _pullDistance.value - (details.primaryDelta ?? 0),
-    );
-    if (!_expandHapticSent && _pullDistance.value >= _verticalExpandThreshold) {
-      HapticFeedback.lightImpact();
-      _expandHapticSent = true;
-    }
-  }
-
-  void _handleVerticalDragEnd(DragEndDetails details) {
-    final velocity = details.primaryVelocity ?? 0;
-    final shouldExpand =
-        !_pullCancelled &&
-        !_awaitingSongConfirmation &&
-        (velocity < -600 || _pullDistance.value >= _verticalExpandThreshold);
-    if (!shouldExpand) {
-      _handleVerticalDragCancel();
+      if (!mounted || _pendingDirection != direction) return;
+      setState(() => _pendingDirection = null);
+      _settleSwipe(0);
       return;
     }
-    if (!_expandHapticSent) HapticFeedback.lightImpact();
-    widget.onOpenPlayer();
-    // Let the route measure its Heroes at the release position first.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _settle(_pullDistance, 0);
-    });
-  }
+    // Some transports complete before their state notification. Keep the
+    // preview locked through the settle, but recover if no change arrives.
+    if (!mounted || _pendingDirection != direction) return;
+    void unlock() {
+      if (!mounted || _pendingDirection != direction) return;
+      setState(() => _pendingDirection = null);
+      _settleSwipe(0);
+    }
 
-  void _handleVerticalDragCancel() {
-    _settle(_pullDistance, 0);
-  }
-
-  Song? _adjacentSong(PlayerState state, int offset) {
-    if (state.queue.isEmpty) return null;
-    if (state.queue.length == 1) return state.queue.first;
-
-    final queueLength = state.queue.length;
-    final currentIndex = state.currentIndex;
-    final normalizedCurrentIndex =
-        currentIndex >= 0 && currentIndex < queueLength
-        ? currentIndex
-        : state.queue.indexWhere((song) => song.id == state.currentSong?.id);
-    final safeCurrentIndex = normalizedCurrentIndex >= 0
-        ? normalizedCurrentIndex
-        : 0;
-    final targetIndex = (safeCurrentIndex + offset + queueLength) % queueLength;
-    return state.queue[targetIndex];
+    if (_playerState.queue.length <= 1) {
+      unlock();
+    } else {
+      _confirmationGuard = Timer(context.echoMotion.scene, unlock);
+    }
   }
 
   @override
@@ -392,26 +380,41 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
     final currentSong = _playerState.currentSong;
     if (currentSong == null) return const SizedBox.shrink();
 
-    final song = _pendingVisualSong ?? currentSong;
-    final previousSong = _playerState.shuffleEnabled
-        ? null
-        : _adjacentSong(_playerState, -1);
-    final nextSong = _playerState.shuffleEnabled
-        ? null
-        : _adjacentSong(_playerState, 1);
+    final song = currentSong;
+    final previousSong = PlayerMotion.neighbor(_playerState, -1);
+    final nextSong = PlayerMotion.neighbor(_playerState, 1);
     final visuals =
         widget.mediaVisuals ??
         EchoMediaVisuals.fallback(
+          brightness: Theme.of(context).brightness,
           seed: widget.albumColor ?? EchoColors.contentTintFallback,
         );
 
     return PlayerPaletteTransition(
       visuals: visuals,
       role: EchoMediaSurfaceRole.mini,
-      child: Builder(
-        builder: (context) {
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final slim = bounds.maxHeight <= 60;
+          final condensed = slim && bounds.maxWidth < 274;
+          final onCover = slim && bounds.maxWidth < 223;
+          final playback = EchoIconButton(
+            icon: _playerState.pauseControlVisible
+                ? AppIcons.pause
+                : AppIcons.play,
+            label: _playerState.pauseControlVisible ? '暂停' : '播放',
+            iconBuilder: EchoAnimatedIconSwitcher.playback,
+            foregroundColor: onCover ? Colors.white : context.echoColors.ink,
+            backgroundColor: onCover
+                ? Colors.transparent
+                : context.echoColors.ink.withValues(alpha: .09),
+            onPressed: _togglePlayPause,
+          );
+          final radius = slim
+              ? BorderRadius.circular(30)
+              : context.echoRadii.surface;
           final textScale = MediaQuery.textScalerOf(context).scale(1);
-          final showSubtitle = textScale <= 1.4;
+          final showSubtitle = textScale <= (slim ? 1.18 : 1.4);
           final semanticState =
               _awaitingSongConfirmation ||
                   _playerState.pendingPlayIntent == true
@@ -429,6 +432,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
             label: '迷你播放器，${song.title}$semanticSubtitle',
             value: semanticState,
             onTap: _awaitingSongConfirmation ? null : widget.onOpenPlayer,
+            onLongPress: condensed ? widget.onOpenActions : null,
             customSemanticsActions: _awaitingSongConfirmation
                 ? const <CustomSemanticsAction, VoidCallback>{}
                 : <CustomSemanticsAction, VoidCallback>{
@@ -443,67 +447,59 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                       }
                     },
                   },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              dragStartBehavior: DragStartBehavior.down,
-              excludeFromSemantics: true,
-              onVerticalDragStart: _awaitingSongConfirmation
-                  ? null
-                  : _handleVerticalDragStart,
-              onVerticalDragUpdate: _awaitingSongConfirmation
-                  ? null
-                  : _handleVerticalDragUpdate,
-              onVerticalDragEnd: _awaitingSongConfirmation
-                  ? null
-                  : _handleVerticalDragEnd,
-              onVerticalDragCancel: _handleVerticalDragCancel,
-              child: AnimatedBuilder(
-                animation: _pullDistance,
-                builder: (context, child) => Transform.translate(
-                  offset: Offset(0, -_cardLift),
-                  child: child,
-                ),
-                child: SizedBox(
-                  key: const Key('mini-player-surface'),
-                  height: MiniPlayer.height,
-                  child: Stack(
-                    children: <Widget>[
-                      Positioned.fill(
-                        child: Hero(
-                          tag: playerBackgroundHeroTag,
-                          createRectTween: playerBackgroundRectTween,
-                          transitionOnUserGestures: true,
-                          flightShuttleBuilder:
-                              playerBackgroundFlightShuttleBuilder,
-                          child: EchoPlayerBackdrop(
-                            visuals: visuals,
-                            mode: EchoPlayerBackdropMode.mini,
-                          ),
+            child: PlayerExpansion(
+              song: song,
+              playing: _playerState.pauseControlVisible,
+              visuals: visuals,
+              enabled: !_awaitingSongConfirmation,
+              previewBuilder: widget.previewBuilder,
+              onOpen: widget.onExpand ?? (_) => widget.onOpenPlayer(),
+              child: SizedBox(
+                key: const Key('mini-player-surface'),
+                height: slim ? 60 : MiniPlayer.height,
+                child: Stack(
+                  children: <Widget>[
+                    Positioned.fill(
+                      child: Hero(
+                        tag: playerBackgroundHeroTag,
+                        createRectTween: playerBackgroundRectTween,
+                        transitionOnUserGestures: true,
+                        flightShuttleBuilder:
+                            playerBackgroundFlightShuttleBuilder,
+                        child: EchoPlayerBackdrop(
+                          visuals: visuals,
+                          mode: EchoPlayerBackdropMode.mini,
+                          artwork: song.artworkReference,
                         ),
                       ),
-                      ClipPath.shape(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: context.echoRadii.surface,
-                        ),
-                        child: Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: GestureDetector(
-                                key: const Key('mini-player-track'),
-                                behavior: HitTestBehavior.opaque,
-                                onTap: _awaitingSongConfirmation
-                                    ? null
-                                    : widget.onOpenPlayer,
-                                onHorizontalDragStart: _handleSwipeDragStart,
-                                onHorizontalDragUpdate: _handleSwipeDragUpdate,
-                                onHorizontalDragEnd: _handleSwipeDragEnd,
-                                onHorizontalDragCancel: _handleSwipeDragCancel,
+                    ),
+                    ClipPath.shape(
+                      shape: RoundedRectangleBorder(borderRadius: radius),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: GestureDetector(
+                              key: const Key('mini-player-track'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _awaitingSongConfirmation
+                                  ? null
+                                  : widget.onOpenPlayer,
+                              onLongPress: condensed
+                                  ? widget.onOpenActions
+                                  : null,
+                              onHorizontalDragStart: _handleSwipeDragStart,
+                              onHorizontalDragUpdate: _handleSwipeDragUpdate,
+                              onHorizontalDragEnd: _handleSwipeDragEnd,
+                              onHorizontalDragCancel: _handleSwipeDragCancel,
+                              child: Listener(
+                                onPointerCancel: (_) =>
+                                    _handleSwipeDragCancel(),
                                 child: Padding(
                                   padding: EdgeInsetsDirectional.fromSTEB(
-                                    context.echoSpacing.sm,
-                                    context.echoSpacing.xs,
+                                    slim ? 9 : context.echoSpacing.sm,
+                                    slim ? 4 : context.echoSpacing.xs,
                                     0,
-                                    context.echoSpacing.xs,
+                                    slim ? 4 : context.echoSpacing.xs,
                                   ),
                                   child: ClipRect(
                                     child: LayoutBuilder(
@@ -519,7 +515,14 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                                             builder: (context, child) =>
                                                 Transform.translate(
                                                   offset: Offset(
-                                                    _swipe.value - width,
+                                                    _swipe.value *
+                                                            (previousSong ==
+                                                                        null &&
+                                                                    nextSong ==
+                                                                        null
+                                                                ? .2
+                                                                : 1) -
+                                                        width,
                                                     0,
                                                   ),
                                                   child: child,
@@ -531,6 +534,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                                                   child: previousSong == null
                                                       ? const SizedBox.shrink()
                                                       : _MiniPlayerTrack(
+                                                          slim: slim,
                                                           song: previousSong,
                                                           useHero: false,
                                                           showSubtitle:
@@ -540,6 +544,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                                                 SizedBox(
                                                   width: width,
                                                   child: _MiniPlayerTrack(
+                                                    slim: slim,
                                                     song: song,
                                                     useHero:
                                                         !_awaitingSongConfirmation,
@@ -551,6 +556,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                                                   child: nextSong == null
                                                       ? const SizedBox.shrink()
                                                       : _MiniPlayerTrack(
+                                                          slim: slim,
                                                           song: nextSong,
                                                           useHero: false,
                                                           showSubtitle:
@@ -567,252 +573,59 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                                 ),
                               ),
                             ),
-                            EchoIconButton(
-                              icon: _playerState.pauseControlVisible
-                                  ? AppIcons.pause
-                                  : AppIcons.play,
-                              label: _playerState.pauseControlVisible
-                                  ? '暂停'
-                                  : '播放',
-                              iconBuilder: EchoAnimatedIconSwitcher.playback,
-                              foregroundColor: context.echoColors.ink,
-                              backgroundColor: Colors.transparent,
-                              onPressed: _togglePlayPause,
+                          ),
+                          if (!onCover) playback,
+                          if (!condensed) ...[
+                            SizedBox(
+                              width: PlayerStage.miniActionGap(
+                                context,
+                                bounds.maxWidth,
+                              ),
                             ),
                             EchoIconButton(
                               icon: AppIcons.more,
                               label: '更多播放操作',
                               foregroundColor: context.echoColors.ink,
-                              backgroundColor: Colors.transparent,
                               onPressed: widget.onOpenActions,
                             ),
-                            SizedBox(width: context.echoSpacing.xs),
+                          ],
+                          SizedBox(width: slim ? 6 : context.echoSpacing.xs),
+                        ],
+                      ),
+                    ),
+                    if (onCover)
+                      PositionedDirectional(
+                        start: 6,
+                        top: 6,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            const DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0x82000000),
+                              ),
+                              child: SizedBox.square(dimension: 42),
+                            ),
+                            playback,
                           ],
                         ),
                       ),
-                      Positioned.fill(
-                        child: ClipRRect(
-                          key: const Key('mini-player-surface-clip'),
-                          borderRadius: context.echoRadii.surface,
-                          child:
-                              widget.progressLayer ??
-                              _MiniPlayerProgressSurface(
-                                key: ValueKey((
-                                  _playerState.currentSong?.id,
-                                  _playerState.currentIndex,
-                                )),
-                                position: _playerState.position,
-                                duration: _playerState.duration,
-                                onSeek: widget.onSeek,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
             ),
           );
-          // An accepted vertical drag also receives onEnd on pointer cancel.
-          return Listener(
-            onPointerCancel: (_) => _pullCancelled = true,
-            child: surface,
-          );
+          return surface;
         },
       ),
     );
   }
 }
 
-class _ProviderMiniPlayerProgress extends ConsumerWidget {
-  const _ProviderMiniPlayerProgress();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final progress = ref.watch(
-      playerProvider.select(
-        (state) => (
-          track: (state.currentSong?.id, state.currentIndex),
-          position: state.position,
-          duration: state.duration,
-        ),
-      ),
-    );
-    return _MiniPlayerProgressSurface(
-      key: ValueKey(progress.track),
-      position: progress.position,
-      duration: progress.duration,
-      onSeek: (target) => ref.read(playerProvider.notifier).seek(target),
-    );
-  }
-}
-
-class _MiniPlayerProgressSurface extends StatefulWidget {
-  const _MiniPlayerProgressSurface({
-    super.key,
-    required this.position,
-    required this.duration,
-    required this.onSeek,
-  });
-
-  final Duration position;
-  final Duration duration;
-  final Future<void> Function(Duration target) onSeek;
-
-  @override
-  State<_MiniPlayerProgressSurface> createState() =>
-      _MiniPlayerProgressSurfaceState();
-}
-
-class _MiniPlayerProgressSurfaceState
-    extends State<_MiniPlayerProgressSurface> {
-  double _scrubViewportWidth = 1;
-  double? _scrubProgress;
-  bool _scrubbing = false;
-
-  void _handleProgressDragStart(DragStartDetails details) {
-    if (widget.duration <= Duration.zero) return;
-    setState(() {
-      _scrubbing = true;
-      _scrubProgress = _progressFromDx(details.localPosition.dx);
-    });
-  }
-
-  void _handleProgressDragUpdate(DragUpdateDetails details) {
-    if (!_scrubbing || widget.duration <= Duration.zero) return;
-    setState(() {
-      _scrubProgress = _progressFromDx(details.localPosition.dx);
-    });
-  }
-
-  void _handleProgressDragEnd(DragEndDetails details) {
-    final progress = _scrubProgress;
-    final durationMs = widget.duration.inMilliseconds;
-    if (_scrubbing && progress != null && durationMs > 0) {
-      HapticFeedback.selectionClick();
-      unawaited(
-        widget.onSeek(Duration(milliseconds: (durationMs * progress).round())),
-      );
-    }
-    setState(() {
-      _scrubbing = false;
-      _scrubProgress = null;
-    });
-  }
-
-  void _handleProgressDragCancel() {
-    if (!_scrubbing) return;
-    setState(() {
-      _scrubbing = false;
-      _scrubProgress = null;
-    });
-  }
-
-  double _progressFromDx(double dx) {
-    return (dx / _scrubViewportWidth).clamp(0.0, 1.0);
-  }
-
-  void _seekRelative(Duration delta) {
-    if (widget.duration <= Duration.zero) return;
-    final targetMs = (widget.position + delta).inMilliseconds
-        .clamp(0, widget.duration.inMilliseconds)
-        .toInt();
-    HapticFeedback.selectionClick();
-    unawaited(widget.onSeek(Duration(milliseconds: targetMs)));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final progress = widget.duration.inMilliseconds > 0
-        ? widget.position.inMilliseconds / widget.duration.inMilliseconds
-        : 0.0;
-    final displayedProgress = (_scrubProgress ?? progress).clamp(0.0, 1.0);
-    final displayedPosition = _scrubProgress == null
-        ? widget.position
-        : Duration(
-            milliseconds: (widget.duration.inMilliseconds * displayedProgress)
-                .round(),
-          );
-    final progressValue = _formatPlayerProgress(
-      displayedPosition,
-      widget.duration,
-    );
-
-    return Stack(
-      children: <Widget>[
-        PositionedDirectional(
-          start: 0,
-          end: 112,
-          bottom: 0,
-          height: 20,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              _scrubViewportWidth = constraints.maxWidth;
-              return Semantics(
-                label: '播放进度',
-                value: progressValue,
-                increasedValue: '快进 10 秒',
-                decreasedValue: '后退 10 秒',
-                onIncrease: () => _seekRelative(const Duration(seconds: 10)),
-                onDecrease: () => _seekRelative(const Duration(seconds: -10)),
-                child: GestureDetector(
-                  key: const Key('mini-player-scrubber'),
-                  behavior: HitTestBehavior.translucent,
-                  excludeFromSemantics: true,
-                  onHorizontalDragStart: _handleProgressDragStart,
-                  onHorizontalDragUpdate: _handleProgressDragUpdate,
-                  onHorizontalDragEnd: _handleProgressDragEnd,
-                  onHorizontalDragCancel: _handleProgressDragCancel,
-                ),
-              );
-            },
-          ),
-        ),
-        PositionedDirectional(
-          start: 0,
-          end: 0,
-          bottom: 0,
-          child: IgnorePointer(
-            child: ExcludeSemantics(
-              child: EchoProgressBar(
-                key: const Key('mini-player-progress'),
-                value: displayedProgress,
-                animate: !_scrubbing,
-                height: 3,
-                color: context.echoColors.accent,
-                trackColor: Colors.transparent,
-              ),
-            ),
-          ),
-        ),
-        if (_scrubbing)
-          PositionedDirectional(
-            start: context.echoSpacing.sm,
-            end: 112,
-            bottom: 18,
-            child: _MiniPlayerScrubBubble(
-              progress: displayedProgress,
-              duration: widget.duration,
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-String _formatPlayerProgress(Duration position, Duration duration) {
-  return '${_formatPlayerDuration(position)} / ${_formatPlayerDuration(duration)}';
-}
-
-String _formatPlayerDuration(Duration duration) {
-  final safe = duration.isNegative ? Duration.zero : duration;
-  final minutes = safe.inMinutes;
-  final seconds = safe.inSeconds % 60;
-  return '$minutes:${seconds.toString().padLeft(2, '0')}';
-}
-
 class _MiniPlayerTrack extends StatelessWidget {
   const _MiniPlayerTrack({
+    required this.slim,
     required this.song,
     required this.useHero,
     required this.showSubtitle,
@@ -821,105 +634,22 @@ class _MiniPlayerTrack extends StatelessWidget {
   final Song song;
   final bool useHero;
   final bool showSubtitle;
+  final bool slim;
 
   @override
   Widget build(BuildContext context) {
-    final artist = song.artist?.trim() ?? '';
-    final album = song.album?.trim() ?? '';
-    final subtitle = artist.isNotEmpty ? artist : album;
-    final title = Material(
-      type: MaterialType.transparency,
-      child: Text(
-        song.title.replaceAll(RegExp(r'[\r\n]+'), ' '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: context.echoTypography.title,
-      ),
-    );
-    final subtitleWidget = Material(
-      type: MaterialType.transparency,
-      child: Text(
-        subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: context.echoTypography.metadata.copyWith(
-          color: context.echoColors.muted,
-        ),
-      ),
-    );
-
     return Row(
       children: <Widget>[
-        PlayerCoverArt(song: song, size: 48, useHero: useHero),
-        SizedBox(width: context.echoSpacing.sm),
+        PlayerCoverArt(song: song, size: slim ? 42 : 48, useHero: useHero),
+        SizedBox(width: slim ? 8 : context.echoSpacing.sm),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              if (useHero)
-                Hero(
-                  tag: playerTitleHeroTag,
-                  placeholderBuilder: miniPlayerTextPlaceholder,
-                  transitionOnUserGestures: true,
-                  createRectTween: playerLinearRectTween,
-                  flightShuttleBuilder: playerTextFlightShuttleBuilder,
-                  child: title,
-                )
-              else
-                title,
-              if (showSubtitle && subtitle.isNotEmpty)
-                if (useHero)
-                  Hero(
-                    tag: playerSubtitleHeroTag,
-                    placeholderBuilder: miniPlayerTextPlaceholder,
-                    transitionOnUserGestures: true,
-                    createRectTween: playerLinearRectTween,
-                    flightShuttleBuilder: playerTextFlightShuttleBuilder,
-                    child: subtitleWidget,
-                  )
-                else
-                  subtitleWidget,
-            ],
+          child: PlayerIdentity(
+            song: song,
+            useHero: useHero,
+            showSubtitle: showSubtitle,
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MiniPlayerScrubBubble extends StatelessWidget {
-  const _MiniPlayerScrubBubble({
-    required this.progress,
-    required this.duration,
-  });
-
-  final double progress;
-  final Duration duration;
-
-  @override
-  Widget build(BuildContext context) {
-    final position = Duration(
-      milliseconds: (duration.inMilliseconds * progress).round(),
-    );
-
-    return Align(
-      alignment: Alignment((progress * 2 - 1).clamp(-1.0, 1.0), 0),
-      child: EchoSurface(
-        level: EchoSurfaceLevel.floating,
-        color: context.echoColors.ink,
-        borderRadius: context.echoRadii.detail,
-        padding: EdgeInsets.symmetric(
-          horizontal: context.echoSpacing.xs,
-          vertical: context.echoSpacing.xxs,
-        ),
-        child: Text(
-          _formatPlayerDuration(position),
-          style: context.echoTypography.metadata.copyWith(
-            color: context.echoColors.canvas,
-          ),
-        ),
-      ),
     );
   }
 }

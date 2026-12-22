@@ -18,6 +18,12 @@ enum EchoPaletteId { neutral, warm, cool, contrast, amoled }
 /// How much information one song row carries.
 enum EchoSongRowStyle { minimal, standard, detailed }
 
+/// Automatic uses the device's rendering budget. Solid never samples content.
+enum EchoGlassMode { adaptive, light, solid }
+
+/// A preference for interaction events, independent of reduced motion.
+enum EchoHapticLevel { off, soft, standard, strong }
+
 /// Content preferences that cannot be expressed as numeric tokens.
 ///
 /// Corner style, density, and palette are already encoded in the resolved
@@ -25,19 +31,32 @@ enum EchoSongRowStyle { minimal, standard, detailed }
 /// This extension carries the remaining choices that widgets branch on.
 @immutable
 class EchoAppearance extends ThemeExtension<EchoAppearance> {
-  const EchoAppearance({required this.songRowStyle});
+  const EchoAppearance({
+    required this.songRowStyle,
+    this.glassMode = EchoGlassMode.adaptive,
+    this.hapticLevel = EchoHapticLevel.standard,
+  });
 
-  /// Echo's shipped default. Every existing surface renders identically with
-  /// this value, so migration never changes the default appearance.
+  /// Defaults for new installs and preferences saved before glass and haptics.
   static const EchoAppearance standard = EchoAppearance(
     songRowStyle: EchoSongRowStyle.standard,
   );
 
   final EchoSongRowStyle songRowStyle;
+  final EchoGlassMode glassMode;
+  final EchoHapticLevel hapticLevel;
 
   @override
-  EchoAppearance copyWith({EchoSongRowStyle? songRowStyle}) {
-    return EchoAppearance(songRowStyle: songRowStyle ?? this.songRowStyle);
+  EchoAppearance copyWith({
+    EchoSongRowStyle? songRowStyle,
+    EchoGlassMode? glassMode,
+    EchoHapticLevel? hapticLevel,
+  }) {
+    return EchoAppearance(
+      songRowStyle: songRowStyle ?? this.songRowStyle,
+      glassMode: glassMode ?? this.glassMode,
+      hapticLevel: hapticLevel ?? this.hapticLevel,
+    );
   }
 
   @override
@@ -51,9 +70,12 @@ class EchoAppearance extends ThemeExtension<EchoAppearance> {
 
   @override
   bool operator ==(Object other) {
-    return other is EchoAppearance && other.songRowStyle == songRowStyle;
+    return other is EchoAppearance &&
+        other.songRowStyle == songRowStyle &&
+        other.glassMode == glassMode &&
+        other.hapticLevel == hapticLevel;
   }
 
   @override
-  int get hashCode => songRowStyle.hashCode;
+  int get hashCode => Object.hash(songRowStyle, glassMode, hapticLevel);
 }

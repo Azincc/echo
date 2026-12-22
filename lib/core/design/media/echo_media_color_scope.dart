@@ -75,6 +75,7 @@ EchoColors _mediaColors(
   final mediaSurfaces = <Color>[
     visuals.stageBase,
     visuals.stageGlow,
+    visuals.stageReflection,
     visuals.stageBottom,
     visuals.miniSurface,
     visuals.panelSurface,

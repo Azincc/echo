@@ -12,6 +12,7 @@ void main() {
       PaletteColor(const Color(0xFF4E77C8), 30),
       PaletteColor(const Color(0xFFD9B43C), 24),
     ]),
+    brightness: Brightness.light,
   );
 
   testWidgets('mini and stage expose the intended backdrop materials', (
@@ -74,6 +75,18 @@ void main() {
     expect(stageDecoration.borderRadius, BorderRadius.zero);
     expect(stageDecoration.border, isNull);
     expect(stageDecoration.boxShadow, isEmpty);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('stage-backdrop')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).gradient is RadialGradient,
+        ),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('stage keeps contrast-safe stops for varied seeds', (
@@ -87,7 +100,10 @@ void main() {
     ];
 
     for (final seed in seeds) {
-      final frame = EchoMediaVisuals.fallback(seed: seed);
+      final frame = EchoMediaVisuals.fallback(
+        brightness: ThemeData.estimateBrightnessForColor(seed),
+        seed: seed,
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: EchoPlayerBackdrop(
@@ -210,7 +226,10 @@ void main() {
       await tester.tap(find.byKey(const Key('open-player')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
-      final dark = EchoMediaVisuals.fallback(seed: const Color(0xff172039));
+      final dark = EchoMediaVisuals.fallback(
+        brightness: Brightness.dark,
+        seed: const Color(0xff172039),
+      );
       destination.value = dark;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 40));
@@ -226,7 +245,10 @@ void main() {
         inFlight.stageGlow,
       );
       await tester.pump();
-      final next = EchoMediaVisuals.fallback(seed: const Color(0xff415938));
+      final next = EchoMediaVisuals.fallback(
+        brightness: Brightness.dark,
+        seed: const Color(0xff415938),
+      );
       destination.value = next;
       await tester.pump();
       expect(displayed.value, inFlight);
@@ -286,7 +308,10 @@ void main() {
         );
       }
 
-      final next = EchoMediaVisuals.fallback(seed: const Color(0xff273541));
+      final next = EchoMediaVisuals.fallback(
+        brightness: Brightness.dark,
+        seed: const Color(0xff273541),
+      );
       await tester.pumpWidget(surface(visuals));
       await tester.pumpWidget(surface(next));
       await tester.pump(const Duration(milliseconds: 40));
@@ -421,7 +446,12 @@ class _BackdropHeroTarget extends StatelessWidget {
 BoxDecoration _backdropDecoration(WidgetTester tester, Key backdropKey) {
   final decoratedBox = find.descendant(
     of: find.byKey(backdropKey),
-    matching: find.byType(DecoratedBox),
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is DecoratedBox &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).gradient is LinearGradient,
+    ),
   );
   return tester.widget<DecoratedBox>(decoratedBox).decoration as BoxDecoration;
 }

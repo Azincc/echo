@@ -44,7 +44,11 @@ class _HomeInlineEditorState extends State<HomeInlineEditor> {
           onPressed: widget.onCancel,
         ),
         actions: [
-          EchoButton.ghost(label: '完成', onPressed: () => widget.onDone(_draft)),
+          EchoButton.ghost(
+            pill: true,
+            label: '完成',
+            onPressed: () => widget.onDone(_draft),
+          ),
         ],
       ),
       body: Align(
@@ -90,8 +94,13 @@ class _HomeInlineEditorState extends State<HomeInlineEditor> {
             buildDefaultDragHandles: false,
             proxyDecorator: (child, _, _) =>
                 EchoSurface(level: EchoSurfaceLevel.raised, child: child),
-            onReorder: (from, to) =>
-                _change(_draft.move(rows[from], to > from ? to - 1 : to)),
+            onReorderStart: (_) => EchoHaptics.play(context, EchoHaptic.pickup),
+            onReorder: (from, to) {
+              final target = to > from ? to - 1 : to;
+              if (from == target) return;
+              EchoHaptics.play(context, EchoHaptic.detent);
+              _change(_draft.move(rows[from], target));
+            },
             itemCount: rows.length,
             itemBuilder: (context, index) {
               final section = rows[index];

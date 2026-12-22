@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/design/echo_design.dart';
+import 'dart:math' as math;
 
 @immutable
 class EchoShellDestination {
@@ -20,6 +23,274 @@ class EchoShellDestination {
 
   String get semanticLabel =>
       activityLabel == null ? label : '$label，$activityLabel';
+}
+
+/// Contract the pair of tabs into an icon switcher. Both destinations and
+/// search remain actionable while the live player moves into the space between.
+class EchoGlassDock extends StatelessWidget {
+  const EchoGlassDock({
+    super.key,
+    required this.quality,
+    required this.destinations,
+    required this.selectedBranchIndex,
+    required this.onDestinationSelected,
+    required this.miniPlayer,
+    required this.minimize,
+    this.onSearch,
+    this.playerDepth,
+  });
+
+  final GlassQuality quality;
+  final List<EchoShellDestination> destinations;
+  final int selectedBranchIndex;
+  final ValueChanged<int> onDestinationSelected;
+  final Widget? miniPlayer;
+  final GlassTabBarMinimizeController minimize;
+  final VoidCallback? onSearch;
+  final ValueListenable<double>? playerDepth;
+
+  static const height = 60.0;
+  static const gap = 8.0;
+  static const _side = 12.0;
+  static const _top = 8.0;
+  static const _bottom = 10.0;
+
+  static double railTop({required double fold}) =>
+      (height + gap) * (1 - ((fold - .54) / .46).clamp(0.0, 1.0));
+
+  static double reservedHeight(BuildContext context, bool hasPlayer) =>
+      math.max(_bottom, MediaQuery.paddingOf(context).bottom) +
+      _top +
+      height +
+      (hasPlayer ? height + gap : 0);
+
+  static bool canFold(
+    BuildContext context,
+    int count, {
+    required bool hasSearch,
+  }) {
+    final padding = MediaQuery.paddingOf(context);
+    final width =
+        MediaQuery.sizeOf(context).width -
+        math.max(_side, padding.left) -
+        math.max(_side, padding.right);
+    return fitsInline(math.min(468.0, width), count, hasSearch: hasSearch);
+  }
+
+  static bool fitsInline(double width, int count, {required bool hasSearch}) {
+    final remaining =
+        width - (count * 48 + 8) - gap - (hasSearch ? height + gap : 0);
+    // 42 dp for the cover, 23 dp of insets and at least 110 dp of title.
+    return remaining >= 175;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.echoColors;
+    final motion = context.echoMotion;
+    final selected = destinations.indexWhere(
+      (d) => d.branchIndex == selectedBranchIndex,
+    );
+    Widget icon(EchoShellDestination item, {required bool active}) {
+      final glyph = Icon(active ? item.selectedIcon : item.icon);
+      if (item.activityLabel == null) return glyph;
+      return Badge(
+        key: ValueKey('echo-navigation-activity-${item.branchIndex}'),
+        backgroundColor: colors.accent,
+        child: glyph,
+      );
+    }
+
+    final search = onSearch == null
+        ? null
+        : EchoGlassOrb(
+            key: const ValueKey('echo-dock-search'),
+            label: '搜索音乐库',
+            icon: AppIcons.search,
+            iconSize: 25,
+            size: height,
+            onPressed: () {
+              minimize.expand();
+              onSearch!();
+            },
+            haptic: EchoHaptic.control,
+          );
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(_side, _top, _side, _bottom),
+      child: Align(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 468),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final searchSpace = search == null ? 0.0 : height + gap;
+              final expandedWidth = math.min(
+                width - searchSpace,
+                destinations.length * 96.0 + 8,
+              );
+              final denseWidth = destinations.length * 48.0 + 8;
+              final offset = (width - expandedWidth - searchSpace) / 2;
+              final canFold =
+                  miniPlayer != null &&
+                  fitsInline(
+                    width,
+                    destinations.length,
+                    hasSearch: search != null,
+                  );
+              return ListenableBuilder(
+                listenable: minimize,
+                builder: (context, _) => TweenAnimationBuilder<double>(
+                  tween: Tween(end: canFold && minimize.minimized ? 1.0 : 0.0),
+                  duration: motion.resolve(context, motion.scene),
+                  curve: Curves.easeInOutCubic,
+                  child: miniPlayer,
+                  builder: (context, value, player) {
+                    // Make room horizontally before the two rails meet. Preserve
+                    // the MiniPlayer element (and the drag/hero state) throughout.
+                    final fold = (value / .62).clamp(0.0, 1.0);
+                    final railTop = player == null
+                        ? 0.0
+                        : EchoGlassDock.railTop(fold: value);
+                    final inset = offset * (1 - fold);
+                    final tabsWidth =
+                        expandedWidth + (denseWidth - expandedWidth) * fold;
+                    final condensed = fold > .65;
+                    return SizedBox(
+                      height: height + railTop,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          if (player != null)
+                            PositionedDirectional(
+                              key: const ValueKey('echo-dock-player'),
+                              start: (denseWidth + gap) * fold,
+                              end: searchSpace * fold,
+                              top: 0,
+                              height: height,
+                              child: player,
+                            ),
+                          PositionedDirectional(
+                            start: inset,
+                            top: railTop,
+                            width: tabsWidth,
+                            height: height,
+                            child: EchoDockRetreat(
+                              depth: playerDepth,
+                              child: DecoratedBox(
+                                position: DecorationPosition.foreground,
+                                decoration: EchoGlass.rim(
+                                  colors.surface,
+                                  height / 2,
+                                ),
+                                child: GlassTabBar.bottom(
+                                  key: const ValueKey('echo-glass-navigation'),
+                                  tabs: [
+                                    for (final item in destinations)
+                                      GlassTab(
+                                        label: condensed ? null : item.label,
+                                        semanticLabel: item.semanticLabel,
+                                        icon: icon(item, active: false),
+                                        activeIcon: icon(item, active: true),
+                                      ),
+                                  ],
+                                  selectedIndex: selected,
+                                  onTabSelected: (i) {
+                                    if (minimize.minimized && selected == i) {
+                                      minimize.expand();
+                                    } else {
+                                      onDestinationSelected(
+                                        destinations[i].branchIndex,
+                                      );
+                                    }
+                                  },
+                                  horizontalPadding: 0,
+                                  verticalPadding: 0,
+                                  barHeight: height,
+                                  barBorderRadius: height / 2,
+                                  tabPadding: const EdgeInsets.symmetric(
+                                    horizontal: 3,
+                                  ),
+                                  iconLabelSpacing: 1.5,
+                                  iconSize: condensed ? 23 : 21,
+                                  labelFontSize: 12,
+                                  selectedIconColor: colors.accent,
+                                  selectedLabelColor: context.echoColors.ink,
+                                  unselectedIconColor: colors.muted,
+                                  unselectedLabelColor: colors.muted,
+                                  indicatorColor: EchoGlass.selectionFill(
+                                    context,
+                                  ),
+                                  indicatorExpansion:
+                                      const EdgeInsets.symmetric(
+                                        horizontal: 3,
+                                        vertical: 3,
+                                      ),
+                                  magnification: 1.08,
+                                  pressScale: 1.035,
+                                  quality: quality,
+                                  backgroundQuality: quality,
+                                  settings: EchoGlass.material(colors.surface),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (search != null)
+                            PositionedDirectional(
+                              end: inset,
+                              top: railTop,
+                              width: height,
+                              height: height,
+                              child: EchoDockRetreat(
+                                depth: playerDepth,
+                                child: search,
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keep the dock's measured position fixed. Only the tabs and search leave
+/// the frame, so the MiniPlayer has an invariant origin throughout the pull.
+class EchoDockRetreat extends StatelessWidget {
+  const EchoDockRetreat({super.key, required this.depth, required this.child});
+  final ValueListenable<double>? depth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final driver = depth;
+    if (driver == null || context.echoReduceMotion) return child;
+    return ValueListenableBuilder<double>(
+      valueListenable: driver,
+      child: child,
+      builder: (context, value, chrome) {
+        final t = const Interval(
+          0,
+          .46,
+          curve: Curves.easeOut,
+        ).transform(value);
+        return IgnorePointer(
+          ignoring: t > 0,
+          child: Transform.translate(
+            offset: Offset(0, 86 * t),
+            child: Opacity(opacity: 1 - t, child: chrome),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class EchoCompactNavigation extends StatelessWidget {
@@ -77,11 +348,13 @@ class EchoCompactNavigation extends StatelessWidget {
 class EchoMediumNavigationRail extends StatelessWidget {
   const EchoMediumNavigationRail({
     super.key,
+    this.onSearch,
     required this.destinations,
     required this.selectedBranchIndex,
     required this.onDestinationSelected,
   });
 
+  final VoidCallback? onSearch;
   final List<EchoShellDestination> destinations;
   final int selectedBranchIndex;
   final ValueChanged<int> onDestinationSelected;
@@ -101,21 +374,36 @@ class EchoMediumNavigationRail extends StatelessWidget {
           right: false,
           child: SizedBox(
             width: 96,
-            child: ListView.builder(
+            child: ListView(
               padding: EdgeInsets.symmetric(vertical: spacing.sm),
-              itemCount: destinations.length,
-              itemBuilder: (context, index) {
-                final destination = destinations[index];
-                return Padding(
-                  padding: EdgeInsets.only(bottom: spacing.xxs),
-                  child: _RailDestination(
-                    destination: destination,
-                    selected: destination.branchIndex == selectedBranchIndex,
-                    onPressed: () =>
-                        onDestinationSelected(destination.branchIndex),
+              children: [
+                if (onSearch != null)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: spacing.sm),
+                    child: Center(
+                      child: Tooltip(
+                        message: '搜索音乐库',
+                        excludeFromSemantics: true,
+                        child: EchoGlassOrb(
+                          label: '搜索音乐库',
+                          icon: AppIcons.search,
+                          onPressed: onSearch,
+                          haptic: EchoHaptic.control,
+                        ),
+                      ),
+                    ),
                   ),
-                );
-              },
+                for (final destination in destinations)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: spacing.xxs),
+                    child: _RailDestination(
+                      destination: destination,
+                      selected: destination.branchIndex == selectedBranchIndex,
+                      onPressed: () =>
+                          onDestinationSelected(destination.branchIndex),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -127,11 +415,13 @@ class EchoMediumNavigationRail extends StatelessWidget {
 class EchoExpandedNavigationSidebar extends StatelessWidget {
   const EchoExpandedNavigationSidebar({
     super.key,
+    this.onSearch,
     required this.destinations,
     required this.selectedBranchIndex,
     required this.onDestinationSelected,
   });
 
+  final VoidCallback? onSearch;
   final List<EchoShellDestination> destinations;
   final int selectedBranchIndex;
   final ValueChanged<int> onDestinationSelected;
@@ -163,25 +453,41 @@ class EchoExpandedNavigationSidebar extends StatelessWidget {
                 ),
                 EchoDivider(inset: spacing.md, endInset: spacing.md),
                 Expanded(
-                  child: ListView.builder(
+                  child: ListView(
                     padding: EdgeInsets.symmetric(
                       horizontal: spacing.sm,
                       vertical: spacing.md,
                     ),
-                    itemCount: destinations.length,
-                    itemBuilder: (context, index) {
-                      final destination = destinations[index];
-                      return Padding(
-                        padding: EdgeInsets.only(bottom: spacing.xxs),
-                        child: _SidebarDestination(
-                          destination: destination,
-                          selected:
-                              destination.branchIndex == selectedBranchIndex,
-                          onPressed: () =>
-                              onDestinationSelected(destination.branchIndex),
+                    children: [
+                      if (onSearch != null)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: spacing.sm),
+                          child: EchoGlassSurface(
+                            color: context.echoColors.surface,
+                            radius: context.echoInteraction.buttonHeight / 2,
+                            clip: true,
+                            child: EchoButton.ghost(
+                              pill: true,
+                              label: '搜索音乐库',
+                              leadingIcon: AppIcons.search,
+                              onPressed: onSearch,
+                              enableHaptics: true,
+                              expand: true,
+                            ),
+                          ),
                         ),
-                      );
-                    },
+                      for (final destination in destinations)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: spacing.xxs),
+                          child: _SidebarDestination(
+                            destination: destination,
+                            selected:
+                                destination.branchIndex == selectedBranchIndex,
+                            onPressed: () =>
+                                onDestinationSelected(destination.branchIndex),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -214,7 +520,6 @@ class _CompactDestination extends StatelessWidget {
       semanticLabel: destination.semanticLabel,
       selected: selected,
       onPressed: onPressed,
-      enableHaptics: true,
       minimumSize: const Size(double.infinity, 64),
       borderRadius: context.echoRadii.detail,
       child: Stack(
@@ -283,7 +588,6 @@ class _RailDestination extends StatelessWidget {
       semanticLabel: destination.semanticLabel,
       selected: selected,
       onPressed: onPressed,
-      enableHaptics: true,
       minimumSize: const Size(double.infinity, 80),
       borderRadius: context.echoRadii.detail,
       child: Padding(
@@ -354,7 +658,6 @@ class _SidebarDestination extends StatelessWidget {
       semanticLabel: destination.semanticLabel,
       selected: selected,
       onPressed: onPressed,
-      enableHaptics: true,
       minimumSize: const Size(double.infinity, 64),
       borderRadius: context.echoRadii.detail,
       child: Padding(

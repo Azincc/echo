@@ -192,7 +192,7 @@ class _LibraryAlphabetIndexState extends State<LibraryAlphabetIndex> {
 
   void _move(String tag) {
     if (tag == _dragTag) return;
-    HapticFeedback.selectionClick();
+    EchoHaptics.play(context, EchoHaptic.selection);
     setState(() => _dragTag = tag);
     widget.onJump(tag);
   }

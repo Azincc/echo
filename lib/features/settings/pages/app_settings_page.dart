@@ -56,6 +56,7 @@ class AppSettingsButton extends ConsumerWidget {
     );
     return EchoIconButton(
       icon: AppIcons.settings,
+      glass: true,
       label: version == null ? '设置' : '设置，有新版本 $version',
       iconBuilder: version == null
           ? null
@@ -361,8 +362,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
             ),
             children: <Widget>[
               if (available != null) ...[
-                EchoSurface(
-                  level: EchoSurfaceLevel.raised,
+                EchoCanvasGroup(
                   child: EchoSettingRow(
                     icon: AppIcons.downloadCloud,
                     title: available.isDevelopment ? '发现新开发版' : '发现新正式版',
@@ -374,6 +374,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
               ],
               EchoSettingsSection(
                 title: '服务器与连接',
+                grouped: true,
                 children: <Widget>[
                   _ServerCard(
                     library: library,
@@ -387,7 +388,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                         ? () => context.push('/login?add=true')
                         : null,
                   ),
-                  SizedBox(height: context.echoSpacing.xs),
+                  const EchoDivider(),
                   const AutoFallbackSettingRow(),
                   if (librariesAsync.hasError && !librariesAsync.hasValue)
                     EchoSettingRow(
@@ -418,14 +419,15 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     EchoSettingRow(
                       icon: AppIcons.add,
                       title: '添加新音乐库',
-                      description: '连接另一台 Subsonic / Navidrome 服务器',
+                      description: '连接其他服务器或账户',
                       onPressed: () => context.push('/login?add=true'),
                     ),
                 ],
               ),
-              SizedBox(height: context.echoSpacing.xl),
+              SizedBox(height: context.echoSpacing.lg),
               EchoSettingsSection(
                 title: '界面与外观',
+                grouped: true,
                 children: <Widget>[
                   EchoSettingRow(
                     icon: AppIcons.palette,
@@ -440,22 +442,23 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     icon: AppIcons.tune,
                     title: '首页布局',
                     value: homeLayout.libraryMerged ? '单页合并' : '双栏导航',
-                    description: '排列首页栏目，或将「我的」合并到首页',
+                    description: '调整栏目顺序，或合并「我的」',
                     onPressed: () => _pushPage(const HomeLayoutEditorPage()),
                   ),
                 ],
               ),
-              SizedBox(height: context.echoSpacing.xl),
+              SizedBox(height: context.echoSpacing.lg),
               EchoSettingsSection(
                 title: '音频与播放',
+                grouped: true,
                 children: <Widget>[
                   EchoSettingRow(
                     icon: AppIcons.quality,
                     title: '音质设置',
                     value: qualitySummary,
                     description: qualitySettings.autoSwitch
-                        ? '按 Wi-Fi / 移动数据自动切换码率'
-                        : '所有网络使用统一码率',
+                        ? '随网络切换音质'
+                        : '所有网络使用相同音质',
                     onPressed: () => _pushPage(const AudioQualityPage()),
                   ),
                   EchoSettingRow(
@@ -477,10 +480,11 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                   ),
                 ],
               ),
-              SizedBox(height: context.echoSpacing.xl),
+              SizedBox(height: context.echoSpacing.lg),
               EchoSettingsSection(
                 title: '元数据来源',
-                description: '播放时按优先顺序补全同步歌词与高清封面。',
+                grouped: true,
+                description: '选择歌词与高清封面的查找顺序。',
                 children: <Widget>[
                   EchoSettingRow(
                     icon: AppIcons.lyrics,
@@ -496,9 +500,10 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                   ),
                 ],
               ),
-              SizedBox(height: context.echoSpacing.xl),
+              SizedBox(height: context.echoSpacing.lg),
               EchoSettingsSection(
-                title: '存储与关于',
+                title: '存储与统计',
+                grouped: true,
                 children: <Widget>[
                   EchoSettingRow(
                     icon: AppIcons.storage,
@@ -512,6 +517,13 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     description: '曲库规模、常听排行与流量节省统计',
                     onPressed: () => _pushPage(const PlaybackStatsPage()),
                   ),
+                ],
+              ),
+              SizedBox(height: context.echoSpacing.lg),
+              EchoSettingsSection(
+                title: '关于与支持',
+                grouped: true,
+                children: [
                   EchoSettingRow(
                     icon: AppIcons.refresh,
                     title: '检查更新',
@@ -775,6 +787,29 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                   _openUrl(_githubRepoUrl);
                 },
               ),
+              EchoActionRow(
+                icon: AppIcons.info,
+                title: '开源许可',
+                trailing: Icon(
+                  AppIcons.chevronRight,
+                  size: 20,
+                  color: sheetContext.echoColors.muted,
+                ),
+                onPressed: () => Navigator.of(sheetContext).push(
+                  EchoPageRoute<void>(
+                    context: sheetContext,
+                    builder: (_) => ActionIconTheme(
+                      data: ActionIconThemeData(
+                        backButtonIconBuilder: (_) => const Icon(AppIcons.back),
+                      ),
+                      child: LicensePage(
+                        applicationName: 'Echoes',
+                        applicationVersion: versionLabel,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               SizedBox(height: sheetContext.echoSpacing.sm),
               Text(
                 '© 2026 Echoes · Released under the MIT License',
@@ -834,37 +869,33 @@ class _ServerCard extends StatelessWidget {
     final spacing = context.echoSpacing;
 
     if (library == null) {
-      return EchoSurface(
-        level: EchoSurfaceLevel.raised,
-        borderColor: colors.controlBoundary,
-        child: EchoPressable(
-          semanticLabel: '尚未连接音乐库，点击添加服务器',
-          onPressed: onConnect,
-          borderRadius: context.echoRadii.surface,
-          child: Padding(
-            padding: EdgeInsets.all(spacing.md),
-            child: Row(
-              children: <Widget>[
-                Icon(AppIcons.router, size: 24, color: colors.accent),
-                SizedBox(width: spacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text('尚未选择音乐库', style: context.echoTypography.title),
-                      SizedBox(height: spacing.xxs),
-                      Text(
-                        '连接一台 Navidrome 或 Subsonic 服务器开始使用',
-                        style: context.echoTypography.metadata.copyWith(
-                          color: colors.muted,
-                        ),
+      return EchoPressable(
+        semanticLabel: '尚未连接音乐库，点击添加服务器',
+        onPressed: onConnect,
+        borderRadius: context.echoRadii.surface,
+        child: Padding(
+          padding: EdgeInsets.all(spacing.md),
+          child: Row(
+            children: <Widget>[
+              Icon(AppIcons.router, size: 24, color: colors.accent),
+              SizedBox(width: spacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text('尚未选择音乐库', style: context.echoTypography.title),
+                    SizedBox(height: spacing.xxs),
+                    Text(
+                      '连接一台 Navidrome 或 Subsonic 服务器开始使用',
+                      style: context.echoTypography.metadata.copyWith(
+                        color: colors.muted,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                Icon(AppIcons.chevronRight, size: 20, color: colors.muted),
-              ],
-            ),
+              ),
+              Icon(AppIcons.chevronRight, size: 20, color: colors.muted),
+            ],
           ),
         ),
       );
@@ -901,114 +932,95 @@ class _ServerCard extends StatelessWidget {
         '${activeAddress!.lastLatencyMs}ms',
     ].join(' · ');
 
-    return EchoSurface(
-      level: EchoSurfaceLevel.raised,
-      borderColor: colors.controlBoundary,
-      child: EchoPressable(
-        semanticLabel:
-            '当前音乐库 ${current.name}，$identityLine，$routeSummary，$urlText，点击编辑服务器与认证信息',
-        onPressed: onEdit,
-        borderRadius: context.echoRadii.surface,
-        child: Padding(
-          padding: EdgeInsets.all(spacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: <Widget>[
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.12),
-                      borderRadius: context.echoRadii.control,
-                    ),
-                    child: SizedBox.square(
-                      dimension: 40,
-                      child: Center(
-                        child: Icon(
-                          AppIcons.router,
-                          size: 20,
-                          color: colors.accent,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: spacing.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(current.name, style: context.echoTypography.title),
-                        SizedBox(height: spacing.xxs),
-                        Text(
-                          identityLine,
-                          style: context.echoTypography.metadata.copyWith(
-                            color: colors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(width: spacing.xs),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+    return EchoPressable(
+      semanticLabel:
+          '当前音乐库 ${current.name}，$identityLine，$routeSummary，$urlText，点击编辑服务器与认证信息',
+      onPressed: onEdit,
+      borderRadius: context.echoRadii.surface,
+      child: Padding(
+        padding: EdgeInsets.all(spacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Icon(AppIcons.router, size: 30, color: context.echoColors.ink),
+                SizedBox(width: spacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
+                      Text(current.name, style: context.echoTypography.title),
+                      SizedBox(height: spacing.xxs),
                       Text(
-                        '编辑',
-                        style: context.echoTypography.label.copyWith(
-                          color: colors.accent,
+                        identityLine,
+                        style: context.echoTypography.metadata.copyWith(
+                          color: colors.muted,
                         ),
                       ),
-                      SizedBox(width: spacing.xxs),
-                      Icon(AppIcons.edit, size: 16, color: colors.accent),
                     ],
                   ),
-                ],
-              ),
-              SizedBox(height: spacing.sm),
-              const EchoDivider(),
-              SizedBox(height: spacing.xs),
-              Row(
-                children: <Widget>[
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: statusColor,
-                      shape: BoxShape.circle,
+                ),
+                SizedBox(width: spacing.xs),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      '编辑',
+                      style: context.echoTypography.label.copyWith(
+                        color: colors.accent,
+                      ),
                     ),
-                    child: const SizedBox.square(dimension: 7),
+                    SizedBox(width: spacing.xxs),
+                    Icon(AppIcons.edit, size: 16, color: colors.accent),
+                  ],
+                ),
+              ],
+            ),
+            SizedBox(height: spacing.sm),
+            const EchoDivider(),
+            SizedBox(height: spacing.xs),
+            Row(
+              children: <Widget>[
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: statusColor,
+                    shape: BoxShape.circle,
                   ),
-                  SizedBox(width: spacing.xs),
-                  Text(
-                    routeSummary,
-                    style: context.echoTypography.metadata.copyWith(
-                      color: isFailed ? colors.error : colors.ink,
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
-                      ],
-                    ),
+                  child: const SizedBox.square(dimension: 7),
+                ),
+                SizedBox(width: spacing.xs),
+                Text(
+                  routeSummary,
+                  style: context.echoTypography.metadata.copyWith(
+                    color: isFailed ? colors.error : colors.ink,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
                   ),
-                  SizedBox(width: spacing.xs),
-                  Text(
-                    '·',
+                ),
+                SizedBox(width: spacing.xs),
+                Text(
+                  '·',
+                  style: context.echoTypography.metadata.copyWith(
+                    color: colors.muted,
+                  ),
+                ),
+                SizedBox(width: spacing.xs),
+                Expanded(
+                  child: Text(
+                    urlText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: context.echoTypography.metadata.copyWith(
                       color: colors.muted,
                     ),
                   ),
-                  SizedBox(width: spacing.xs),
-                  Expanded(
-                    child: Text(
-                      urlText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.echoTypography.metadata.copyWith(
-                        color: colors.muted,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

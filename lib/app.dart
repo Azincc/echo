@@ -145,7 +145,7 @@ class App extends ConsumerWidget {
 
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: _systemUiOverlayStyle(context),
-          child: content,
+          child: EchoGlassHost(child: content),
         );
       },
     );

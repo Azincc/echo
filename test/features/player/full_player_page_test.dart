@@ -102,22 +102,25 @@ void main() {
     required TestPlayerNotifier notifier,
     required Widget home,
     double textScale = 1,
+    bool dark = true,
     bool? disableAnimations = true,
     EchoMediaVisuals? visuals,
   }) {
-    final resolvedVisuals = visuals ?? EchoMediaVisuals.fallback();
+    final brightness = dark ? Brightness.dark : Brightness.light;
+    final resolvedVisuals =
+        visuals ?? EchoMediaVisuals.fallback(brightness: brightness);
     return ProviderScope(
       overrides: [
         libraryRepositoryProvider.overrideWithValue(_EmptyLibraryRepository()),
         playerProvider.overrideWith((ref) => notifier),
         currentSongPaletteProvider.overrideWith((ref) async => null),
-        resolvedCurrentSongMediaVisualsProvider.overrideWithValue(
-          resolvedVisuals,
-        ),
+        themedPlayerVisualsProvider(
+          brightness,
+        ).overrideWithValue(resolvedVisuals),
         currentLyricsProvider.overrideWith((ref) async => null),
       ],
       child: MaterialApp(
-        theme: AppTheme.dark(),
+        theme: dark ? AppTheme.dark() : AppTheme.light(),
         builder: (context, child) {
           final media = MediaQuery.of(context);
           return MediaQuery(
@@ -165,7 +168,7 @@ void main() {
       expect(rect.width, greaterThanOrEqualTo(47.99));
       expect(rect.height, greaterThanOrEqualTo(47.99));
     }
-    for (final label in <String>['列表循环，点击切换到单曲循环', '显示歌词', '播放队列', '红心']) {
+    for (final label in <String>['列表循环，点击切换到单曲循环', '显示歌词', '播放队列', '睡眠定时器']) {
       final target = find.descendant(
         of: utility,
         matching: find.bySemanticsLabel(label),
@@ -184,6 +187,18 @@ void main() {
       findsNothing,
     );
     expect(find.descendant(of: utility, matching: quality), findsNothing);
+    expect(
+      find.descendant(of: utility, matching: find.bySemanticsLabel('红心')),
+      findsNothing,
+    );
+    for (final label in ['红心', '添加到歌单']) {
+      final rect = tester.getRect(find.bySemanticsLabel(label));
+      expect(rect.shortestSide, greaterThanOrEqualTo(48));
+      expect(rect.bottom, lessThanOrEqualTo(tester.getRect(transport).top));
+    }
+    final heart = tester.getRect(find.bySemanticsLabel('红心'));
+    final add = tester.getRect(find.bySemanticsLabel('添加到歌单'));
+    expect(add.left - heart.right, closeTo(4, .01));
   }
 
   testWidgets('full player keeps Hero contract and works at 200% text', (
@@ -239,6 +254,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('an open queue follows the player into dark mode', (
+    tester,
+  ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final track = Song(id: 'solo', title: 'Lilypad');
+    final notifier = TestPlayerNotifier(
+      PlayerState(currentSong: track, queue: [track], currentIndex: 0),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          libraryRepositoryProvider.overrideWithValue(
+            _EmptyLibraryRepository(),
+          ),
+          playerProvider.overrideWith((ref) => notifier),
+          currentLyricsProvider.overrideWith((ref) async => null),
+          for (final brightness in Brightness.values)
+            themedPlayerVisualsProvider(brightness).overrideWithValue(
+              EchoMediaVisuals.fallback(brightness: brightness),
+            ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeAnimationDuration: Duration.zero,
+          home: const FullPlayerPage(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('播放队列'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final close = find.bySemanticsLabel('关闭播放队列');
+    final panel = tester.element(close);
+    expect(Theme.of(panel).brightness, Brightness.light);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.element(close), same(panel));
+    expect(Theme.of(panel).brightness, Brightness.dark);
+    expect(
+      panel.echoColors.surface,
+      EchoMediaVisuals.fallback(brightness: Brightness.dark).panelSurface,
+    );
+  });
+
   testWidgets('play glyph is optically centered inside the primary control', (
     tester,
   ) async {
@@ -255,23 +318,24 @@ void main() {
     );
     await tester.pump();
 
-    final glyph = find.byKey(
-      const ValueKey<String>('full_player_primary_transport_glyph'),
-    );
-    expect(glyph, findsOneWidget);
-    expect(find.bySemanticsLabel('播放'), findsOneWidget);
+    Offset glyphOffset(IconData icon, String label) {
+      final button = find.bySemanticsLabel(label);
+      final ink = find.descendant(
+        of: find.descendant(of: button, matching: find.byIcon(icon)),
+        matching: find.byType(RichText),
+      );
+      return tester.getCenter(ink) - tester.getCenter(button);
+    }
 
-    var transform = tester.widget<Transform>(glyph);
-    expect(transform.transform.getTranslation().x, closeTo(2.88, 0.01));
-    expect(transform.transform.getTranslation().y, 0);
-
+    final play = glyphOffset(AppIcons.play, '播放');
+    expect(play.dx, closeTo(44 * .09, .01));
+    expect(play.dy, closeTo(0, .01));
+    final target = tester.getRect(find.bySemanticsLabel('播放'));
     await tester.tap(find.bySemanticsLabel('播放'));
     await tester.pump();
 
-    expect(find.bySemanticsLabel('暂停'), findsOneWidget);
-    transform = tester.widget<Transform>(glyph);
-    expect(transform.transform.getTranslation().x, 0);
-    expect(transform.transform.getTranslation().y, 0);
+    expect(tester.getRect(find.bySemanticsLabel('暂停')), target);
+    expect(glyphOffset(AppIcons.pause, '暂停').distance, closeTo(0, .01));
     expect(tester.takeException(), isNull);
   });
 
@@ -501,6 +565,46 @@ void main() {
   );
 
   testWidgets(
+    'controls accept taps during the last stretch of push and rebound',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      final notifier = TestPlayerNotifier(initialState());
+      await tester.pumpWidget(
+        providerApp(
+          notifier: notifier,
+          disableAnimations: false,
+          home: const Scaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 210));
+      final cover = find.byKey(const ValueKey('full_player_cover'));
+      final route = ModalRoute.of(tester.element(cover))!;
+      expect(route.animation!.value, inExclusiveRange(.92, 1));
+      await tester.tap(find.bySemanticsLabel('暂停').hitTestable());
+      expect(notifier.toggleCount, 1);
+      await tester.pumpAndSettle();
+
+      final drag = await tester.startGesture(tester.getCenter(cover));
+      await drag.moveBy(const Offset(0, 200));
+      await tester.pump();
+      await drag.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 145));
+      expect(route.animation!.value, inExclusiveRange(.92, 1));
+      expect(route.navigator!.userGestureInProgress, isFalse);
+      await tester.tap(find.bySemanticsLabel('播放').hitTestable());
+      expect(notifier.toggleCount, 2);
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'route foreground fades progress and controls together on close',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -555,7 +659,8 @@ void main() {
       expect(fade.opacity.value, lessThan(1));
       expect(find.byType(ProgressBar), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 66));
-      expect(tester.widget<FadeTransition>(foreground).opacity.value, 0);
+      final later = tester.widget<FadeTransition>(foreground).opacity.value;
+      expect(later, inExclusiveRange(0, fade.opacity.value));
 
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayerPage), findsNothing);
@@ -584,13 +689,13 @@ void main() {
         (w) => w is CoverArtImage && w.heroTag == playerCoverHeroTag,
       );
       double radius() => tester
-          .element(artwork)
+          .element(artwork.last)
           .findAncestorWidgetOfExactType<ClipRRect>()!
           .borderRadius
           .resolve(TextDirection.ltr)
           .topLeft
           .x;
-      expect(radius(), 4);
+      expect(radius(), 24);
       await tester.tap(find.byKey(const Key('mini-player-track')));
       await tester.pump();
       await tester.pump(
@@ -603,6 +708,12 @@ void main() {
       final route = ModalRoute.of(tester.element(cover))!;
       final subtitle = find.text('${song.artist} · ${song.album}');
       final paragraphSize = tester.getSize(subtitle);
+      expect(tester.widget<Text>(subtitle).overflow, TextOverflow.ellipsis);
+      expect(
+        tester.getRect(find.bySemanticsLabel('红心')).left -
+            tester.getRect(subtitle).right,
+        greaterThanOrEqualTo(7.99),
+      );
       final gesture = await tester.startGesture(tester.getCenter(cover));
       await gesture.moveBy(const Offset(0, 60));
       await tester.pump();
@@ -613,20 +724,17 @@ void main() {
       );
       double opacity() =>
           tester.widget<FadeTransition>(foreground).opacity.value;
-      expect(tester.getTopLeft(backdrop).dy, 0);
+      expect(tester.getTopLeft(backdrop).dy, closeTo(60, 1));
       expect(opacity(), inExclusiveRange(0, 1));
-      expect(
-        find.descendant(of: foreground, matching: find.text('正在播放')),
-        findsOneWidget,
-      );
+      expect(find.text('正在播放'), findsOneWidget);
 
       await gesture.moveBy(const Offset(0, 160));
       await tester.pump();
-      expect(radius(), inExclusiveRange(4, 16));
+      expect(radius(), inExclusiveRange(16, 24));
       expect(tester.getTopLeft(backdrop).dy, greaterThan(0));
-      expect(opacity(), 0);
-      // The multiline paragraph scales in paint, not by rewrapping lines.
-      expect(tester.getSize(subtitle), paragraphSize);
+      expect(opacity(), inExclusiveRange(0, 1));
+      // The original line stays readable during a partial retreat.
+      expect(tester.getSize(subtitle).height, paragraphSize.height);
       await gesture.cancel();
       await tester.pumpAndSettle();
       expect(radius(), 16);
@@ -636,7 +744,7 @@ void main() {
       expect(find.bySemanticsLabel('收起播放器'), findsOneWidget);
       await tester.drag(cover, const Offset(0, 210));
       await tester.pumpAndSettle();
-      expect(radius(), 4);
+      expect(radius(), 24);
       expect(find.byType(FullPlayerPage), findsNothing);
       expect(find.byKey(const Key('mini-player-track')), findsOneWidget);
       expect(notifier.nextCount, 0);
@@ -893,6 +1001,54 @@ void main() {
     );
   });
 
+  testWidgets(
+    'quality uses actual metadata and hides unknown and transcoded source details',
+    (tester) async {
+      final noInfo = Song(id: 'empty', title: 'No metadata');
+      final master = Song(
+        id: 'master',
+        title: 'Studio',
+        suffix: 'flac',
+        bitDepth: 24,
+        samplingRate: 96000,
+        bitRate: 2710,
+      );
+      final notifier = TestPlayerNotifier(PlayerState(currentSong: noInfo));
+      await tester.pumpWidget(
+        providerApp(notifier: notifier, home: const FullPlayerPage()),
+      );
+      expect(
+        find.byKey(const ValueKey('full_player_quality_metadata')),
+        findsNothing,
+      );
+      expect(find.textContaining('未知'), findsNothing);
+      notifier.emit(
+        PlayerState(
+          currentSong: master,
+          currentQuality: AudioQualityLevel.original,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final spec = find.text('FLAC · 24bit / 96kHz');
+      expect(spec, findsOneWidget);
+      expect(
+        tester.getCenter(spec).dx,
+        closeTo(tester.getCenter(find.byType(EchoPlayerScrubber)).dx, .1),
+      );
+      notifier.emit(
+        PlayerState(
+          currentSong: master,
+          currentQuality: AudioQualityLevel.high,
+          currentBitRateKbps: 320,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(spec, findsNothing);
+      expect(find.text('320 kbps'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('progress remains seekable with buffered state', (tester) async {
     final notifier = TestPlayerNotifier(initialState());
     await tester.pumpWidget(
@@ -957,13 +1113,17 @@ void main() {
   testWidgets('bright artwork installs dark player ink and system chrome', (
     tester,
   ) async {
-    final visuals = EchoMediaVisuals.fallback(seed: const Color(0xFFFFE36B));
+    final visuals = EchoMediaVisuals.fallback(
+      brightness: Brightness.light,
+      seed: const Color(0xFFFFE36B),
+    );
     expect(visuals.foreground.computeLuminance(), lessThan(0.1));
 
     await tester.pumpWidget(
       providerApp(
         notifier: TestPlayerNotifier(initialState()),
         home: const FullPlayerPage(),
+        dark: false,
         visuals: visuals,
       ),
     );
@@ -999,10 +1159,50 @@ void main() {
     expect(overlay.systemNavigationBarIconBrightness, Brightness.dark);
   });
 
+  testWidgets('bright artwork stays subdued with light controls at night', (
+    tester,
+  ) async {
+    final raw = EchoMediaVisuals.fallback(
+      brightness: Brightness.dark,
+      seed: const Color(0xFFFFE36B),
+    );
+    await tester.pumpWidget(
+      providerApp(
+        notifier: TestPlayerNotifier(initialState()),
+        home: const FullPlayerPage(),
+        visuals: raw,
+      ),
+    );
+    await tester.pump();
+    final visuals = tester
+        .widget<EchoPlayerBackdrop>(find.byType(EchoPlayerBackdrop))
+        .visuals;
+    expect(visuals.stageBase.computeLuminance(), lessThan(.1));
+    expect(visuals.foreground.computeLuminance(), greaterThan(.85));
+    expect(
+      tester.element(find.text('正在播放')).echoColors.ink,
+      visuals.foreground,
+    );
+    final overlay = tester
+        .widgetList<AnnotatedRegion<SystemUiOverlayStyle>>(
+          find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+        )
+        .firstWhere(
+          (region) =>
+              region.value.systemNavigationBarColor == visuals.stageBottom,
+        )
+        .value;
+    expect(overlay.statusBarIconBrightness, Brightness.light);
+    expect(overlay.systemNavigationBarIconBrightness, Brightness.light);
+  });
+
   testWidgets('full-player song actions use the album-derived panel palette', (
     tester,
   ) async {
-    final visuals = EchoMediaVisuals.fallback(seed: const Color(0xFFBFD7EA));
+    final visuals = EchoMediaVisuals.fallback(
+      brightness: Brightness.dark,
+      seed: const Color(0xFFBFD7EA),
+    );
 
     await tester.pumpWidget(
       providerApp(
@@ -1036,7 +1236,10 @@ void main() {
     tester,
   ) async {
     final notifier = _TimerTransport(initialState());
-    final visuals = EchoMediaVisuals.fallback(seed: const Color(0xFFBFD7EA));
+    final visuals = EchoMediaVisuals.fallback(
+      brightness: Brightness.dark,
+      seed: const Color(0xFFBFD7EA),
+    );
     await tester.pumpWidget(
       providerApp(
         notifier: notifier,

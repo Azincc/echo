@@ -11,6 +11,7 @@ class EchoSectionHeader extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.trailing,
+    this.inlineMinWidth = 360,
     this.padding = EdgeInsets.zero,
   });
 
@@ -19,6 +20,7 @@ class EchoSectionHeader extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final Widget? trailing;
+  final double inlineMinWidth;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -54,7 +56,8 @@ class EchoSectionHeader extends StatelessWidget {
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context).scale(1);
           final stack =
-              action != null && (constraints.maxWidth < 360 || scale > 1.3);
+              action != null &&
+              (constraints.maxWidth < inlineMinWidth || scale > 1.3);
           if (stack) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,

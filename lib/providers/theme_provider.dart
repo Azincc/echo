@@ -93,7 +93,13 @@ class ThemeSettingsNotifier extends StateNotifier<ThemeSettings> {
   Future<void> setSongRowStyle(EchoSongRowStyle value) =>
       _saveAppearance((current) => current.copyWith(songRowStyle: value));
 
-  /// 恢复圆角、密度、配色方案、文字缩放与歌曲行的出厂外观。
+  Future<void> setGlassMode(EchoGlassMode value) =>
+      _saveAppearance((current) => current.copyWith(glassMode: value));
+
+  Future<void> setHapticLevel(EchoHapticLevel value) =>
+      _saveAppearance((current) => current.copyWith(hapticLevel: value));
+
+  /// 恢复外观与交互偏好。
   /// 外观模式与强调色保持用户当前选择。
   Future<void> resetAppearance() =>
       _saveAppearance((_) => const AppearanceSettings());

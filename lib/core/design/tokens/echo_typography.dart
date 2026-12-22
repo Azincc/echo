@@ -32,16 +32,17 @@ class EchoTypography extends ThemeExtension<EchoTypography> {
       ),
       headline: TextStyle(
         color: colors.ink,
-        fontSize: 24,
+        fontSize: 22,
         fontWeight: FontWeight.w700,
-        height: 1.18,
-        letterSpacing: -0.24,
+        height: 1.22,
+        letterSpacing: -0.35,
       ),
       title: TextStyle(
         color: colors.ink,
-        fontSize: 17,
+        fontSize: 16,
         fontWeight: FontWeight.w600,
-        height: 1.25,
+        height: 1.30,
+        letterSpacing: -0.12,
       ),
       body: TextStyle(
         color: colors.ink,
@@ -54,7 +55,7 @@ class EchoTypography extends ThemeExtension<EchoTypography> {
         fontSize: 13,
         fontWeight: FontWeight.w600,
         height: 1.25,
-        letterSpacing: 0.13,
+        letterSpacing: 0.05,
       ),
       metadata: TextStyle(
         color: colors.muted,

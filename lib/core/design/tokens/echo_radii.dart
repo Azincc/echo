@@ -16,16 +16,15 @@ class EchoRadii extends ThemeExtension<EchoRadii> {
 
   static const EchoRadii standard = EchoRadii(
     detail: BorderRadius.all(Radius.circular(4)),
-    control: BorderRadius.all(Radius.circular(12)),
+    control: BorderRadius.all(Radius.circular(14)),
     surface: BorderRadius.all(Radius.circular(16)),
-    scene: BorderRadius.all(Radius.circular(24)),
+    scene: BorderRadius.all(Radius.circular(26)),
     pill: BorderRadius.all(Radius.circular(999)),
   );
 
   /// The radii for one user-selected corner language.
   ///
-  /// [EchoCornerStyle.standard] returns the shipped [standard] instance so the
-  /// default theme stays identical to the pre-personalization baseline.
+  /// The standard style keeps artwork corners smaller than panels and controls.
   factory EchoRadii.forStyle(EchoCornerStyle style) {
     return switch (style) {
       EchoCornerStyle.standard => standard,

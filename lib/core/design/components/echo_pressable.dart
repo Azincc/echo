@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../echo_context.dart';
+import '../echo_haptics.dart';
+import '../tokens/echo_motion.dart';
 
 /// Controls how [EchoPressable] exposes the semantics of its
 /// [EchoPressable.child].
@@ -39,6 +44,7 @@ class EchoPressable extends StatelessWidget {
     this.toggled,
     this.semanticsMode = EchoPressableSemanticsMode.singleNode,
     this.enableHaptics = false,
+    this.haptic = EchoHaptic.control,
     this.scaleOnPress = false,
     this.autofocus = false,
   }) : assert(
@@ -61,6 +67,7 @@ class EchoPressable extends StatelessWidget {
   final bool? toggled;
   final EchoPressableSemanticsMode semanticsMode;
   final bool enableHaptics;
+  final EchoHaptic haptic;
   final bool scaleOnPress;
   final bool autofocus;
 
@@ -98,9 +105,7 @@ class EchoPressable extends StatelessWidget {
         semanticsMode == EchoPressableSemanticsMode.explicitChildren;
     final exposesControlRole = !hasExplicitChildren || interactive;
     final visuallyEnabled = interactive || hasExplicitChildren;
-    final scaleDuration = scaleOnPress
-        ? motion.resolve(context, motion.feedback)
-        : Duration.zero;
+    final animatePress = scaleOnPress && !context.echoReduceMotion;
 
     final alignment = feedbackAlignment;
     final surface = alignment == null ? _sizeTarget(child) : child;
@@ -117,8 +122,10 @@ class EchoPressable extends StatelessWidget {
       selected: selected,
       toggled: toggled,
       label: semanticLabel,
-      onTap: onPressed,
-      onLongPress: onLongPress,
+      onTap: onPressed == null ? null : () => _invoke(context, onPressed!),
+      onLongPress: onLongPress == null
+          ? null
+          : () => _invoke(context, onLongPress!),
       child: Shortcuts(
         shortcuts: _shortcuts,
         child: Actions(
@@ -126,18 +133,21 @@ class EchoPressable extends StatelessWidget {
             ActivateIntent: CallbackAction<ActivateIntent>(
               onInvoke: (intent) {
                 final action = onPressed ?? onLongPress;
-                if (action != null) _invoke(action);
+                if (action != null) _invoke(context, action);
                 return null;
               },
             ),
           },
           child: _EchoPressableTarget(
             canRequestFocus: interactive,
+            animatePress: animatePress,
             autofocus: autofocus && interactive,
-            onTap: onPressed == null ? null : () => _invoke(onPressed!),
+            onTap: onPressed == null
+                ? null
+                : () => _invoke(context, onPressed!),
             onLongPress: onLongPress == null
                 ? null
-                : () => _invoke(onLongPress!),
+                : () => _invoke(context, onLongPress!),
             builder: (showFocusHighlight, pressed, hovered) {
               final focusColor = showFocusHighlight
                   ? colors.accent
@@ -161,11 +171,11 @@ class EchoPressable extends StatelessWidget {
                 ),
                 child: surface,
               );
-              if (scaleDuration != Duration.zero) {
+              if (animatePress) {
                 feedback = AnimatedScale(
                   scale: pressed ? interaction.pressedScale : 1,
-                  duration: scaleDuration,
-                  curve: motion.easeOut,
+                  duration: pressed ? EchoMotion.pressIn : EchoMotion.pressOut,
+                  curve: pressed ? motion.easeOut : EchoMotion.releaseCurve,
                   child: feedback,
                 );
               }
@@ -190,8 +200,8 @@ class EchoPressable extends StatelessWidget {
     );
   }
 
-  void _invoke(VoidCallback action) {
-    if (enableHaptics) HapticFeedback.selectionClick();
+  void _invoke(BuildContext context, VoidCallback action) {
+    if (enableHaptics) EchoHaptics.play(context, haptic);
     action();
   }
 }
@@ -199,6 +209,7 @@ class EchoPressable extends StatelessWidget {
 class _EchoPressableTarget extends StatefulWidget {
   const _EchoPressableTarget({
     required this.canRequestFocus,
+    required this.animatePress,
     required this.autofocus,
     required this.onTap,
     required this.onLongPress,
@@ -206,6 +217,7 @@ class _EchoPressableTarget extends StatefulWidget {
   });
 
   final bool canRequestFocus;
+  final bool animatePress;
   final bool autofocus;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -222,6 +234,8 @@ class _EchoPressableTargetState extends State<_EchoPressableTarget> {
   bool _pointerDown = false;
   bool _hovered = false;
   bool _listeningForHighlightMode = false;
+  PointerDownEvent? _pressOrigin;
+  Timer? _release;
 
   @override
   void initState() {
@@ -233,6 +247,7 @@ class _EchoPressableTargetState extends State<_EchoPressableTarget> {
 
   @override
   void dispose() {
+    _release?.cancel();
     if (_listeningForHighlightMode) {
       FocusManager.instance.removeHighlightModeListener(
         _handleHighlightModeChange,
@@ -273,10 +288,40 @@ class _EchoPressableTargetState extends State<_EchoPressableTarget> {
     if (_pointerDown != down) setState(() => _pointerDown = down);
   }
 
+  // Observe, never join, the gesture arena. Even a very short tap gets a
+  // visible compression, without delaying the action or stealing scroll.
+  void _touch(PointerDownEvent event) {
+    if (event.kind != PointerDeviceKind.touch || _pressOrigin != null) return;
+    _release?.cancel();
+    _pressOrigin = event;
+    _showPress(true);
+  }
+
+  void _releaseTouch(PointerEvent event) {
+    final origin = _pressOrigin;
+    if (origin == null || origin.pointer != event.pointer) return;
+    if (event is PointerMoveEvent &&
+        (event.position - origin.position).distance < kTouchSlop) {
+      return;
+    }
+    _pressOrigin = null;
+    final remaining = EchoMotion.pressIn - (event.timeStamp - origin.timeStamp);
+    if (event is PointerUpEvent && remaining > Duration.zero) {
+      _release = Timer(remaining, () => _showPress(false));
+    } else {
+      _showPress(false);
+    }
+  }
+
   @override
   void didUpdateWidget(_EchoPressableTarget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.canRequestFocus) _pointerDown = false;
+    if (!widget.canRequestFocus ||
+        oldWidget.animatePress != widget.animatePress) {
+      _release?.cancel();
+      _pressOrigin = null;
+      _pointerDown = false;
+    }
   }
 
   @override
@@ -294,8 +339,22 @@ class _EchoPressableTargetState extends State<_EchoPressableTarget> {
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
           onTap: widget.onTap,
-          onTapDown: enabled ? (_) => _showPress(true) : null,
-          onTapUp: enabled ? (_) => _showPress(false) : null,
+          onTapDown: enabled
+              ? (event) {
+                  if (!widget.animatePress ||
+                      event.kind != PointerDeviceKind.touch) {
+                    _showPress(true);
+                  }
+                }
+              : null,
+          onTapUp: enabled
+              ? (event) {
+                  if (!widget.animatePress ||
+                      event.kind != PointerDeviceKind.touch) {
+                    _showPress(false);
+                  }
+                }
+              : null,
           onTapCancel: enabled ? () => _showPress(false) : null,
           onLongPress: widget.onLongPress,
           onLongPressStart: widget.onLongPress == null
@@ -304,11 +363,18 @@ class _EchoPressableTargetState extends State<_EchoPressableTarget> {
           onLongPressEnd: widget.onLongPress == null
               ? null
               : (_) => _showPress(false),
-          child: widget.builder(
-            _hasPrimaryFocus &&
-                _highlightMode == FocusHighlightMode.traditional,
-            enabled && _pointerDown,
-            enabled && _hovered,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: enabled && widget.animatePress ? _touch : null,
+            onPointerMove: widget.animatePress ? _releaseTouch : null,
+            onPointerUp: widget.animatePress ? _releaseTouch : null,
+            onPointerCancel: widget.animatePress ? _releaseTouch : null,
+            child: widget.builder(
+              _hasPrimaryFocus &&
+                  _highlightMode == FocusHighlightMode.traditional,
+              enabled && _pointerDown,
+              enabled && _hovered,
+            ),
           ),
         ),
       ),

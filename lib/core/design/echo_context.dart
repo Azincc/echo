@@ -53,12 +53,10 @@ extension EchoDesignContext on BuildContext {
 
   bool get echoReduceMotion {
     final mediaQuery = MediaQuery.maybeOf(this);
-    return mediaQuery?.disableAnimations ??
-        WidgetsBinding
-            .instance
-            .platformDispatcher
-            .accessibilityFeatures
-            .disableAnimations;
+    final accessibility =
+        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures;
+    return (mediaQuery?.disableAnimations ?? accessibility.disableAnimations) ||
+        accessibility.reduceMotion;
   }
 
   EchoWindowClass get echoWindowClass {

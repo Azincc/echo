@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -439,7 +438,7 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
       ref.invalidate(allArtistsProvider);
       ref.invalidate(starredProvider);
       if (mounted) {
-        if (nextStarred) HapticFeedback.lightImpact();
+        if (nextStarred) EchoHaptics.play(context, EchoHaptic.detent);
         ToastNotifier.show(
           nextStarred ? '已收藏歌手' : '已取消收藏歌手',
           kind: EchoMessageKind.success,

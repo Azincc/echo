@@ -11,53 +11,76 @@ class PlayerCoverArt extends StatelessWidget {
     super.key,
     required this.song,
     required this.size,
-    this.expanded = false,
+    this.fullResolution = false,
+    this.expansion = 0,
     this.useHero = true,
+    this.compactRadius,
+    this.presence = 1,
   });
 
   final Song song;
   final double size;
-  final bool expanded;
+  final bool fullResolution;
+  final double expansion;
   final bool useHero;
+  final double? compactRadius;
+  final double presence;
 
   @override
   Widget build(BuildContext context) {
+    final t = expansion;
+    final scale = 1 - (1 - presence) * .12 * t;
     final frame = _CoverFrame(
       decoration: BoxDecoration(
         color: context.echoColors.raised,
-        borderRadius: expanded
-            ? context.echoRadii.surface
-            : context.echoRadii.detail,
-        boxShadow: expanded
+        borderRadius: BorderRadius.lerp(
+          // During a pull the radius starts at the original thumbnail size.
+          BorderRadius.circular(compactRadius ?? size / 2),
+          context.echoRadii.surface,
+          t,
+        ),
+        boxShadow: t > 0
             ? [
                 BoxShadow(
-                  color: context.echoColors.scrim.withValues(alpha: 0.24),
-                  blurRadius: 40,
-                  offset: const Offset(0, 16),
+                  color: Color.lerp(
+                    context.echoColors.scrim,
+                    context.echoColors.accent,
+                    .23,
+                  )!.withValues(alpha: (.12 + .15 * presence) * t),
+                  blurRadius: (21 + presence * 15) * t,
+                  spreadRadius: -3 * t,
+                  offset: Offset(0, (8 + 9 * presence) * t),
                 ),
               ]
             : const [],
       ),
       child: CoverArtImage(
         coverArtId: song.artworkReference,
-        heroTag: useHero ? playerCoverHeroTag : null,
+        heroTag: useHero || (!fullResolution && t > 0)
+            ? playerCoverHeroTag
+            : null,
         size: size,
-        requestSize: expanded ? 720 : 320,
+        requestSize: fullResolution ? 720 : 320,
+        fadeFromThumbnail: fullResolution,
         fit: BoxFit.cover,
         semanticLabel: '${song.title} 封面',
       ),
     );
-    return SizedBox.square(
-      dimension: size,
-      child: useHero
-          ? Hero(
-              tag: playerCoverHeroTag,
-              createRectTween: playerCoverRectTween,
-              transitionOnUserGestures: true,
-              flightShuttleBuilder: _buildCoverFlight,
-              child: frame,
-            )
-          : frame,
+    return Transform.scale(
+      key: const ValueKey('player-cover-presence'),
+      scale: scale,
+      child: SizedBox.square(
+        dimension: size,
+        child: useHero
+            ? Hero(
+                tag: playerCoverHeroTag,
+                createRectTween: playerCoverRectTween,
+                transitionOnUserGestures: true,
+                flightShuttleBuilder: _buildCoverFlight,
+                child: frame,
+              )
+            : frame,
+      ),
     );
   }
 }
@@ -75,9 +98,11 @@ Widget _buildCoverFlight(
   final compact = push ? from : to;
   final decoration = DecorationTween(
     // A matching transparent shadow interpolates opacity as well as blur.
-    begin: compact.decoration.copyWith(
-      boxShadow: const [BoxShadow(color: Colors.transparent)],
-    ),
+    begin: compact.decoration.boxShadow!.isEmpty
+        ? compact.decoration.copyWith(
+            boxShadow: const [BoxShadow(color: Colors.transparent)],
+          )
+        : compact.decoration,
     end: push ? to.decoration : from.decoration,
   );
   return AnimatedBuilder(

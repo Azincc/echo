@@ -32,174 +32,140 @@ class ThemeSettingsPage extends ConsumerWidget {
             children: <Widget>[
               EchoSettingsSection(
                 title: '外观模式',
-                description: '跟随设备，或固定使用浅色与深色界面。',
-                children: <Widget>[
-                  EchoChoiceRow(
-                    title: '跟随系统',
-                    description: '自动匹配设备的外观设置',
-                    selected: settings.mode == ThemeMode.system,
-                    onPressed: () => notifier.setThemeMode(ThemeMode.system),
-                    icon: AppIcons.settings,
-                  ),
-                  EchoChoiceRow(
-                    title: '浅色',
-                    description: '使用明亮、中性的试听空间',
-                    selected: settings.mode == ThemeMode.light,
-                    onPressed: () => notifier.setThemeMode(ThemeMode.light),
-                    icon: AppIcons.image,
-                  ),
-                  EchoChoiceRow(
-                    title: '深色',
-                    description: '使用低亮度的夜间试听空间',
-                    selected: settings.mode == ThemeMode.dark,
-                    onPressed: () => notifier.setThemeMode(ThemeMode.dark),
-                    icon: AppIcons.album,
+                children: [
+                  _ModePicker(
+                    settings: settings,
+                    onChanged: notifier.setThemeMode,
                   ),
                 ],
               ),
-              SizedBox(height: context.echoSpacing.xl),
+              SizedBox(height: context.echoSpacing.lg),
+              _AppearanceSelector(
+                title: '玻璃效果',
+                options: _glassOptions,
+                value: appearance.glassMode,
+                note:
+                    MediaQuery.highContrastOf(context) ||
+                        context.echoReduceMotion
+                    ? '已跟随系统使用纯色，方便阅读。'
+                    : null,
+                onSelected: (value) {
+                  if (appearance.glassMode == value) return;
+                  notifier.setGlassMode(value);
+                },
+              ),
+              SizedBox(height: context.echoSpacing.lg),
+              _AppearanceSelector(
+                title: '触觉反馈',
+                options: _hapticOptions,
+                value: appearance.hapticLevel,
+                onSelected: (value) {
+                  EchoHaptics.preview(value);
+                  notifier.setHapticLevel(value);
+                },
+              ),
+              SizedBox(height: context.echoSpacing.lg),
               EchoSettingsSection(
                 title: '强调色',
-                description: '只用于主要操作、当前选择与键盘焦点。专辑颜色不会扩散到普通页面。',
-                children: <Widget>[
-                  EchoSurface(
-                    level: EchoSurfaceLevel.raised,
-                    borderColor: context.echoColors.controlBoundary,
-                    padding: EdgeInsets.all(context.echoSpacing.md),
-                    child: Row(
+                grouped: true,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.all(context.echoSpacing.xs),
+                    child: Wrap(
+                      spacing: context.echoSpacing.xs,
+                      runSpacing: context.echoSpacing.xs,
                       children: <Widget>[
-                        _ColorSwatch(color: settings.seedColor, size: 48),
-                        SizedBox(width: context.echoSpacing.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                '当前强调色',
-                                style: context.echoTypography.label,
-                              ),
-                              SizedBox(height: context.echoSpacing.xxs),
-                              Text(
-                                _toHex(settings.seedColor),
-                                style: context.echoTypography.body.copyWith(
-                                  color: context.echoColors.muted,
-                                  fontFeatures: const <FontFeature>[
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ],
+                        for (final color in _presetColors)
+                          _PresetColorButton(
+                            color: color,
+                            selected:
+                                settings.seedColor.toARGB32() ==
+                                color.toARGB32(),
+                            onPressed: () {
+                              if (color == settings.seedColor) return;
+                              EchoHaptics.play(context, EchoHaptic.selection);
+                              notifier.setSeedColor(color);
+                            },
                           ),
-                        ),
                       ],
                     ),
                   ),
-                  SizedBox(height: context.echoSpacing.md),
-                  Wrap(
-                    spacing: context.echoSpacing.xs,
-                    runSpacing: context.echoSpacing.xs,
-                    children: <Widget>[
-                      for (final color in _presetColors)
-                        _PresetColorButton(
-                          color: color,
-                          selected:
-                              settings.seedColor.toARGB32() == color.toARGB32(),
-                          onPressed: () => notifier.setSeedColor(color),
-                        ),
-                    ],
+                  const EchoDivider(),
+                  EchoSettingRow(
+                    title: '精细调整',
+                    value: _toHex(settings.seedColor),
+                    trailing: _ColorSwatch(color: settings.seedColor, size: 28),
+                    onPressed: () =>
+                        _openColorPicker(context, ref, settings.seedColor),
                   ),
-                  SizedBox(height: context.echoSpacing.md),
-                  Wrap(
-                    spacing: context.echoSpacing.sm,
-                    runSpacing: context.echoSpacing.sm,
-                    children: <Widget>[
-                      EchoButton.primary(
-                        label: '精细调整',
-                        leadingIcon: AppIcons.palette,
-                        onPressed: () =>
-                            _openColorPicker(context, ref, settings.seedColor),
-                      ),
-                      EchoButton.secondary(
-                        label: '恢复 Echo Moss',
+                  if (settings.seedColor != AppColorScheme.defaultSeedColor)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: EchoButton.ghost(
+                        label: '恢复默认强调色',
                         onPressed: notifier.resetSeedColor,
                       ),
-                    ],
-                  ),
+                    ),
                 ],
               ),
-              SizedBox(height: context.echoSpacing.xl),
+              SizedBox(height: context.echoSpacing.lg),
               EchoSettingsSection(
                 title: '配色方案',
-                description: '决定页面底色、表面与文字的中性色。强调色与状态色保持不变。',
-                children: <Widget>[
+                grouped: true,
+                children: [
                   for (final entry in _paletteOptions)
                     _AppearanceChoiceRow(
                       title: entry.label,
                       description: entry.description,
                       selected: appearance.palette == entry.value,
-                      onPressed: () => notifier.setPalette(entry.value),
+                      onPressed: () {
+                        if (appearance.palette == entry.value) return;
+                        EchoHaptics.play(context, EchoHaptic.selection);
+                        notifier.setPalette(entry.value);
+                      },
                       preview: _PalettePreview(palette: entry.value),
                     ),
                 ],
               ),
-              SizedBox(height: context.echoSpacing.xl),
-              EchoSettingsSection(
+              SizedBox(height: context.echoSpacing.lg),
+              _AppearanceSelector(
                 title: '圆角风格',
-                description: '作用于按钮、输入框、弹层与卡片容器。',
-                children: <Widget>[
-                  for (final entry in _cornerOptions)
-                    _AppearanceChoiceRow(
-                      title: entry.label,
-                      description: entry.description,
-                      selected: appearance.cornerStyle == entry.value,
-                      onPressed: () => notifier.setCornerStyle(entry.value),
-                      preview: _RadiusPreview(style: entry.value),
-                    ),
-                ],
+                options: _cornerOptions,
+                value: appearance.cornerStyle,
+                onSelected: notifier.setCornerStyle,
               ),
-              SizedBox(height: context.echoSpacing.xl),
-              EchoSettingsSection(
+              SizedBox(height: context.echoSpacing.lg),
+              _AppearanceSelector(
                 title: '界面密度',
-                description: '调整留白与列表行高。触控目标始终不小于 48dp。',
-                children: <Widget>[
-                  for (final entry in _densityOptions)
-                    _AppearanceChoiceRow(
-                      title: entry.label,
-                      description: entry.description,
-                      selected: appearance.density == entry.value,
-                      onPressed: () => notifier.setDensity(entry.value),
-                    ),
-                ],
+                options: _densityOptions,
+                value: appearance.density,
+                onSelected: notifier.setDensity,
               ),
-              SizedBox(height: context.echoSpacing.xl),
+              SizedBox(height: context.echoSpacing.lg),
               EchoSettingsSection(
                 title: '文字大小',
-                description: '在系统字体缩放之外再乘一个系数，范围 85%–130%。',
+                description: '在系统字号的基础上调整。',
                 children: <Widget>[
-                  _TextScaleSetting(
-                    value: appearance.textScale,
-                    onCommitted: notifier.setTextScale,
+                  EchoCanvasGroup(
+                    padding: EdgeInsets.all(context.echoSpacing.md),
+                    child: _TextScaleSetting(
+                      value: appearance.textScale,
+                      onCommitted: notifier.setTextScale,
+                    ),
                   ),
                 ],
               ),
-              SizedBox(height: context.echoSpacing.xl),
-              EchoSettingsSection(
+              SizedBox(height: context.echoSpacing.lg),
+              _AppearanceSelector(
                 title: '歌曲行',
-                description: '决定列表里每首歌曲携带的信息量。',
-                children: <Widget>[
-                  for (final entry in _songRowOptions)
-                    _AppearanceChoiceRow(
-                      title: entry.label,
-                      description: entry.description,
-                      selected: appearance.songRowStyle == entry.value,
-                      onPressed: () => notifier.setSongRowStyle(entry.value),
-                    ),
-                ],
+                options: _songRowOptions,
+                value: appearance.songRowStyle,
+                onSelected: notifier.setSongRowStyle,
               ),
-              SizedBox(height: context.echoSpacing.xl),
+              SizedBox(height: context.echoSpacing.lg),
               EchoSettingsSection(
                 title: '恢复默认',
-                description: '把圆角、密度、配色方案、文字大小与歌曲行恢复到出厂外观。外观模式与强调色保持不变。',
+                description: '保留外观模式和强调色，重置其他选项。',
                 children: <Widget>[
                   Align(
                     alignment: AlignmentDirectional.centerStart,
@@ -489,6 +455,233 @@ String _toHex(Color color) {
   return '#${value.substring(2)}';
 }
 
+/// The three previews use the actual neutral and accent choices. A split
+/// sample represents system mode and updates with either palette or accent.
+class _ModePicker extends StatelessWidget {
+  const _ModePicker({required this.settings, required this.onChanged});
+
+  final ThemeSettings settings;
+  final ValueChanged<ThemeMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final light = AppColorScheme.lightColors(
+      settings.seedColor,
+      settings.appearance.palette,
+    );
+    final dark = AppColorScheme.darkColors(
+      settings.seedColor,
+      settings.appearance.palette,
+    );
+    final colors = context.echoColors;
+    final spacing = context.echoSpacing;
+    const modes = {
+      ThemeMode.system: '跟随系统',
+      ThemeMode.light: '浅色',
+      ThemeMode.dark: '深色',
+    };
+
+    Widget choice(ThemeMode mode) {
+      final selected = settings.mode == mode;
+      return EchoPressable(
+        semanticLabel: modes[mode],
+        selected: selected,
+        scaleOnPress: true,
+        borderRadius: context.echoRadii.surface,
+        onPressed: () {
+          if (selected) return;
+          EchoHaptics.play(context, EchoHaptic.selection);
+          onChanged(mode);
+        },
+        child: Column(
+          children: [
+            AnimatedContainer(
+              duration: context.echoMotion.resolve(
+                context,
+                context.echoMotion.state,
+              ),
+              curve: context.echoMotion.easeOut,
+              height: 116,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                borderRadius: context.echoRadii.surface,
+                border: Border.all(
+                  color: selected ? context.echoColors.ink : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: context.echoRadii.control,
+                child: _ThemeSample(mode: mode, light: light, dark: dark),
+              ),
+            ),
+            SizedBox(height: spacing.xs),
+            Text(
+              modes[mode]!,
+              textAlign: TextAlign.center,
+              style: context.echoTypography.label.copyWith(
+                color: selected ? context.echoColors.ink : colors.muted,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
+        MediaQuery.sizeOf(context).width < 330) {
+      return Column(
+        children: [
+          for (final mode in modes.keys)
+            EchoChoiceRow(
+              title: modes[mode]!,
+              selected: settings.mode == mode,
+              onPressed: () => onChanged(mode),
+            ),
+        ],
+      );
+    }
+    return EchoCanvasGroup(
+      padding: EdgeInsets.all(spacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final mode in modes.keys) ...[
+            if (mode != ThemeMode.system) SizedBox(width: spacing.xs),
+            Expanded(child: choice(mode)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Miniature list and transport. The system option shows both appearances,
+/// with the one currently selected by the OS in front.
+class _ThemeSample extends StatelessWidget {
+  const _ThemeSample({
+    required this.mode,
+    required this.light,
+    required this.dark,
+  });
+  final ThemeMode mode;
+  final EchoColors light;
+  final EchoColors dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final automatic = mode == ThemeMode.system;
+    final useDark =
+        mode == ThemeMode.dark ||
+        (automatic &&
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+    Widget page(EchoColors colors) {
+      Widget line(double width, double height, Color color) =>
+          FractionallySizedBox(
+            widthFactor: width,
+            child: Container(
+              height: height,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          );
+      final covers = [
+        colors.accent,
+        const Color(0xffbd826b),
+        const Color(0xff758cb1),
+      ];
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.canvas,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: colors.divider),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              line(.52, 5, colors.ink),
+              const Spacer(),
+              for (var i = 0; i < covers.length; i++) ...[
+                Row(
+                  children: [
+                    Container(
+                      width: 13,
+                      height: 13,
+                      decoration: BoxDecoration(
+                        color: covers[i],
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Icon(
+                        i == 0 ? AppIcons.album : AppIcons.music,
+                        size: 8,
+                        color: Colors.white70,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          line(
+                            i == 1 ? .6 : .88,
+                            3,
+                            colors.ink.withValues(alpha: .82),
+                          ),
+                          const SizedBox(height: 2),
+                          line(.46, 2, colors.muted.withValues(alpha: .56)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+              ],
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                height: 18,
+                decoration: BoxDecoration(
+                  color: Color.alphaBlend(
+                    colors.accent.withValues(alpha: .16),
+                    colors.surface,
+                  ),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Row(
+                  children: [
+                    Icon(AppIcons.album, size: 10, color: colors.ink),
+                    const SizedBox(width: 3),
+                    Expanded(child: line(.88, 2, colors.ink)),
+                    const SizedBox(width: 3),
+                    EchoIcon(AppIcons.play, size: 9, color: colors.ink),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final current = page(useDark ? dark : light);
+    if (!automatic) return current;
+    return Stack(
+      children: [
+        Positioned.fill(
+          left: 11,
+          bottom: 12,
+          child: page(useDark ? light : dark),
+        ),
+        Positioned.fill(right: 11, top: 12, child: current),
+      ],
+    );
+  }
+}
+
 class _AppearanceOption<T> {
   const _AppearanceOption(this.value, this.label, this.description);
 
@@ -497,75 +690,113 @@ class _AppearanceOption<T> {
   final String description;
 }
 
+class _AppearanceSelector<T> extends StatelessWidget {
+  const _AppearanceSelector({
+    required this.title,
+    required this.options,
+    required this.value,
+    this.note,
+    required this.onSelected,
+  });
+
+  final String title;
+  final List<_AppearanceOption<T>> options;
+  final T value;
+  final String? note;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = options.indexWhere((o) => o.value == value);
+    void select(T next) {
+      if (next is! EchoHapticLevel) {
+        if (next == value) return;
+        EchoHaptics.play(context, EchoHaptic.selection);
+      }
+      onSelected(next);
+    }
+
+    final large =
+        MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
+        MediaQuery.sizeOf(context).width < 350;
+    return EchoSettingsSection(
+      title: title,
+      grouped: large,
+      description: note,
+      children: [
+        if (large)
+          for (final option in options)
+            _AppearanceChoiceRow(
+              title: option.label,
+              description: option.description,
+              selected: value == option.value,
+              onPressed: () => select(option.value),
+            )
+        else ...[
+          EchoSegments(
+            labels: [for (final option in options) option.label],
+            semanticLabels: [
+              for (final option in options) '$title，${option.label}',
+            ],
+            selected: selected,
+            onSelected: (index) => select(options[index].value),
+          ),
+          SizedBox(height: context.echoSpacing.xs),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.xs),
+            child: Text(
+              options[selected].description,
+              style: context.echoTypography.metadata,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+const _glassOptions = [
+  _AppearanceOption(EchoGlassMode.adaptive, '自动调节', '自动平衡通透感与流畅度。'),
+  _AppearanceOption(EchoGlassMode.light, '轻量模糊', '轻轻虚化背景，滑动更流畅。'),
+  _AppearanceOption(EchoGlassMode.solid, '纯色', '关闭透明效果，让文字更清晰。'),
+];
+
+const _hapticOptions = [
+  _AppearanceOption(EchoHapticLevel.off, '关闭', '操作时不振动。'),
+  _AppearanceOption(EchoHapticLevel.soft, '轻柔', '只在切歌等关键操作时轻轻一振。'),
+  _AppearanceOption(EchoHapticLevel.standard, '标准', '选择、切歌和拖动到位时轻振。'),
+  _AppearanceOption(EchoHapticLevel.strong, '增强', '切歌和拖动的反馈更明显。'),
+];
+
 const List<_AppearanceOption<EchoPaletteId>> _paletteOptions =
     <_AppearanceOption<EchoPaletteId>>[
-      _AppearanceOption(
-        EchoPaletteId.neutral,
-        '中性灰',
-        'Echo 默认的冷中性壳层',
-      ),
-      _AppearanceOption(
-        EchoPaletteId.warm,
-        '暖砂',
-        '偏暖的纸感底色，适合长时间浏览',
-      ),
-      _AppearanceOption(EchoPaletteId.cool, '墨蓝', '带一点蓝的冷色壳层'),
-      _AppearanceOption(
-        EchoPaletteId.contrast,
-        '高对比',
-        '纯白与纯黑两端，文字对比最强',
-      ),
-      _AppearanceOption(
-        EchoPaletteId.amoled,
-        '纯黑',
-        '深色模式下使用纯黑背景，更省电也更沉浸',
-      ),
+      _AppearanceOption(EchoPaletteId.neutral, '中性灰', '浅色用雾白，深色用墨灰'),
+      _AppearanceOption(EchoPaletteId.warm, '暖砂', '偏暖的纸感底色，适合长时间浏览'),
+      _AppearanceOption(EchoPaletteId.cool, '墨蓝', '偏蓝的冷色背景'),
+      _AppearanceOption(EchoPaletteId.contrast, '高对比', '纯白与纯黑两端，文字对比最强'),
+      _AppearanceOption(EchoPaletteId.amoled, '纯黑', '深色模式下使用纯黑背景，更省电也更沉浸'),
     ];
 
 const List<_AppearanceOption<EchoCornerStyle>> _cornerOptions =
     <_AppearanceOption<EchoCornerStyle>>[
       _AppearanceOption(EchoCornerStyle.sharp, '硬朗', '接近直角，边界最明确'),
-      _AppearanceOption(
-        EchoCornerStyle.standard,
-        '标准',
-        'Echo 默认的 4 / 12 / 16 / 24dp 圆角',
-      ),
+      _AppearanceOption(EchoCornerStyle.standard, '标准', '封面、控件与面板使用不同大小的圆角'),
       _AppearanceOption(EchoCornerStyle.soft, '柔和', '更大的圆角，界面更松弛'),
-      _AppearanceOption(
-        EchoCornerStyle.pill,
-        '胶囊',
-        '按钮、输入框与容器接近胶囊形',
-      ),
+      _AppearanceOption(EchoCornerStyle.pill, '胶囊', '按钮、输入框与容器接近胶囊形'),
     ];
 
 const List<_AppearanceOption<EchoDensity>> _densityOptions =
     <_AppearanceOption<EchoDensity>>[
-      _AppearanceOption(
-        EchoDensity.compact,
-        '紧凑',
-        '更小的留白与行高，一屏容纳更多内容',
-      ),
+      _AppearanceOption(EchoDensity.compact, '紧凑', '更小的留白与行高，一屏容纳更多内容'),
       _AppearanceOption(EchoDensity.standard, '标准', 'Echo 默认的间距节奏'),
-      _AppearanceOption(
-        EchoDensity.comfortable,
-        '宽松',
-        '更大的留白、行高与图标',
-      ),
+      _AppearanceOption(EchoDensity.comfortable, '宽松', '更大的留白、行高与图标'),
     ];
 
 const List<_AppearanceOption<EchoSongRowStyle>> _songRowOptions =
     <_AppearanceOption<EchoSongRowStyle>>[
-      _AppearanceOption(
-        EchoSongRowStyle.minimal,
-        '精简',
-        '隐藏封面，标题与歌手单行显示',
-      ),
+      _AppearanceOption(EchoSongRowStyle.minimal, '精简', '隐藏封面，标题与歌手单行显示'),
       _AppearanceOption(EchoSongRowStyle.standard, '标准', '封面、歌手与时长'),
-      _AppearanceOption(
-        EchoSongRowStyle.detailed,
-        '详细',
-        '在标准之上追加专辑与音质信息',
-      ),
+      _AppearanceOption(EchoSongRowStyle.detailed, '详细', '在标准之上追加专辑与音质信息'),
     ];
 
 /// A single-choice row with an optional live preview next to the radio mark.
@@ -670,28 +901,6 @@ class _PalettePreview extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// One control-shaped chip showing the selected corner language.
-class _RadiusPreview extends StatelessWidget {
-  const _RadiusPreview({required this.style});
-
-  final EchoCornerStyle style;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 36,
-      height: 24,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: context.echoColors.raised,
-          borderRadius: EchoRadii.forStyle(style).control,
-          border: Border.all(color: context.echoColors.controlBoundary),
-        ),
       ),
     );
   }

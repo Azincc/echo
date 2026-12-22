@@ -1,14 +1,38 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassQuality;
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/structured_lyrics.dart';
 import '../../../providers/player_provider.dart';
+
+/// A negative result represents the instrumental lead-in before the first
+/// timed lyric. Preview and full view must agree even after a calibration.
+int lyricIndexAt(
+  StructuredLyrics lyrics,
+  Duration position,
+  int calibrationMs,
+) {
+  if (!lyrics.synced || lyrics.lines.isEmpty) return -1;
+  final ms = position.inMilliseconds - lyrics.offsetMs - calibrationMs;
+  var left = 0;
+  var right = lyrics.lines.length;
+  while (left < right) {
+    final middle = (left + right) >> 1;
+    if ((lyrics.lines[middle].startMs ?? 0) <= ms) {
+      left = middle + 1;
+    } else {
+      right = middle;
+    }
+  }
+  return left - 1;
+}
 
 class _LyricsRenderParts {
   const _LyricsRenderParts(this.primary, [this.secondary]);
@@ -37,13 +61,16 @@ class SyncedLyricsView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final position = ref.watch(
-      playerProvider.select((state) => state.position),
+    // Only changing lines invalidates the viewport and its cached rows.
+    ref.watch(
+      playerProvider.select(
+        (state) => lyricIndexAt(lyrics, state.position, calibrationMs),
+      ),
     );
     return SyncedLyricsSurface(
       lyrics: lyrics,
       calibrationMs: calibrationMs,
-      position: position,
+      position: ref.read(playerProvider).position,
       activePrimaryColor: activePrimaryColor,
       activeSecondaryColor: activeSecondaryColor,
       inactivePrimaryColor: inactivePrimaryColor,
@@ -94,6 +121,7 @@ class SyncedLyricsSurface extends StatefulWidget {
 }
 
 class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
+  static final _depthFilter = ImageFilter.blur(sigmaX: .56, sigmaY: .56);
   static const _edgeFade = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -179,27 +207,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
 
   int get _offsetMs => widget.lyrics.offsetMs + widget.calibrationMs;
 
-  int _findCurrentLineIndex(int currentMs) {
-    final lines = widget.lyrics.lines;
-    if (!widget.lyrics.synced || lines.isEmpty) return 0;
-
-    final offset = _offsetMs;
-    var low = 0;
-    var high = lines.length - 1;
-    var result = 0;
-    while (low <= high) {
-      final middle = (low + high) >> 1;
-      final start = (lines[middle].startMs ?? 0) + offset;
-      if (currentMs >= start) {
-        result = middle;
-        low = middle + 1;
-      } else {
-        high = middle - 1;
-      }
-    }
-    return result;
-  }
-
   _LyricsRenderParts _splitBilingualLine(String raw) {
     final text = raw.trim();
     if (text.isEmpty) return const _LyricsRenderParts('');
@@ -258,7 +265,7 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
       Duration(milliseconds: (startMs + _offsetMs).clamp(0, 1 << 53).toInt());
 
   void _seekLine(int index, Duration target, {bool play = false}) {
-    HapticFeedback.selectionClick();
+    EchoHaptics.play(context, EchoHaptic.selection);
     if (_isUserScrolling) _resumeFollow(index);
     final action = play ? widget.onPlayLine ?? widget.onSeek : widget.onSeek;
     unawaited(action(target));
@@ -268,8 +275,15 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
   Widget build(BuildContext context) {
     final lines = widget.lyrics.lines;
     if (lines.isEmpty) return const SizedBox.shrink();
+    final quality = EchoGlass.qualityOf(context);
+    final blur =
+        quality == GlassQuality.standard || quality == GlassQuality.premium;
 
-    final newIndex = _findCurrentLineIndex(widget.position.inMilliseconds);
+    final newIndex = lyricIndexAt(
+      widget.lyrics,
+      widget.position,
+      widget.calibrationMs,
+    );
     final initialIndex = newIndex.clamp(0, lines.length - 1).toInt();
 
     if (newIndex != _currentIndex) {
@@ -282,6 +296,11 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
       });
     }
 
+    // Move only the fade while browsing. Resizing the list during a drag
+    // would change the line at the centre marker and its seek target.
+    final toolbarInset = _isUserScrolling
+        ? context.echoInteraction.buttonHeight + context.echoSpacing.xs * 2
+        : 0.0;
     return Semantics(
       container: true,
       label: widget.lyrics.synced ? '同步歌词' : '歌词',
@@ -290,7 +309,14 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
         children: [
           ShaderMask(
             blendMode: BlendMode.dstIn,
-            shaderCallback: _edgeFade.createShader,
+            shaderCallback: (bounds) => _edgeFade.createShader(
+              Rect.fromLTRB(
+                bounds.left,
+                bounds.top,
+                bounds.right,
+                bounds.bottom - toolbarInset.clamp(0.0, bounds.height * .36),
+              ),
+            ),
             child: NotificationListener<ScrollNotification>(
               onNotification: _handleScroll,
               child: ScrollablePositionedList.builder(
@@ -303,7 +329,8 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
                   horizontal: context.echoSpacing.md,
                 ),
                 itemCount: lines.length,
-                itemBuilder: _buildLine,
+                itemBuilder: (context, index) =>
+                    _buildLine(context, index, blur),
               ),
             ),
           ),
@@ -331,7 +358,7 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     );
   }
 
-  Widget _buildLine(BuildContext context, int index) {
+  Widget _buildLine(BuildContext context, int index, bool blur) {
     final colors = context.echoColors;
     final activePrimaryColor = widget.activePrimaryColor ?? colors.accent;
     final activeSecondaryColor =
@@ -358,19 +385,39 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
         secondary,
       if (canSeek) '跳转到 $timeLabel',
     ].join('，');
-    final lineContent = _SyncedLyricLineContent(
+    final gap = (index - _currentIndex).abs();
+    final depth =
+        !widget.lyrics.synced ||
+            _currentIndex < 0 ||
+            _isUserScrolling ||
+            context.echoReduceMotion ||
+            MediaQuery.highContrastOf(context)
+        ? 0.0
+        : (gap / 3).clamp(0.0, 1.0);
+    // The text already animates its color. Fold the fade into it rather than
+    // compositing an additional fractional-opacity layer for each row.
+    Color attenuate(Color color) =>
+        color.withValues(alpha: color.a * (1 - depth * .30));
+    // Keep the adjacent pair readable. Only the next two rows on either side
+    // need a filter; the rest of the list and its cache use opacity alone.
+    final soften =
+        blur && depth > 0 && gap >= 2 && gap <= 3 && hasVisibleLyrics;
+    final content = _SyncedLyricLineContent(
       key: ValueKey<String>('lyrics-line-$index'),
       index: index,
       primary: parts.primary,
       secondary: secondary,
       isCurrent: isCurrent,
       showIndicator: isCurrent && hasVisibleLyrics,
-      duration: stateDuration,
+      duration: _isUserScrolling ? Duration.zero : stateDuration,
       activePrimaryColor: activePrimaryColor,
       activeSecondaryColor: activeSecondaryColor,
-      inactivePrimaryColor: inactivePrimaryColor,
-      inactiveSecondaryColor: inactiveSecondaryColor,
+      inactivePrimaryColor: attenuate(inactivePrimaryColor),
+      inactiveSecondaryColor: attenuate(inactiveSecondaryColor),
     );
+    final lineContent = soften
+        ? ImageFiltered(imageFilter: _depthFilter, child: content)
+        : content;
 
     if (!canSeek) {
       return Semantics(
@@ -410,23 +457,28 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
             ? null
             : widget.lyrics.lines[selectedIndex].startMs;
         final target = start == null ? null : _seekTarget(start);
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: context.echoColors.raised,
-            borderRadius: context.echoRadii.pill,
-          ),
+        return EchoGlassSurface(
+          color: context.echoColors.surface,
+          radius: 24,
           child: Wrap(
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: context.echoSpacing.xxs,
+            runSpacing: context.echoSpacing.xxs,
             children: [
               if (target != null && selectedIndex != null)
                 EchoButton.ghost(
+                  pill: true,
                   label: _formatDuration(target),
                   leadingIcon: AppIcons.play,
                   semanticLabel: '播放此行 ${_formatDuration(target)}',
                   onPressed: () => _seekLine(selectedIndex, target, play: true),
                 ),
-              EchoButton.ghost(label: '回到当前', onPressed: _resumeFollow),
+              EchoButton.ghost(
+                pill: true,
+                label: '回到当前行',
+                onPressed: _resumeFollow,
+              ),
             ],
           ),
         );
@@ -471,18 +523,23 @@ class _SyncedLyricLineContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final typography = context.echoTypography;
-    final primaryStyle = typography.headline.copyWith(
-      fontSize: 22,
-      fontWeight: FontWeight.w700,
-      height: 1.20,
-      color: isCurrent ? activePrimaryColor : inactivePrimaryColor,
-    );
-    final secondaryStyle = typography.body.copyWith(
-      fontSize: 15,
-      fontWeight: FontWeight.w500,
-      height: 1.35,
-      color: isCurrent ? activeSecondaryColor : inactiveSecondaryColor,
-    );
+    final base = DefaultTextStyle.of(context).style;
+    final primaryStyle = base
+        .merge(typography.headline)
+        .copyWith(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          height: 1.20,
+          color: isCurrent ? activePrimaryColor : inactivePrimaryColor,
+        );
+    final secondaryStyle = base
+        .merge(typography.body)
+        .copyWith(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          height: 1.35,
+          color: isCurrent ? activeSecondaryColor : inactiveSecondaryColor,
+        );
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -524,7 +581,7 @@ class _SyncedLyricLineContent extends StatelessWidget {
               child: AnimatedScale(
                 duration: duration,
                 curve: context.echoMotion.easeOut,
-                scale: isCurrent ? 1 : 0.82,
+                scale: isCurrent ? 1 : 0.90,
                 alignment: AlignmentDirectional.centerStart.resolve(
                   Directionality.of(context),
                 ),

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -243,7 +242,7 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
       ref.invalidate(recentAlbumsProvider);
       ref.invalidate(frequentAlbumsProvider);
       if (mounted) {
-        if (nextStarred) HapticFeedback.lightImpact();
+        if (nextStarred) EchoHaptics.play(context, EchoHaptic.detent);
         ToastNotifier.show(
           nextStarred ? '已收藏专辑' : '已取消收藏专辑',
           kind: EchoMessageKind.success,

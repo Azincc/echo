@@ -3,7 +3,7 @@ import '../../core/design/tokens/echo_appearance.dart';
 /// 外观个性化设置（持久化到 SharedPreferences）
 ///
 /// 只描述用户的选择，不包含解析后的 token。token 由 `AppTheme` 依据这些
-/// 枚举生成，保证默认组合与现有界面完全一致。
+/// 枚举生成。新字段缺失时沿用默认值，保留已经保存的选项。
 class AppearanceSettings {
   const AppearanceSettings({
     this.cornerStyle = EchoCornerStyle.standard,
@@ -11,6 +11,8 @@ class AppearanceSettings {
     this.palette = EchoPaletteId.neutral,
     this.textScale = 1.0,
     this.songRowStyle = EchoSongRowStyle.standard,
+    this.glassMode = EchoGlassMode.adaptive,
+    this.hapticLevel = EchoHapticLevel.standard,
   });
 
   /// 应用内文字缩放下限与上限（独立于系统字体缩放）。
@@ -27,6 +29,8 @@ class AppearanceSettings {
   final EchoPaletteId palette;
   final double textScale;
   final EchoSongRowStyle songRowStyle;
+  final EchoGlassMode glassMode;
+  final EchoHapticLevel hapticLevel;
 
   /// 是否全部保持出厂默认。
   bool get isDefault =>
@@ -34,10 +38,18 @@ class AppearanceSettings {
       density == EchoDensity.standard &&
       palette == EchoPaletteId.neutral &&
       textScale == 1.0 &&
-      songRowStyle == EchoSongRowStyle.standard;
+      songRowStyle == EchoSongRowStyle.standard &&
+      glassMode == EchoGlassMode.adaptive &&
+      hapticLevel == EchoHapticLevel.standard;
 
   /// 需要挂到主题上的内容偏好。
-  EchoAppearance get appearance => EchoAppearance(songRowStyle: songRowStyle);
+  EchoAppearance get appearance => EchoAppearance(
+    songRowStyle: songRowStyle,
+    glassMode: palette == EchoPaletteId.contrast
+        ? EchoGlassMode.solid
+        : glassMode,
+    hapticLevel: hapticLevel,
+  );
 
   AppearanceSettings copyWith({
     EchoCornerStyle? cornerStyle,
@@ -45,6 +57,8 @@ class AppearanceSettings {
     EchoPaletteId? palette,
     double? textScale,
     EchoSongRowStyle? songRowStyle,
+    EchoGlassMode? glassMode,
+    EchoHapticLevel? hapticLevel,
   }) {
     return AppearanceSettings(
       cornerStyle: cornerStyle ?? this.cornerStyle,
@@ -52,6 +66,8 @@ class AppearanceSettings {
       palette: palette ?? this.palette,
       textScale: textScale ?? this.textScale,
       songRowStyle: songRowStyle ?? this.songRowStyle,
+      glassMode: glassMode ?? this.glassMode,
+      hapticLevel: hapticLevel ?? this.hapticLevel,
     );
   }
 
@@ -62,6 +78,8 @@ class AppearanceSettings {
       'palette': palette.name,
       'textScale': textScale,
       'songRowStyle': songRowStyle.name,
+      'glassMode': glassMode.name,
+      'hapticLevel': hapticLevel.name,
     };
   }
 
@@ -88,6 +106,16 @@ class AppearanceSettings {
         EchoPaletteId.neutral,
       ),
       textScale: normalizeTextScale(parsedScale),
+      glassMode: _enumByName(
+        EchoGlassMode.values,
+        json['glassMode'],
+        EchoGlassMode.adaptive,
+      ),
+      hapticLevel: _enumByName(
+        EchoHapticLevel.values,
+        json['hapticLevel'],
+        EchoHapticLevel.standard,
+      ),
       songRowStyle: _enumByName(
         EchoSongRowStyle.values,
         json['songRowStyle'],
@@ -111,10 +139,19 @@ class AppearanceSettings {
         other.density == density &&
         other.palette == palette &&
         other.textScale == textScale &&
-        other.songRowStyle == songRowStyle;
+        other.songRowStyle == songRowStyle &&
+        other.glassMode == glassMode &&
+        other.hapticLevel == hapticLevel;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(cornerStyle, density, palette, textScale, songRowStyle);
+  int get hashCode => Object.hash(
+    cornerStyle,
+    density,
+    palette,
+    textScale,
+    songRowStyle,
+    glassMode,
+    hapticLevel,
+  );
 }

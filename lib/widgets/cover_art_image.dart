@@ -64,6 +64,9 @@ class CoverArtImage extends ConsumerWidget {
   final String? semanticLabel;
   final Object? heroTag;
 
+  /// Blend the first decoded detail frame over the shared Hero thumbnail.
+  final bool fadeFromThumbnail;
+
   const CoverArtImage({
     super.key,
     required this.coverArtId,
@@ -72,6 +75,7 @@ class CoverArtImage extends ConsumerWidget {
     this.fit = BoxFit.cover,
     this.semanticLabel,
     this.heroTag,
+    this.fadeFromThumbnail = false,
   });
 
   @override
@@ -179,11 +183,35 @@ class CoverArtImage extends ConsumerWidget {
           if (!loading) preview?.remember(rendition, image);
           final upgrading =
               !loading && preview != null && preview.source != rendition;
+          final thumbnail = upgrading && fadeFromThumbnail
+              ? preview.image
+              : null;
           return Semantics(
             image: true,
             label: semanticLabel ?? '专辑封面',
             excludeSemantics: true,
-            child: synchronous || upgrading
+            child: thumbnail != null && !context.echoReduceMotion
+                ? TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: context.echoMotion.resolve(
+                      context,
+                      context.echoMotion.feedback,
+                    ),
+                    child: image,
+                    builder: (context, opacity, child) {
+                      if (opacity == 1) return child!;
+                      return Stack(
+                        fit: StackFit.passthrough,
+                        children: [
+                          Positioned.fill(
+                            child: RawImage(image: thumbnail, fit: fit),
+                          ),
+                          Opacity(opacity: opacity, child: child),
+                        ],
+                      );
+                    },
+                  )
+                : synchronous || upgrading
                 ? image
                 : EchoContentReveal(
                     fadeOnly: true,

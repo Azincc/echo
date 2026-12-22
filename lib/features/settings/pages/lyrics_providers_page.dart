@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -69,7 +68,7 @@ class _LyricsProvidersPageState extends ConsumerState<LyricsProvidersPage> {
         ),
       ),
       itemCount: currentConfigs.length,
-      onReorderStart: (_) => HapticFeedback.selectionClick(),
+      onReorderStart: (_) => EchoHaptics.play(context, EchoHaptic.pickup),
       proxyDecorator: (child, index, animation) => EchoSurface(
         level: EchoSurfaceLevel.raised,
         borderRadius: context.echoRadii.control,

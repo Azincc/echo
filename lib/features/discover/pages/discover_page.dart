@@ -98,20 +98,25 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             EchoPageHeader(
               title: '音乐流',
               primaryAction: const ServerConnectionPill(),
+              inlinePrimaryAction: !layout.libraryMerged,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
+                spacing: context.echoSpacing.xs,
                 children: [
-                  EchoIconButton(
-                    icon: AppIcons.search,
-                    label: '搜索音乐库',
-                    onPressed: () => Navigator.of(context).push<void>(
-                      EchoPageRoute<void>(
-                        context: context,
-                        builder: (_) => const SearchPage(),
+                  if (!context.echoHasDockSearch)
+                    EchoIconButton(
+                      glass: true,
+                      icon: AppIcons.search,
+                      label: '搜索音乐库',
+                      onPressed: () => Navigator.of(context).push<void>(
+                        EchoPageRoute<void>(
+                          context: context,
+                          builder: (_) => const SearchPage(),
+                        ),
                       ),
                     ),
-                  ),
                   EchoIconButton(
+                    glass: true,
                     icon: AppIcons.tune,
                     label: '编辑首页',
                     onPressed: ready ? _startEditing : null,
@@ -265,18 +270,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           preview: preview,
         );
       case HomeSection.newestAlbums:
-        header = const EchoSectionHeader(
-          title: '最近入库',
-          description: '刚加入音乐库的专辑。',
-        );
+        header = const EchoSectionHeader(title: '最近入库');
         content = NewestAlbumsSection(
           display: displayFor(HomeFeed.newestAlbums),
         );
       case HomeSection.frequentAlbums:
-        header = const EchoSectionHeader(
-          title: '常听专辑',
-          description: '你最近反复回到的声音。',
-        );
+        header = const EchoSectionHeader(title: '常听专辑');
         content = FrequentAlbumsSection(
           display: displayFor(HomeFeed.frequentAlbums),
         );
@@ -340,72 +339,57 @@ class _RecentSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!preview)
-          EchoSectionHeader(
-            title: '最近播放',
-            trailing: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: context.echoColors.raised,
-                    borderRadius: context.echoRadii.pill,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final showSongs in [false, true])
-                        EchoPressable(
-                          semanticLabel: showSongs ? '最近单曲' : '最近专辑',
-                          selected: showSongs == songs,
-                          onPressed: () => ref
-                              .read(homeLayoutProvider.notifier)
-                              .setRecentSongs(showSongs),
-                          child: Container(
-                            constraints: BoxConstraints(
-                              minWidth:
-                                  context.echoInteraction.minimumTouchTarget,
-                              minHeight:
-                                  context.echoInteraction.minimumTouchTarget,
-                            ),
-                            decoration: BoxDecoration(
-                              borderRadius: context.echoRadii.pill,
-                              color: showSongs == songs
-                                  ? context.echoColors.accent.withValues(
-                                      alpha: .14,
-                                    )
-                                  : null,
-                            ),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: context.echoSpacing.sm,
-                            ),
-                            child: Center(
-                              widthFactor: 1,
-                              heightFactor: 1,
-                              child: Text(
-                                showSongs ? '单曲' : '专辑',
-                                style: context.echoTypography.label.copyWith(
-                                  color: showSongs == songs
-                                      ? context.echoColors.accent
-                                      : context.echoColors.muted,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                EchoButton.ghost(
-                  label: '单曲历史',
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: context.echoSpacing.sm,
+            runSpacing: context.echoSpacing.xs,
+            children: [
+              Semantics(
+                header: true,
+                child: EchoPressable(
+                  semanticLabel: '最近播放，查看单曲历史',
                   onPressed: () => Navigator.of(context).push<void>(
                     EchoPageRoute<void>(
                       context: context,
                       builder: (_) => const SongHistoryPage(),
                     ),
                   ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '最近播放',
+                          style: context.echoTypography.headline,
+                        ),
+                      ),
+                      Icon(
+                        AppIcons.chevronRight,
+                        size: 22,
+                        color: context.echoColors.muted,
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
+              ),
+              SizedBox(
+                width:
+                    132 *
+                    MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
+                child: EchoSegments(
+                  labels: const ['专辑', '单曲'],
+                  semanticLabels: const ['最近专辑', '最近单曲'],
+                  selected: songs ? 1 : 0,
+                  onSelected: (index) {
+                    EchoHaptics.play(context, EchoHaptic.selection);
+                    ref
+                        .read(homeLayoutProvider.notifier)
+                        .setRecentSongs(index == 1);
+                  },
+                ),
+              ),
+            ],
           ),
         if (!preview) SizedBox(height: context.echoSpacing.sm),
         if (!songs)
@@ -439,7 +423,7 @@ class _RecentSection extends ConsumerWidget {
                               .playQueue(
                                 items,
                                 startIndex: index,
-                                sourceLabel: '单曲历史',
+                                sourceLabel: HomeSection.recentAlbums.label,
                               ),
                           onOpenActions: () => showSongOptionsSheet(
                             context: context,
@@ -525,10 +509,13 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
     final loadFailed = random && ref.watch(randomSongsLoadFailedProvider);
     final loadedSongs = randomSongsAsync.valueOrNull;
     final isAlbum = mix.kind == MixKind.album;
-    final label = isAlbum ? loadedSongs?.firstOrNull?.album : mix.seed?.title;
-    final sourceLabel = random
-        ? '随心听'
-        : '${mix.kind.label}${label == null ? '' : ' · $label'}';
+    final label = (isAlbum ? loadedSongs?.firstOrNull?.album : mix.seed?.title)
+        ?.trim();
+    final sourceLabel = [
+      HomeSection.randomSongs.label,
+      if (!random) mix.kind.label,
+      if (label != null && label.isNotEmpty) label,
+    ].join(' · ');
     void play(int index) {
       if (loadedSongs == null || loadedSongs.isEmpty) return;
       ref
@@ -633,76 +620,94 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
     );
 
     if (widget.preview) return content;
-    return DecoratedBox(
+    final spacing = context.echoSpacing;
+    return Column(
       key: const Key('discover-random-mix'),
-      decoration: BoxDecoration(
-        color: context.echoColors.surface,
-        borderRadius: context.echoRadii.surface,
-        border: Border.all(color: context.echoColors.divider),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(context.echoSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: context.echoSpacing.sm,
-                runSpacing: context.echoSpacing.xs,
-                children: [
-                  Semantics(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: spacing.xs,
+          runSpacing: spacing.xs,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Semantics(
                     header: true,
                     child: Text('随心听', style: context.echoTypography.headline),
                   ),
-                  EchoButton.primary(
-                    label: '立即播放',
-                    semanticLabel: '播放随心听',
-                    leadingIcon: isAlbum ? AppIcons.play : AppIcons.shuffle,
-                    onPressed: loadedSongs == null || loadedSongs.isEmpty
+                ),
+                SizedBox(width: spacing.xs),
+                EchoGlassOrb(
+                  label: '播放随心听',
+                  icon: AppIcons.play,
+                  haptic: EchoHaptic.detent,
+                  onPressed: loadedSongs == null || loadedSongs.isEmpty
+                      ? null
+                      : () => play(0),
+                ),
+              ],
+            ),
+            EchoGlassSurface(
+              color: context.echoColors.surface,
+              radius: 24,
+              clip: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: EchoButton.ghost(
+                      pill: true,
+                      label: mix.kind.label,
+                      semanticLabel: '选择随心听：${mix.kind.label}',
+                      trailingIcon: AppIcons.chevronDown,
+                      onPressed: () => _chooseMix(mix),
+                    ),
+                  ),
+                  SizedBox(
+                    height: 18,
+                    child: VerticalDivider(
+                      width: spacing.xs,
+                      color: context.echoColors.divider,
+                    ),
+                  ),
+                  EchoIconButton(
+                    icon: AppIcons.refresh,
+                    label: '换一批',
+                    onPressed: randomSongsAsync.isLoading
                         ? null
-                        : () => play(0),
+                        : () {
+                            EchoHaptics.play(context, EchoHaptic.control);
+                            setState(() => _expanded = false);
+                            ref.invalidate(source);
+                          },
                   ),
                 ],
               ),
             ),
-            if (label != null)
-              Text(
-                label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: context.echoTypography.body.copyWith(
-                  color: context.echoColors.muted,
-                ),
-              ),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                EchoButton.ghost(
-                  label: mix.kind.label,
-                  semanticLabel: '选择随心听：${mix.kind.label}',
-                  trailingIcon: AppIcons.chevronDown,
-                  onPressed: () => _chooseMix(mix),
-                ),
-                EchoButton.ghost(
-                  label: '换一批',
-                  leadingIcon: AppIcons.refresh,
-                  onPressed: randomSongsAsync.isLoading
-                      ? null
-                      : () {
-                          setState(() => _expanded = false);
-                          ref.invalidate(source);
-                        },
-                ),
-              ],
-            ),
-            SizedBox(height: context.echoSpacing.xs),
-            content,
           ],
         ),
-      ),
+        if (label != null && label.isNotEmpty)
+          Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: context.echoTypography.body.copyWith(
+              color: context.echoColors.muted,
+            ),
+          ),
+        SizedBox(height: spacing.sm),
+        EchoCanvasGroup(
+          padding: EdgeInsets.symmetric(
+            horizontal: spacing.sm,
+            vertical: spacing.xs,
+          ),
+          child: content,
+        ),
+      ],
     );
   }
 }
@@ -723,7 +728,7 @@ class RecentAlbumsSection extends ConsumerWidget {
       emptyDescription: '播放过的专辑会出现在这里，方便再次打开。',
       errorTitle: '最近播放加载失败',
       onRetry: () => ref.invalidate(recentAlbumsProvider),
-      feed: HomeFeed.recentAlbums,
+      section: HomeSection.recentAlbums,
       display: display,
     );
   }
@@ -745,7 +750,7 @@ class FrequentAlbumsSection extends ConsumerWidget {
       emptyDescription: '持续聆听后，这里会整理经常播放的专辑。',
       errorTitle: '常听专辑加载失败',
       onRetry: () => ref.invalidate(frequentAlbumsProvider),
-      feed: HomeFeed.frequentAlbums,
+      section: HomeSection.frequentAlbums,
       display: display,
     );
   }
@@ -767,7 +772,7 @@ class NewestAlbumsSection extends ConsumerWidget {
       emptyDescription: '新加入音乐库的专辑会按时间显示在这里。',
       errorTitle: '最近入库加载失败',
       onRetry: () => ref.invalidate(newestAlbumsProvider),
-      feed: HomeFeed.newestAlbums,
+      section: HomeSection.newestAlbums,
       display: display,
     );
   }
@@ -781,7 +786,7 @@ class _AlbumAsyncSection extends StatelessWidget {
     required this.emptyDescription,
     required this.errorTitle,
     required this.onRetry,
-    required this.feed,
+    required this.section,
     required this.display,
   });
 
@@ -791,7 +796,7 @@ class _AlbumAsyncSection extends StatelessWidget {
   final String emptyDescription;
   final String errorTitle;
   final VoidCallback onRetry;
-  final HomeFeed feed;
+  final HomeSection section;
   final HomeDisplay display;
 
   @override
@@ -811,6 +816,7 @@ class _AlbumAsyncSection extends StatelessWidget {
         return switch (display.style) {
           HomeStyle.spotlight => DiscoverRecentAlbumRail(
             albums: albums,
+            sectionLabel: section.label,
             heroTagFor: _coverTag,
             onAlbumPressed: (album) => _openAlbum(context, album),
           ),
@@ -853,7 +859,7 @@ class _AlbumAsyncSection extends StatelessWidget {
   }
 
   // Two shelves may now share both a style and an album.
-  String _coverTag(Album album) => 'discover-${feed.name}-album-${album.id}';
+  String _coverTag(Album album) => 'discover-${section.name}-album-${album.id}';
 
   void _openAlbum(BuildContext context, Album album) {
     Navigator.of(context).push<void>(

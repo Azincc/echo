@@ -50,6 +50,10 @@ class EchoScaffold extends StatelessWidget {
   }
 }
 
+/// Leading and single trailing icons are matching glass orbs. Two or more
+/// trailing actions share one glass capsule with bare circular hit targets.
+/// Text actions keep their label in a pill. On small screens the action row
+/// can move below the title rather than shrinking the 48dp targets.
 class EchoTopBar extends StatelessWidget {
   const EchoTopBar({
     super.key,
@@ -84,6 +88,7 @@ class EchoTopBar extends StatelessWidget {
       leading: EchoIconButton(
         icon: AppIcons.back,
         label: '返回',
+        iconSize: 20,
         onPressed: () => Navigator.maybePop(context),
       ),
       actions: actions,
@@ -95,9 +100,34 @@ class EchoTopBar extends StatelessWidget {
     final spacing = context.echoSpacing;
     final colors = context.echoColors;
 
+    final target = context.echoInteraction.minimumTouchTarget;
+    final heading = Expanded(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child:
+                titleWidget ??
+                Text(title, style: context.echoTypography.headline),
+          ),
+          if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+            SizedBox(height: spacing.xxs),
+            Text(
+              subtitle!,
+              style: context.echoTypography.metadata.copyWith(
+                color: colors.muted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    final controls = EchoHeaderActions(actions: actions);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.canvas,
+        color: Colors.transparent,
         border: showDivider
             ? Border(bottom: BorderSide(color: colors.divider))
             : null,
@@ -108,47 +138,44 @@ class EchoTopBar extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 64),
           child: Padding(
             padding: EdgeInsetsDirectional.fromSTEB(
-              leading == null ? spacing.md : spacing.xs,
+              leading == null ? spacing.md : spacing.sm,
               spacing.xs,
-              actions.isEmpty ? spacing.md : spacing.xs,
+              actions.isEmpty ? spacing.md : spacing.sm,
               spacing.xs,
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                if (leading != null) ...<Widget>[
-                  leading!,
-                  SizedBox(width: spacing.xs),
-                ],
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Semantics(
-                        header: true,
-                        child:
-                            titleWidget ??
-                            Text(title, style: context.echoTypography.headline),
-                      ),
-                      if (subtitle != null &&
-                          subtitle!.trim().isNotEmpty) ...<Widget>[
-                        SizedBox(height: spacing.xxs),
-                        Text(
-                          subtitle!,
-                          style: context.echoTypography.metadata.copyWith(
-                            color: colors.muted,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (actions.isNotEmpty) ...<Widget>[
-                  SizedBox(width: spacing.xs),
-                  ...actions,
-                ],
-              ],
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                final buttons =
+                    actions.length * target +
+                    (actions.length - 1) * spacing.xxs;
+                final remaining =
+                    bounds.maxWidth -
+                    buttons -
+                    spacing.xs -
+                    (leading == null ? 0 : target + spacing.xs);
+                final titleFloor = MediaQuery.textScalerOf(
+                  context,
+                ).scale(context.echoTypography.headline.fontSize! * 2.5);
+                final stack = actions.length > 1 && remaining < titleFloor;
+                final row = Row(
+                  spacing: spacing.xs,
+                  children: [
+                    if (leading != null) EchoHeaderActions(actions: [leading!]),
+                    heading,
+                    if (actions.isNotEmpty && !stack) controls,
+                  ],
+                );
+                if (!stack) return row;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    row,
+                    SizedBox(height: spacing.xxs),
+                    controls,
+                  ],
+                );
+              },
             ),
           ),
         ),

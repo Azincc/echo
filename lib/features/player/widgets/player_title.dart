@@ -32,7 +32,7 @@ class PlayerTitle extends Text {
         final height = painter.height;
         painter.dispose();
         if (!overflows) return stillTitle;
-        if (context.echoReduceMotion || !TickerMode.of(context)) {
+        if (context.echoReduceMotion || !TickerMode.valuesOf(context).enabled) {
           return SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             primary: false,
@@ -89,21 +89,58 @@ class _ScrollingTitleState extends State<_ScrollingTitle> {
   @override
   Widget build(BuildContext context) {
     if (!_scroll) {
-      return Text(
-        widget.title,
-        style: widget.style,
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.clip,
+      return _FadeEdges(
+        leading: false,
+        child: Text(
+          widget.title,
+          style: widget.style,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.clip,
+        ),
       );
     }
-    return Marquee(
-      text: widget.title,
-      style: widget.style,
-      textDirection: Directionality.of(context),
-      velocity: 28,
-      blankSpace: context.echoSpacing.xl,
-      numberOfRounds: 1,
+    return _FadeEdges(
+      child: Marquee(
+        text: widget.title,
+        style: widget.style,
+        textDirection: Directionality.of(context),
+        velocity: 22,
+        blankSpace: context.echoSpacing.xl,
+        numberOfRounds: 1,
+        onDone: () {
+          if (mounted) setState(() => _scroll = false);
+        },
+      ),
+    );
+  }
+}
+
+class _FadeEdges extends StatelessWidget {
+  const _FadeEdges({required this.child, this.leading = true});
+  final Widget child;
+  final bool leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final direction = Directionality.of(context);
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        final edge = (15 / bounds.width).clamp(0.0, .18);
+        return LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: [
+            leading ? Colors.transparent : Colors.white,
+            Colors.white,
+            Colors.white,
+            Colors.transparent,
+          ],
+          stops: [0, edge, 1 - edge, 1],
+        ).createShader(bounds, textDirection: direction);
+      },
+      child: child,
     );
   }
 }

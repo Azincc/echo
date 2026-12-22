@@ -219,6 +219,53 @@ Future<void> _finishRemoval(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('360dp playlist keeps all four header actions in one capsule', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      size: const Size(360, 800),
+      playlistRepository: _RecordingPlaylistRepository(),
+      home: const EchoGlassHost(
+        child: PlaylistDetailPage(playlistId: _playlistId),
+      ),
+    );
+    final bar = find.byType(EchoTopBar);
+    final group = find.descendant(
+      of: bar,
+      matching: find.byType(EchoGlassSurface),
+    );
+    expect(group, findsOneWidget);
+    expect(
+      find.descendant(of: bar, matching: find.byType(EchoGlassOrb)),
+      findsOneWidget,
+    );
+    final actions = find.descendant(
+      of: group,
+      matching: find.byType(EchoIconButton),
+    );
+    expect(actions, findsNWidgets(4));
+    final title = tester.getRect(
+      find.descendant(of: bar, matching: find.text('歌单')),
+    );
+    final back = tester.getRect(find.bySemanticsLabel('返回'));
+    expect(title.left, greaterThan(back.right));
+    expect(title.right, lessThan(tester.getRect(group).left));
+    for (var i = 0; i < 4; i++) {
+      final rect = tester.getRect(actions.at(i));
+      expect(rect.size, const Size.square(48));
+      expect(rect.center.dy, closeTo(back.center.dy, .1));
+      expect(rect.right, lessThanOrEqualTo(360));
+      if (i > 0) {
+        expect(
+          rect.left - tester.getRect(actions.at(i - 1)).right,
+          greaterThanOrEqualTo(4),
+        );
+      }
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('playlist detail reuses the list mosaic and follows edits', (
     tester,
   ) async {

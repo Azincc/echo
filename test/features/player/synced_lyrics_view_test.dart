@@ -4,6 +4,8 @@ import 'package:echoes/data/models/structured_lyrics.dart';
 import 'package:echoes/features/player/widgets/synced_lyrics_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassAdaptiveScope, GlassQuality;
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 void main() {
@@ -22,6 +24,7 @@ void main() {
     required Future<void> Function(Duration) onSeek,
     double textScale = 1,
     bool disableAnimations = true,
+    GlassQuality? quality,
     StructuredLyrics? subjectLyrics,
     int calibrationMs = 0,
     TextDirection textDirection = TextDirection.ltr,
@@ -35,7 +38,14 @@ void main() {
             textScaler: TextScaler.linear(textScale),
             disableAnimations: disableAnimations,
           ),
-          child: child!,
+          child: quality == null
+              ? child!
+              : GlassAdaptiveScope(
+                  minQuality: quality,
+                  maxQuality: quality,
+                  initialQuality: quality,
+                  child: child!,
+                ),
         );
       },
       home: Directionality(
@@ -149,8 +159,70 @@ void main() {
     );
     expect(mask, findsOneWidget);
     expect(tester.widget<ShaderMask>(mask).blendMode, BlendMode.dstIn);
-    expect(find.byType(ImageFiltered), findsNothing);
+    final visibleBlur = find.byWidgetPredicate(
+      (w) => w is ImageFiltered && w.enabled,
+    );
+    expect(visibleBlur, findsNothing);
+    await tester.pumpWidget(
+      buildSubject(
+        position: const Duration(seconds: 2),
+        disableAnimations: false,
+        quality: GlassQuality.standard,
+        onSeek: (_) async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.ancestor(of: find.text('Current line'), matching: visibleBlur),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: find.text('Opening line'), matching: visibleBlur),
+      findsOneWidget,
+    );
   });
+
+  testWidgets(
+    'lyric blur stays bounded and stops immediately during browsing',
+    (tester) async {
+      final longLyrics = StructuredLyrics(
+        synced: true,
+        lines: [
+          for (var i = 0; i < 200; i++)
+            LyricsLine(startMs: i * 1000, value: 'Line $i'),
+        ],
+      );
+      Future<void> display(GlassQuality quality) async {
+        await tester.pumpWidget(
+          buildSubject(
+            position: const Duration(seconds: 100),
+            disableAnimations: false,
+            subjectLyrics: longLyrics,
+            quality: quality,
+            onSeek: (_) async {},
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final filters = find.descendant(
+        of: find.byType(ScrollablePositionedList),
+        matching: find.byType(ImageFiltered),
+      );
+      await display(GlassQuality.minimal);
+      expect(filters, findsNothing);
+      await display(GlassQuality.standard);
+      expect(filters, findsNWidgets(4));
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byType(ScrollablePositionedList)),
+      );
+      await drag.moveBy(const Offset(0, -60));
+      await tester.pump();
+      expect(filters, findsNothing);
+      await drag.cancel();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('invisible current lines do not show the emphasis rail', (
     tester,
@@ -340,7 +412,7 @@ void main() {
     }
 
     expect(lineScale(1), 1);
-    expect(lineScale(2), closeTo(0.82, 0.001));
+    expect(lineScale(2), closeTo(0.90, 0.001));
     position.value = const Duration(milliseconds: 2500);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 110));
@@ -356,8 +428,8 @@ void main() {
     expect(becomingCurrent.fontSize, 22);
     expect(becomingInactive.fontSize, 22);
     expect(becomingInactive.color, isNot(initialColor));
-    expect(lineScale(1), inExclusiveRange(0.82, 1));
-    expect(lineScale(2), inExclusiveRange(0.82, 1));
+    expect(lineScale(1), inExclusiveRange(0.90, 1));
+    expect(lineScale(2), inExclusiveRange(0.90, 1));
     expect(tester.getSize(row).height, initialHeight);
 
     await tester.pump(const Duration(milliseconds: 110));
@@ -375,7 +447,7 @@ void main() {
       ).fontSize,
       22,
     );
-    expect(lineScale(1), closeTo(0.82, 0.001));
+    expect(lineScale(1), closeTo(0.90, 0.001));
     expect(lineScale(2), 1);
     expect(tester.getSize(row).height, initialHeight);
   });
@@ -426,6 +498,10 @@ void main() {
       );
       await tester.drag(list, const Offset(0, -180));
       await tester.pumpAndSettle();
+      expect(
+        find.byWidgetPredicate((w) => w is ImageFiltered && w.enabled),
+        findsNothing,
+      );
       final pausedOffset = tester
           .state<ScrollableState>(scrollable)
           .position
@@ -440,7 +516,7 @@ void main() {
       );
 
       await tester.pump(const Duration(seconds: 3));
-      expect(find.text('回到当前'), findsOneWidget);
+      expect(find.text('回到当前行'), findsOneWidget);
       expect(
         tester.state<ScrollableState>(scrollable).position.pixels,
         closeTo(pausedOffset, 0.5),
@@ -451,13 +527,13 @@ void main() {
         tester.state<ScrollableState>(scrollable).position.pixels,
         isNot(closeTo(pausedOffset, 0.5)),
       );
-      expect(find.text('回到当前'), findsNothing);
+      expect(find.text('回到当前行'), findsNothing);
 
       await tester.drag(list, const Offset(0, 120));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('回到当前'));
+      await tester.tap(find.text('回到当前行'));
       await tester.pumpAndSettle();
-      expect(find.text('回到当前'), findsNothing);
+      expect(find.text('回到当前行'), findsNothing);
       expect(playedLines, isEmpty);
 
       await tester.drag(list, const Offset(0, 160));
@@ -468,7 +544,7 @@ void main() {
       await tester.tap(playLine);
       await tester.pumpAndSettle();
       expect(playedLines, [Duration(seconds: seconds)]);
-      expect(find.text('回到当前'), findsNothing);
+      expect(find.text('回到当前行'), findsNothing);
     },
   );
 }

@@ -45,7 +45,7 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
   bool _startAcceptedInCurrentTurn = false;
   AnimationStatusListener? _userGestureSettleListener;
   _EchoBackGestureObserver? _backGestureObserver;
-  ValueListenable<bool>? _tickerModeNotifier;
+  ValueListenable<TickerModeData>? _tickerModeNotifier;
   Animation<double>? _parentSecondaryAnimation;
 
   // Keep Android's commit fade on the outgoing page while the Navigator
@@ -66,7 +66,7 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
     final nav = navigator;
     if (nav != null && nav.mounted) {
       if (_tickerModeNotifier == null) {
-        final notifier = TickerMode.getNotifier(nav.context);
+        final notifier = TickerMode.getValuesNotifier(nav.context);
         _tickerModeNotifier = notifier;
         notifier.addListener(_handleTickerModeChanged);
       }
@@ -158,7 +158,7 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
   }
 
   void _handleTickerModeChanged() {
-    if (_tickerModeNotifier?.value ?? true) return;
+    if (_tickerModeNotifier?.value.enabled ?? true) return;
     _recoverOrphanedBackGesture(snapImmediately: true);
   }
 
@@ -437,7 +437,7 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
     final context = nav.context;
     final parent = ModalRoute.of(context);
     // Android delivers the gesture to observers on retained branch navigators too.
-    return TickerMode.getNotifier(context).value &&
+    return TickerMode.getValuesNotifier(context).value.enabled &&
         (parent == null ||
             (parent.isCurrent && !parent.willHandlePopInternally));
   }
@@ -452,11 +452,17 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    // The platform builder owns the incoming page and the interactive gesture.
-    // Only replace its outgoing animation with Echo's smaller parallax.
+    // Delay the Android fade until the previous page's labels are gone.
+    // Interactive back and iOS keep the platform's exact gesture progress.
+    final entering =
+        Theme.of(context).platform == TargetPlatform.android &&
+            !context.echoReduceMotion &&
+            !popGestureInProgress
+        ? animation.drive(CurveTween(curve: const Interval(.18, 1)))
+        : animation;
     return super.buildTransitions(
       context,
-      animation,
+      entering,
       kAlwaysDismissedAnimation,
       _coveredPageTransition(
         context,
@@ -477,6 +483,50 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
   ) {
     final content = child ?? const SizedBox.shrink();
     if (context.echoReduceMotion) return content;
+    // Android fades the incoming page. Fade the outgoing text into the
+    // canvas first, while retaining Echo's shorter parallax and a fully
+    // visible destination during an interactive predictive-back gesture.
+    if (Theme.of(context).platform == TargetPlatform.android) {
+      return ColoredBox(
+        color: context.echoColors.canvas,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: Navigator.of(context).userGestureInProgressNotifier,
+          child: SlideTransition(
+            position: secondaryAnimation.drive(
+              Tween<Offset>(begin: Offset.zero, end: const Offset(-.025, 0)),
+            ),
+            textDirection: Directionality.of(context),
+            child: content,
+          ),
+          builder: (context, interactive, page) => DualTransitionBuilder(
+            animation: ReverseAnimation(secondaryAnimation),
+            forwardBuilder: (context, reveal, child) => FadeTransition(
+              opacity: interactive
+                  ? kAlwaysCompleteAnimation
+                  : reveal.drive(
+                      CurveTween(
+                        curve: const Interval(.22, .82, curve: Curves.easeOut),
+                      ),
+                    ),
+              child: child,
+            ),
+            reverseBuilder: (context, cover, child) => FadeTransition(
+              opacity: interactive
+                  ? kAlwaysCompleteAnimation
+                  : ReverseAnimation(
+                      cover.drive(
+                        CurveTween(
+                          curve: const Interval(0, .18, curve: Curves.easeOut),
+                        ),
+                      ),
+                    ),
+              child: child,
+            ),
+            child: page,
+          ),
+        ),
+      );
+    }
     return SlideTransition(
       position: secondaryAnimation.drive(
         Tween<Offset>(begin: Offset.zero, end: const Offset(-0.025, 0)),

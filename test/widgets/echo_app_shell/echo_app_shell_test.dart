@@ -68,6 +68,54 @@ void main() {
       expect(_verticalShellDividers, findsNothing);
     });
 
+    testWidgets(
+      'wide rails expose search once and keep the merged header reachable',
+      (tester) async {
+        var opened = 0;
+        for (final width in [680.0, 1024.0]) {
+          await _pumpShell(
+            tester,
+            size: Size(width, 800),
+            onSearch: () => opened++,
+          );
+          expect(tester.element(_content).echoHasDockSearch, isTrue);
+          final search = find.bySemanticsLabel('搜索音乐库');
+          expect(search, findsOneWidget);
+          await tester.tap(search);
+          await tester.pump();
+        }
+        expect(opened, 2);
+        await _pumpShell(
+          tester,
+          size: const Size(1024, 800),
+          showNavigation: false,
+          onSearch: () => opened++,
+        );
+        expect(tester.element(_content).echoHasDockSearch, isFalse);
+        expect(find.bySemanticsLabel('搜索音乐库'), findsNothing);
+      },
+    );
+
+    testWidgets('merged player fades the list only while it covers the page', (
+      tester,
+    ) async {
+      for (final visible in [true, false]) {
+        await _pumpShell(
+          tester,
+          size: const Size(390, 800),
+          showNavigation: false,
+          showMiniPlayer: visible,
+          bottomSafeArea: 24,
+        );
+        final edge = find.ancestor(
+          of: _content,
+          matching: find.byType(ShaderMask),
+        );
+        expect(edge, visible ? findsOneWidget : findsNothing);
+        expect(tester.element(_content).echoHasDockSearch, isFalse);
+      }
+    });
+
     testWidgets('destinations expose selected semantics and 48dp targets', (
       tester,
     ) async {
@@ -423,7 +471,6 @@ void main() {
           onTogglePlayPause: () async {},
           onPrevious: () async {},
           onNext: () async {},
-          onSeek: (_) async {},
           onOpenActions: () {},
         ),
       );
@@ -432,15 +479,13 @@ void main() {
       final surface = find.byKey(const Key('mini-player-surface'));
       final surfaceRect = tester.getRect(surface);
       final navigationRect = tester.getRect(_compactNavigation);
-      final progressRect = tester.getRect(
-        find.byKey(const Key('mini-player-progress')),
-      );
-
       expect(surfaceRect.width, 296);
       expect(surfaceRect.height, MiniPlayer.height);
       expect(navigationRect.top - surfaceRect.bottom, 4);
-      expect(progressRect.left, surfaceRect.left);
-      expect(progressRect.bottom, surfaceRect.bottom);
+      expect(
+        find.descendant(of: surface, matching: find.byType(EchoProgressBar)),
+        findsNothing,
+      );
     });
 
     testWidgets(
@@ -507,13 +552,14 @@ void main() {
         disableAnimations: true,
       );
 
-      final animatedSize = tester.widget<AnimatedSize>(
+      expect(
         find.descendant(
           of: _miniPlayerSlot,
           matching: find.byType(AnimatedSize),
         ),
+        findsNothing,
       );
-      expect(animatedSize.duration, Duration.zero);
+      expect(tester.getSize(_miniPlayerSlot).height, greaterThan(0));
       expect(
         tester.widget<AnimatedOpacity>(_compactSelectionIndicator(0)).duration,
         Duration.zero,
@@ -559,6 +605,8 @@ Future<void> _pumpShell(
   double textScale = 1,
   double bottomSafeArea = 0,
   bool showMiniPlayer = false,
+  bool showNavigation = true,
+  VoidCallback? onSearch,
   bool disableAnimations = false,
   EchoNetworkStatus networkStatus = EchoNetworkStatus.online,
   int selectedBranchIndex = 0,
@@ -584,6 +632,8 @@ Future<void> _pumpShell(
           ),
           child: EchoAppShell(
             destinations: _destinations,
+            showNavigation: showNavigation,
+            onSearch: onSearch,
             selectedBranchIndex: selectedBranchIndex,
             onDestinationSelected: onDestinationSelected ?? (_) {},
             showMiniPlayer: showMiniPlayer,

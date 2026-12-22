@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/song.dart';
+import '../../../providers/home_pins_provider.dart';
+import '../../../providers/music_provider.dart';
+import '../../../providers/player_provider.dart';
 import '../../../widgets/echo_artwork.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../library/widgets/library_collection_components.dart';
@@ -75,80 +79,154 @@ class DiscoverAlbumTile extends StatelessWidget {
   }
 }
 
-class DiscoverRecentAlbumRail extends StatelessWidget {
+double _recentWidth(double width) => ((width - 24) / 2.12).clamp(122.0, 214.0);
+double _recentHeight(double width, double scale) => width + 12 + 48 * scale;
+
+class DiscoverRecentAlbumRail extends ConsumerStatefulWidget {
   const DiscoverRecentAlbumRail({
     super.key,
     required this.albums,
+    required this.sectionLabel,
     required this.heroTagFor,
     required this.onAlbumPressed,
     this.onAlbumLongPress,
   });
 
   final List<Album> albums;
+  final String sectionLabel;
   final Object Function(Album) heroTagFor;
   final ValueChanged<Album> onAlbumPressed;
   final ValueChanged<Album>? onAlbumLongPress;
 
   @override
+  ConsumerState<DiscoverRecentAlbumRail> createState() => _RecentRailState();
+}
+
+class _RecentRailState extends ConsumerState<DiscoverRecentAlbumRail> {
+  Album? _pending;
+  int _request = 0;
+
+  Future<void> _play(Album album) async {
+    if (_pending?.id == album.id) return;
+    final section = widget.sectionLabel;
+    final name = album.name.trim();
+    final ticket = ++_request;
+    setState(() => _pending = album);
+    final library = ref.read(homeLibraryIdProvider);
+    final current = ref.read(playerProvider).currentSong;
+    // Keep the auto-disposed provider alive only while the request is pending.
+    final detail = ref.listenManual(
+      albumDetailProvider(album.id).future,
+      (_, _) {},
+    );
+    bool relevant() =>
+        ticket == _request &&
+        ModalRoute.of(context)?.isCurrent != false &&
+        library == ref.read(homeLibraryIdProvider);
+    try {
+      final songs = (await detail.read())?.songs;
+      if (!mounted ||
+          !relevant() ||
+          current != ref.read(playerProvider).currentSong) {
+        return;
+      }
+      if (songs == null || songs.isEmpty) {
+        showEchoMessage(context, '这张专辑暂时没有可播放的歌曲');
+        return;
+      }
+      await ref
+          .read(playerProvider.notifier)
+          .playQueue(
+            songs,
+            albumQueue: true,
+            sourceLabel: name.isEmpty ? section : '$section · $name',
+          );
+    } catch (_) {
+      if (mounted && relevant()) {
+        showEchoMessage(context, '专辑播放失败，请稍后重试', kind: EchoMessageKind.error);
+      }
+    } finally {
+      detail.close();
+      if (mounted && ticket == _request) setState(() => _pending = null);
+    }
+  }
+
+  Widget _playButton(Album album, {bool overlay = false}) {
+    final busy = _pending?.id == album.id;
+    return EchoGlassOrb(
+      label: '播放专辑 ${album.name}',
+      icon: AppIcons.play,
+      foreground: overlay ? Colors.white : null,
+      fill: overlay ? const Color(0xFF20232A) : null,
+      iconBuilder: busy
+          ? (icon) => SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: icon.color,
+              ),
+            )
+          : null,
+      haptic: EchoHaptic.detent,
+      onPressed: busy ? null : () => _play(album),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(
-          context,
-        ).scale(1).clamp(1.0, 2.0).toDouble();
+        final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
         if (scale > 1.3) {
           return Column(
             key: const Key('discover-recent-spotlight'),
-            children: <Widget>[
-              for (final album in albums)
-                EchoAlbumRow(
-                  album: album,
-                  heroTag: heroTagFor(album),
-                  contentPadding: EdgeInsets.symmetric(
-                    vertical: context.echoSpacing.xs,
-                  ),
-                  onPressed: () => onAlbumPressed(album),
-                  onLongPress: onAlbumLongPress == null
-                      ? null
-                      : () => onAlbumLongPress!(album),
+            children: [
+              for (final album in widget.albums)
+                Row(
+                  children: [
+                    Expanded(
+                      child: EchoAlbumRow(
+                        album: album,
+                        heroTag: widget.heroTagFor(album),
+                        contentPadding: EdgeInsets.symmetric(
+                          vertical: context.echoSpacing.xs,
+                        ),
+                        onPressed: () => widget.onAlbumPressed(album),
+                        onLongPress: widget.onAlbumLongPress == null
+                            ? null
+                            : () => widget.onAlbumLongPress!(album),
+                      ),
+                    ),
+                    _playButton(album),
+                  ],
                 ),
             ],
           );
         }
-
-        final maximumWidth = constraints.maxWidth < 360
-            ? constraints.maxWidth
-            : 360.0;
-        final minimumWidth = constraints.maxWidth < 260
-            ? constraints.maxWidth
-            : constraints.maxWidth < 330
-            ? 240.0
-            : 280.0;
-        final targetWidth = constraints.maxWidth * 0.88;
-        final cardWidth = targetWidth
-            .clamp(minimumWidth, maximumWidth)
-            .toDouble();
-        final cardHeight = 152 + (scale - 1) * 72;
-
+        final width = _recentWidth(constraints.maxWidth);
+        final height = _recentHeight(width, scale);
         return SizedBox(
           key: const Key('discover-recent-spotlight'),
-          height: cardHeight,
+          height: height,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            itemCount: albums.length,
+            itemCount: widget.albums.length,
             separatorBuilder: (context, index) =>
                 SizedBox(width: context.echoSpacing.sm),
             itemBuilder: (context, index) {
-              final album = albums[index];
+              final album = widget.albums[index];
               return DiscoverRecentAlbumCard(
+                key: ValueKey(album.id),
                 album: album,
-                heroTag: heroTagFor(album),
-                width: cardWidth,
-                height: cardHeight,
-                onPressed: () => onAlbumPressed(album),
-                onLongPress: onAlbumLongPress == null
+                sectionLabel: widget.sectionLabel,
+                heroTag: widget.heroTagFor(album),
+                width: width,
+                height: height,
+                playButton: _playButton(album, overlay: true),
+                onPressed: () => widget.onAlbumPressed(album),
+                onLongPress: widget.onAlbumLongPress == null
                     ? null
-                    : () => onAlbumLongPress!(album),
+                    : () => widget.onAlbumLongPress!(album),
               );
             },
           ),
@@ -169,7 +247,7 @@ class _AlbumCardSurface extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surface,
-        borderRadius: context.echoRadii.surface,
+        borderRadius: context.echoRadii.scene,
         border: Border.all(color: colors.divider),
       ),
       child: child,
@@ -181,105 +259,77 @@ class DiscoverRecentAlbumCard extends StatelessWidget {
   const DiscoverRecentAlbumCard({
     super.key,
     required this.album,
+    required this.sectionLabel,
     required this.width,
     required this.height,
     required this.onPressed,
+    required this.playButton,
     this.heroTag,
     this.onLongPress,
   });
 
   final Album album;
+  final String sectionLabel;
   final Object? heroTag;
   final double width;
   final double height;
+  final Widget playButton;
   final VoidCallback onPressed;
   final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final artist = album.artist?.trim();
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-    final artworkSize = scale > 1.3 ? 88.0 : 112.0;
-    final semanticLabel = <String>[
-      '最近播放专辑 ${album.name}',
+    final single = album.songCount == 1;
+    final byline = [
       if (artist != null && artist.isNotEmpty) artist,
-      '${album.songCount} 首歌曲',
-    ].join('，');
-    final metadata = <String>[
-      if (artist != null && artist.isNotEmpty) artist,
-      '${album.songCount} 首歌曲',
-    ].join('，');
-
+      if (single) '单曲' else if (artist == null || artist.isEmpty) '专辑',
+    ].join(' · ');
     return SizedBox(
       width: width,
       height: height,
-      child: EchoPressable(
-        semanticLabel: semanticLabel,
-        onPressed: onPressed,
-        onLongPress: onLongPress,
-        minimumSize: Size(width, height),
-        borderRadius: context.echoRadii.surface,
-        child: _AlbumCardSurface(
-          child: Padding(
-            padding: EdgeInsets.all(context.echoSpacing.sm),
-            child: Row(
-              children: <Widget>[
+      child: Stack(
+        children: [
+          EchoPressable(
+            semanticLabel: [
+              '$sectionLabel，专辑 ${album.name}',
+              if (artist != null && artist.isNotEmpty) artist,
+              single ? '单曲' : '${album.songCount} 首歌曲',
+            ].join('，'),
+            onPressed: onPressed,
+            onLongPress: onLongPress,
+            minimumSize: Size(width, height),
+            scaleOnPress: true,
+            borderRadius: context.echoRadii.surface,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 EchoArtwork(
                   coverArtId: album.coverArt,
-                  size: artworkSize,
-                  requestSize: 320,
+                  size: width,
+                  requestSize: 480,
                   semanticLabel: '${album.name} 封面',
                   heroTag: heroTag,
+                  borderRadius: context.echoRadii.surface,
                 ),
-                SizedBox(width: context.echoSpacing.sm),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Icon(
-                            AppIcons.history,
-                            size: 16,
-                            color: context.echoColors.accent,
-                          ),
-                          SizedBox(width: context.echoSpacing.xxs),
-                          Expanded(
-                            child: Text(
-                              '最近听过',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: context.echoTypography.label.copyWith(
-                                color: context.echoColors.accent,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: context.echoSpacing.xs),
-                      Text(
-                        album.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.echoTypography.title,
-                      ),
-                      SizedBox(height: context.echoSpacing.xxs),
-                      Text(
-                        metadata,
-                        maxLines: scale > 1.3 ? 2 : 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.echoTypography.metadata.copyWith(
-                          color: context.echoColors.muted,
-                        ),
-                      ),
-                    ],
-                  ),
+                SizedBox(height: context.echoSpacing.xs),
+                Text(
+                  album.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.echoTypography.title,
+                ),
+                Text(
+                  byline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.echoTypography.metadata,
                 ),
               ],
             ),
           ),
-        ),
+          PositionedDirectional(end: 8, top: width - 56, child: playButton),
+        ],
       ),
     );
   }
@@ -657,23 +707,9 @@ class DiscoverRecentAlbumLoading extends StatelessWidget {
           );
         }
 
-        final maximumWidth = constraints.maxWidth < 360
-            ? constraints.maxWidth
-            : 360.0;
-        final minimumWidth = constraints.maxWidth < 260
-            ? constraints.maxWidth
-            : constraints.maxWidth < 330
-            ? 240.0
-            : 280.0;
-        final targetWidth = constraints.maxWidth * 0.88;
-        final cardWidth = targetWidth
-            .clamp(minimumWidth, maximumWidth)
-            .toDouble();
-        final cardHeight = 152 + (scale - 1) * 72;
-        final artworkSize = scale > 1.3 ? 88.0 : 112.0;
-
+        final width = _recentWidth(constraints.maxWidth);
         return SizedBox(
-          height: cardHeight,
+          height: _recentHeight(width, scale),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const NeverScrollableScrollPhysics(),
@@ -681,35 +717,20 @@ class DiscoverRecentAlbumLoading extends StatelessWidget {
             separatorBuilder: (context, index) =>
                 SizedBox(width: context.echoSpacing.sm),
             itemBuilder: (context, index) => SizedBox(
-              width: cardWidth,
-              height: cardHeight,
-              child: _AlbumCardSurface(
-                child: Padding(
-                  padding: EdgeInsets.all(context.echoSpacing.sm),
-                  child: Row(
-                    children: <Widget>[
-                      EchoSkeleton(
-                        width: artworkSize,
-                        height: artworkSize,
-                        borderRadius: context.echoRadii.surface,
-                      ),
-                      SizedBox(width: context.echoSpacing.sm),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            EchoSkeleton.line(width: 92, height: 12 * scale),
-                            SizedBox(height: context.echoSpacing.sm),
-                            EchoSkeleton.line(height: 16 * scale),
-                            SizedBox(height: context.echoSpacing.xs),
-                            EchoSkeleton.line(width: 112, height: 12 * scale),
-                          ],
-                        ),
-                      ),
-                    ],
+              width: width,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  EchoSkeleton(
+                    width: width,
+                    height: width,
+                    borderRadius: context.echoRadii.surface,
                   ),
-                ),
+                  SizedBox(height: context.echoSpacing.sm),
+                  EchoSkeleton.line(width: width * .82, height: 14 * scale),
+                  SizedBox(height: context.echoSpacing.xs),
+                  EchoSkeleton.line(width: width * .5, height: 11 * scale),
+                ],
               ),
             ),
           ),

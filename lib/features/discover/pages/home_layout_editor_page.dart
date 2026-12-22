@@ -183,22 +183,28 @@ class _HomeSectionRow extends StatelessWidget {
                   ),
                 ),
               ),
-              if (onConfigure != null)
-                EchoIconButton(
-                  icon: AppIcons.tune,
-                  label: '调整$label',
-                  selected: choices != null,
-                  onPressed: onConfigure,
-                ),
-              EchoIconButton(
-                icon: AppIcons.chevronUp,
-                label: '上移$label',
-                onPressed: onUp,
-              ),
-              EchoIconButton(
-                icon: AppIcons.chevronDown,
-                label: '下移$label',
-                onPressed: onDown,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: context.echoSpacing.xxs,
+                children: [
+                  if (onConfigure != null)
+                    EchoIconButton(
+                      icon: AppIcons.tune,
+                      label: '调整$label',
+                      selected: choices != null,
+                      onPressed: onConfigure,
+                    ),
+                  EchoIconButton(
+                    icon: AppIcons.chevronUp,
+                    label: '上移$label',
+                    onPressed: onUp,
+                  ),
+                  EchoIconButton(
+                    icon: AppIcons.chevronDown,
+                    label: '下移$label',
+                    onPressed: onDown,
+                  ),
+                ],
               ),
             ],
           ),

@@ -129,27 +129,25 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
       widthFactor: 1,
       child: EchoPressable(
         borderRadius: context.echoRadii.pill,
-        feedbackAlignment: AlignmentDirectional.topStart,
+        feedbackAlignment: AlignmentDirectional.centerStart,
         scaleOnPress: true,
         enableHaptics: true,
         semanticLabel: '$label，管理服务器连接',
         onPressed: _openMenu,
-        child: DecoratedBox(
+        child: EchoGlassSurface(
           key: _capsuleKey,
-          decoration: BoxDecoration(
-            color: colors.raised,
-            borderRadius: context.echoRadii.pill,
-          ),
+          color: colors.surface,
+          radius: 20,
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: context.echoSpacing.sm,
-              vertical: context.echoSpacing.xxs,
+              vertical: context.echoSpacing.xs,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(AppIcons.signalTower, size: 14, color: colors.muted),
-                SizedBox(width: context.echoSpacing.xs),
+                Icon(AppIcons.signalTower, size: 14, color: colors.accent),
+                SizedBox(width: context.echoSpacing.xxs),
                 Flexible(child: _ConnectionLabel(label)),
                 SizedBox(width: context.echoSpacing.xxs),
                 AnimatedRotation(

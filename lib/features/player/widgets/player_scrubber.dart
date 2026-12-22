@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/design/echo_design.dart';
 
@@ -24,6 +23,7 @@ class EchoPlayerScrubber extends StatefulWidget {
     this.secondaryValue,
     this.semanticStep,
     this.semanticValueFormatter,
+    this.seekLabel,
     this.onChangeStart,
     this.onChangeEnd,
     this.onChangeCancel,
@@ -43,6 +43,7 @@ class EchoPlayerScrubber extends StatefulWidget {
   final double? secondaryValue;
   final double? semanticStep;
   final EchoScrubberSemanticFormatter? semanticValueFormatter;
+  final EchoScrubberSemanticFormatter? seekLabel;
   final ValueChanged<double>? onChangeStart;
   final ValueChanged<double>? onChangeEnd;
   final ValueChanged<double>? onChangeCancel;
@@ -79,7 +80,6 @@ class _EchoPlayerScrubberState extends State<EchoPlayerScrubber> {
 
   void _start(double dx, double width) {
     if (!_enabled || _interacting) return;
-    HapticFeedback.selectionClick();
     widget.onChangeStart?.call(widget.value);
     setState(() {
       _sessionId += 1;
@@ -105,6 +105,7 @@ class _EchoPlayerScrubberState extends State<EchoPlayerScrubber> {
       _horizontalDragActive = false;
       _interactionValue = null;
     });
+    if (_enabled) EchoHaptics.play(context, EchoHaptic.control);
     widget.onChangeEnd?.call(value);
   }
 
@@ -134,6 +135,10 @@ class _EchoPlayerScrubberState extends State<EchoPlayerScrubber> {
   }
 
   void _recognizeHorizontalDrag(double dx, double width) {
+    if (!_enabled || _horizontalDragActive) return;
+    // A tap-down can start the preview before the drag wins. Only an
+    // accepted horizontal drag gets a pickup, never a tap or vertical scroll.
+    EchoHaptics.play(context, EchoHaptic.selection);
     if (_interacting) {
       _horizontalDragActive = true;
       _update(dx, width);
@@ -144,12 +149,13 @@ class _EchoPlayerScrubberState extends State<EchoPlayerScrubber> {
   }
 
   void _adjust(double direction) {
-    if (!_enabled) return;
+    if (!_enabled || _interacting) return;
     final step = widget.semanticStep ?? (widget.max - widget.min) / 20;
     final next = (widget.value + step * direction)
         .clamp(widget.min, widget.max)
         .toDouble();
-    HapticFeedback.selectionClick();
+    if (next == widget.value) return;
+    EchoHaptics.play(context, EchoHaptic.control);
     widget.onChangeStart?.call(widget.value);
     widget.onChanged!(next);
     widget.onChangeEnd?.call(next);
@@ -218,86 +224,119 @@ class _EchoPlayerScrubberState extends State<EchoPlayerScrubber> {
                   : null,
               onHorizontalDragEnd: _enabled ? (_) => _finish() : null,
               onHorizontalDragCancel: _enabled ? _cancel : null,
-              child: SizedBox(
-                key: const ValueKey<String>('echo-player-scrubber'),
-                height: context.echoInteraction.minimumTouchTarget,
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(end: _interacting ? 1 : 0),
-                  duration: duration,
-                  curve: context.echoMotion.easeOut,
-                  builder: (context, emphasis, child) {
-                    final trackHeight = 3 + emphasis * 2;
-                    final thumbSize = 6 + emphasis * 8;
-                    final thumbCenter = width * progress;
-                    final thumbStart = (thumbCenter - thumbSize / 2)
-                        .clamp(0.0, (width - thumbSize).clamp(0.0, width))
-                        .toDouble();
+              child: Listener(
+                onPointerCancel: (_) => _cancel(),
+                child: SizedBox(
+                  key: const ValueKey<String>('echo-player-scrubber'),
+                  height: context.echoInteraction.minimumTouchTarget,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: _interacting ? 1 : 0),
+                    duration: duration,
+                    curve: _interacting
+                        ? Curves.easeOutBack
+                        : context.echoMotion.easeOut,
+                    builder: (context, emphasis, child) {
+                      final trackHeight = 4 + emphasis * 3.6;
+                      final thumbSize = 6 + emphasis * 8;
+                      final thumbCenter = width * progress;
+                      final thumbStart = (thumbCenter - thumbSize / 2)
+                          .clamp(0.0, (width - thumbSize).clamp(0.0, width))
+                          .toDouble();
 
-                    return Stack(
-                      alignment: AlignmentDirectional.centerStart,
-                      children: <Widget>[
-                        PositionedDirectional(
-                          start: 0,
-                          end: 0,
-                          child: ClipRRect(
-                            key: const ValueKey<String>(
-                              'echo-player-scrubber-track',
-                            ),
-                            borderRadius: context.echoRadii.pill,
-                            child: SizedBox(
-                              height: trackHeight,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: <Widget>[
-                                  ColoredBox(color: inactive),
-                                  Align(
-                                    alignment: AlignmentDirectional.centerStart,
-                                    child: FractionallySizedBox(
-                                      widthFactor: secondaryProgress,
-                                      heightFactor: 1,
-                                      child: ColoredBox(color: secondary),
+                      return Stack(
+                        alignment: AlignmentDirectional.centerStart,
+                        clipBehavior: Clip.none,
+                        children: <Widget>[
+                          PositionedDirectional(
+                            start: 0,
+                            end: 0,
+                            child: ClipRRect(
+                              key: const ValueKey<String>(
+                                'echo-player-scrubber-track',
+                              ),
+                              borderRadius: context.echoRadii.pill,
+                              child: SizedBox(
+                                height: trackHeight,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: <Widget>[
+                                    ColoredBox(color: inactive),
+                                    Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: FractionallySizedBox(
+                                        widthFactor: secondaryProgress,
+                                        heightFactor: 1,
+                                        child: ColoredBox(color: secondary),
+                                      ),
                                     ),
-                                  ),
-                                  Align(
-                                    alignment: AlignmentDirectional.centerStart,
-                                    child: FractionallySizedBox(
-                                      widthFactor: progress,
-                                      heightFactor: 1,
-                                      child: ColoredBox(color: active),
+                                    Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: FractionallySizedBox(
+                                        widthFactor: progress,
+                                        heightFactor: 1,
+                                        child: ColoredBox(color: active),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        PositionedDirectional(
-                          start: thumbStart,
-                          child: DecoratedBox(
-                            key: const ValueKey<String>(
-                              'echo-player-scrubber-thumb',
+                          PositionedDirectional(
+                            start: thumbStart,
+                            child: DecoratedBox(
+                              key: const ValueKey<String>(
+                                'echo-player-scrubber-thumb',
+                              ),
+                              decoration: BoxDecoration(
+                                color: _enabled ? thumb : colors.onDisabled,
+                                shape: BoxShape.circle,
+                              ),
+                              child: SizedBox.square(dimension: thumbSize),
                             ),
-                            decoration: BoxDecoration(
-                              color: _enabled ? thumb : colors.onDisabled,
-                              shape: BoxShape.circle,
-                              boxShadow: emphasis <= 0
-                                  ? const <BoxShadow>[]
-                                  : <BoxShadow>[
-                                      BoxShadow(
-                                        color: colors.scrim.withValues(
-                                          alpha: 0.2,
-                                        ),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                            ),
-                            child: SizedBox.square(dimension: thumbSize),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                          if (widget.seekLabel != null && _interacting)
+                            PositionedDirectional(
+                              bottom: 36,
+                              start: (thumbCenter - 36).clamp(
+                                0.0,
+                                (width - 72).clamp(0.0, width),
+                              ),
+                              width: 72,
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  key: const ValueKey('player-seek-time'),
+                                  decoration: BoxDecoration(
+                                    color: colors.ink,
+                                    borderRadius: context.echoRadii.pill,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 5,
+                                    ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        widget.seekLabel!(displayedValue),
+                                        style: context.echoTypography.metadata
+                                            .copyWith(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w700,
+                                              color: colors.canvas,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
             );

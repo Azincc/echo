@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: 3.38.9
+  FLUTTER_VERSION: 3.41.9
 
 concurrency:
   group: pr-checks-${{ github.event.pull_request.number || github.ref }}

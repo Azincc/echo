@@ -3,49 +3,93 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../../core/design/echo_design.dart';
-import '../../../data/models/audio_quality.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/lyrics_cover_provider.dart';
 import '../../../providers/lyric_calibration_provider.dart';
 import '../../../providers/palette_provider.dart';
 import '../../../providers/player_provider.dart';
+import '../../library/widgets/add_to_playlist_sheet.dart';
 import '../widgets/full_player_artwork.dart';
+import '../widgets/player_quality_badge.dart';
 import '../widgets/play_queue_sheet.dart';
 import '../widgets/lyric_calibration_sheet.dart';
-import '../widgets/player_hero_helpers.dart';
+import '../widgets/player_motion.dart';
 import '../widgets/player_palette_transition.dart';
 import '../widgets/player_scrubber.dart';
-import '../widgets/player_title.dart';
+import '../widgets/player_stage.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/song_options_sheet.dart';
 import '../widgets/synced_lyrics_view.dart';
 
-/// Keeps the Navigator's Hero flight alive from touch-down through settling.
+/// A single normalized coordinate drives both gesture directions, the stage
+/// surface, and the shell. A reverse during push starts at the painted value.
 class FullPlayerRoute extends PageRouteBuilder<void> {
-  FullPlayerRoute({required Duration duration})
-    : super(
-        pageBuilder: (_, _, _) => const FullPlayerPage(),
-        transitionsBuilder: (_, _, _, child) => child,
-        transitionDuration: duration,
-        reverseTransitionDuration: duration,
-      );
+  FullPlayerRoute({
+    required Duration duration,
+    this.initialExpansion = 0,
+    this.depth,
+    this.measureOrigin,
+  }) : origin = measureOrigin?.call(),
+       super(
+         pageBuilder: (_, _, _) =>
+             const HeroMode(enabled: false, child: FullPlayerPage()),
+         transitionDuration: duration,
+         reverseTransitionDuration: duration,
+       );
+
+  static const _interactiveAt = .92;
+
+  final double initialExpansion;
+  final PlayerDepthController? depth;
+  final ValueGetter<Rect?>? measureOrigin;
+  Rect? origin;
+
+  @override
+  AnimationController createAnimationController() {
+    final a = super.createAnimationController();
+    a.value = initialExpansion.clamp(0.0, 1.0);
+    return a;
+  }
+
+  @override
+  Simulation? createSimulation({required bool forward}) {
+    if (transitionDuration == Duration.zero) return null;
+    return _springTo(forward ? 1 : 0);
+  }
+
+  SpringSimulation _springTo(double target) {
+    return SpringSimulation(
+      const SpringDescription(mass: 1, stiffness: 600, damping: 49),
+      controller!.value,
+      target,
+      0,
+      snapToEnd: true,
+      tolerance: const Tolerance(distance: .001, velocity: .035),
+    );
+  }
+
+  void _updateDepth() => depth?.update(this, controller!.value);
+
+  @override
+  TickerFuture didPush() {
+    depth?.claim(this);
+    if (depth != null && transitionDuration != Duration.zero) {
+      controller!.addListener(_updateDepth);
+      _updateDepth();
+    }
+    return super.didPush();
+  }
 
   bool _dragging = false;
   bool _holdsUserGesture = false;
   bool _popping = false;
   bool _disposed = false;
-  AnimationStatusListener? _settleListener;
-
-  void _detachSettleListener() {
-    final listener = _settleListener;
-    if (listener == null) return;
-    _settleListener = null;
-    controller?.removeStatusListener(listener);
-  }
+  double _dragOrigin = 1;
 
   void _beginUserGesture() {
     if (_holdsUserGesture || _disposed) return;
@@ -56,8 +100,8 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
   }
 
   void _releaseUserGesture() {
-    _detachSettleListener();
     if (!_holdsUserGesture) return;
+    controller?.removeListener(_checkSettle);
     _holdsUserGesture = false;
     final nav = navigator;
     if (nav != null && nav.mounted) {
@@ -67,19 +111,22 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
 
   void _releaseOrTrackUserGesture() {
     if (!_holdsUserGesture) return;
-    final animation = controller;
-    if (!_disposed && animation != null && animation.isAnimating) {
-      _detachSettleListener();
-      void settled(AnimationStatus status) {
-        if (status.isAnimating) return;
-        _releaseUserGesture();
-      }
+    controller?.removeListener(_checkSettle);
+    controller?.addListener(_checkSettle);
+    _checkSettle();
+  }
 
-      _settleListener = settled;
-      animation.addStatusListener(settled);
-      return;
+  void _checkSettle() {
+    final animation = controller;
+    // Navigator itself ignores touches until didStopUserGesture. Unlock a
+    // returning stage at the same point as the page's own hit testing.
+    if (_disposed ||
+        animation == null ||
+        !animation.isAnimating ||
+        (animation.status == AnimationStatus.forward &&
+            animation.value >= _interactiveAt)) {
+      _releaseUserGesture();
     }
-    _releaseUserGesture();
   }
 
   void updateDrag(double distance, double height) {
@@ -87,19 +134,27 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
     if (!_dragging) {
       if (distance <= 0 ||
           isFirst ||
-          !controller!.isCompleted ||
+          controller!.value < _interactiveAt ||
+          controller!.status == AnimationStatus.reverse ||
           navigator!.userGestureInProgress) {
         return;
       }
+      origin = measureOrigin?.call() ?? origin;
       _dragging = true;
       if (transitionDuration == Duration.zero) return;
+      _dragOrigin = controller!.value;
       _beginUserGesture();
       controller!.reverse();
       controller!.stop();
     }
     if (transitionDuration == Duration.zero) return;
     // Keep the route alive until the finger releases, even at the bottom edge.
-    controller!.value = (1 - distance / height).clamp(0.001, 1.0);
+    final travel = origin?.top ?? height;
+    controller!.value =
+        (_dragOrigin - distance / (travel > 0 ? travel : height)).clamp(
+          0.001,
+          1.0,
+        );
   }
 
   void endDrag({required bool dismiss}) {
@@ -118,8 +173,8 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
     final animation = controller!;
     if (isCurrent && dismiss) {
       nav.pop();
-    } else if (isActive) {
-      animation.forward();
+    } else if (isActive && !animation.isCompleted) {
+      animation.animateWith(_springTo(1));
     }
     _releaseOrTrackUserGesture();
   }
@@ -139,6 +194,7 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
   @override
   bool didPop(void result) {
     _dragging = false;
+    if (controller!.isCompleted) origin = measureOrigin?.call() ?? origin;
     _popping = true;
     final popped = super.didPop(result);
     _popping = false;
@@ -160,6 +216,8 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
   @override
   void dispose() {
     _disposed = true;
+    controller?.removeListener(_updateDepth);
+    depth?.release(this);
     _dragging = false;
     _releaseUserGesture();
     super.dispose();
@@ -170,6 +228,34 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
 class FullPlayerPage extends ConsumerStatefulWidget {
   const FullPlayerPage({super.key});
 
+  /// Render the actual transport in the dock overlay, without pushing a route
+  /// or fetching lyrics and refreshing metadata on a canceled gesture.
+  static Widget preview({
+    required Song song,
+    required EchoMediaVisuals visuals,
+    required bool playing,
+    required Rect origin,
+    required double progress,
+  }) => PlayerStage(
+    preview: true,
+    song: song,
+    visuals: visuals,
+    playing: playing,
+    origin: origin,
+    progress: progress,
+    header: _PlayerTopBar(
+      song: song,
+      onClose: _ignore,
+      onOpenActions: _ignore,
+      onOpenSleepTimer: _ignore,
+    ),
+    actions: _TrackActions(song: song, onOpenActions: _ignore),
+    controls: (compact, visible) =>
+        _StageControls(compact: compact, visibleHeight: visible),
+  );
+
+  static void _ignore() {}
+
   @override
   ConsumerState<FullPlayerPage> createState() => _FullPlayerPageState();
 }
@@ -177,7 +263,6 @@ class FullPlayerPage extends ConsumerStatefulWidget {
 class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     with TickerProviderStateMixin {
   bool _showLyrics = false;
-  bool _showBitRate = false;
   bool _isClosingRoute = false;
   double _dismissDistance = 0;
   int? _requestedDirection;
@@ -185,7 +270,6 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
   late final AnimationController _lyricsController;
   late final CurvedAnimation _lyricsProgress;
-  CurvedAnimation? _stageExpansion;
 
   @override
   void initState() {
@@ -211,20 +295,6 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     final stateDuration = motion.resolve(context, motion.state);
     _lyricsController.duration = stateDuration;
 
-    final routeAnimation = ModalRoute.of(context)?.animation;
-    if (_stageExpansion?.parent != routeAnimation) {
-      _stageExpansion?.dispose();
-      // Match the Hero controller, including a drag that reverses to cancel.
-      // Recreating this curve mid-flight would lose its original direction.
-      _stageExpansion = routeAnimation == null
-          ? null
-          : CurvedAnimation(
-              parent: routeAnimation,
-              curve: Curves.fastOutSlowIn,
-              reverseCurve: Curves.fastOutSlowIn.flipped,
-            );
-    }
-
     if (context.echoReduceMotion) {
       _lyricsController.value = _showLyrics ? 1 : 0;
     }
@@ -232,7 +302,6 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
   @override
   void dispose() {
-    _stageExpansion?.dispose();
     _lyricsProgress.dispose();
     _lyricsController.dispose();
     super.dispose();
@@ -278,14 +347,6 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     }
   }
 
-  String _buildSubtitle(Song song) {
-    final artist = song.artist?.trim() ?? '';
-    final album = song.album?.trim() ?? '';
-    if (artist.isNotEmpty && album.isNotEmpty) return '$artist · $album';
-    if (artist.isNotEmpty) return artist;
-    return album;
-  }
-
   void _finishLyricsTransition(AnimationStatus status) {
     if (status == AnimationStatus.dismissed && mounted) setState(() {});
   }
@@ -323,14 +384,18 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
   Future<void> _openSleepTimer() => showSleepTimerSheet(
     context: context,
-    visuals: ref.read(resolvedCurrentSongMediaVisualsProvider),
+    visuals: ref.read(
+      themedPlayerVisualsProvider(Theme.of(context).brightness),
+    ),
   );
 
   void _showSongActions(Song song) {
     final timingKey = _showLyrics
         ? ref.read(currentLyricCalibrationKeyProvider)
         : null;
-    final mediaVisuals = ref.read(resolvedCurrentSongMediaVisualsProvider);
+    final mediaVisuals = ref.read(
+      themedPlayerVisualsProvider(Theme.of(context).brightness),
+    );
     unawaited(
       showSongOptionsSheet(
         context: context,
@@ -378,9 +443,15 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     ref.listen(playerProvider.select((s) => s.currentSong?.id), (_, _) {
       _trackDirection = _requestedDirection ?? 1;
     });
-    final (currentSong, _) = ref.watch(
+    final (currentSong, _, _, _, _) = ref.watch(
       playerProvider.select(
-        (s) => (s.currentSong, s.currentSong?.artworkReference),
+        (s) => (
+          s.currentSong,
+          s.currentSong?.artworkReference,
+          s.currentSong?.title,
+          s.currentSong?.artist,
+          s.currentSong?.album,
+        ),
       ),
     );
 
@@ -398,8 +469,12 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: Padding(
-                      padding: EdgeInsets.all(context.echoSpacing.xs),
-                      child: EchoIconButton(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: context.echoSpacing.xs,
+                        vertical: context.echoSpacing.xxs,
+                      ),
+                      child: _PlayerIconButton(
+                        floating: true,
                         icon: AppIcons.chevronDown,
                         label: '关闭播放器',
                         onPressed: _closeToMini,
@@ -421,291 +496,84 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
       );
     }
 
-    final visuals = ref.watch(resolvedCurrentSongMediaVisualsProvider);
-    final subtitle = _buildSubtitle(currentSong);
-    final expansion = _stageExpansion ?? kAlwaysCompleteAnimation;
+    final visuals = ref.watch(
+      themedPlayerVisualsProvider(Theme.of(context).brightness),
+    );
+    final modal = ModalRoute.of(context);
+    final route = modal is FullPlayerRoute ? modal : null;
+    final expansion = route?.animation ?? kAlwaysCompleteAnimation;
+    final playing = ref.watch(playerProvider.select((s) => s.isPlaying));
     return PlayerPaletteTransition(
       visuals: visuals,
       role: EchoMediaSurfaceRole.stage,
-      child: Builder(
-        builder: (context) {
-          return PopScope<void>(
-            canPop: false,
-            onPopInvokedWithResult: (didPop, result) async {
-              if (!didPop) await _closeToMini();
-            },
-            child: Scaffold(
-              backgroundColor: Colors.transparent,
-              body: Stack(
-                children: <Widget>[
-                  Positioned.fill(
-                    child: Hero(
-                      tag: playerBackgroundHeroTag,
-                      createRectTween: playerBackgroundRectTween,
-                      placeholderBuilder: (_, _, child) =>
-                          playerStagePlaceholder(expansion, child),
-                      transitionOnUserGestures: true,
-                      flightShuttleBuilder:
-                          playerBackgroundFlightShuttleBuilder,
-                      child: EchoPlayerBackdrop(
-                        visuals: visuals,
-                        mode: EchoPlayerBackdropMode.stage,
-                      ),
-                    ),
-                  ),
-                  FadeTransition(
-                    key: const ValueKey('full_player_foreground_transition'),
-                    opacity: expansion.drive(
-                      CurveTween(curve: playerStageFade),
-                    ),
-                    child: SafeArea(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final useWideLayout =
-                              constraints.maxWidth > constraints.maxHeight ||
-                              constraints.maxWidth >=
-                                  context.echoBreakpoints.expanded;
-                          return useWideLayout
-                              ? _buildWidePlayerLayout(
-                                  currentSong,
-                                  subtitle: subtitle,
-                                )
-                              : _buildPortraitPlayerLayout(
-                                  currentSong,
-                                  subtitle: subtitle,
-                                );
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
+      child: PopScope<void>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (!didPop) await _closeToMini();
         },
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: AnimatedBuilder(
+            animation: expansion,
+            builder: (context, _) {
+              final progress = context.echoReduceMotion ? 1.0 : expansion.value;
+              return IgnorePointer(
+                ignoring:
+                    progress < FullPlayerRoute._interactiveAt ||
+                    expansion.status == AnimationStatus.reverse,
+                child: PlayerStage(
+                  song: currentSong,
+                  visuals: visuals,
+                  progress: progress,
+                  playing: playing,
+                  origin: route?.origin,
+                  direction: _trackDirection,
+                  lyricHint: IgnorePointer(
+                    ignoring: _showLyrics,
+                    child: FadeTransition(
+                      opacity: ReverseAnimation(_lyricsProgress),
+                      child: _LyricPreview(onTap: _toggleLyrics),
+                    ),
+                  ),
+                  header: _dismissSurface(
+                    _PlayerTopBar(
+                      song: currentSong,
+                      onClose: _closeToMini,
+                      onOpenActions: () => _showSongActions(currentSong),
+                      onOpenSleepTimer: _openSleepTimer,
+                    ),
+                  ),
+                  artwork: (size, growth, radius) =>
+                      _buildMediaStage(currentSong, size, growth, radius),
+                  actions: _TrackActions(
+                    song: currentSong,
+                    onOpenActions: () => _showSongActions(currentSong),
+                  ),
+                  controls: (compact, visible) => _StageControls(
+                    visibleHeight: visible,
+                    compact: compact,
+                    showLyrics: _showLyrics,
+                    onSkip: _skipTrack,
+                    onToggleLyrics: _toggleLyrics,
+                    onOpenQueue: () =>
+                        unawaited(showPlayQueueSheet(context: context)),
+                    onOpenSleepTimer: _openSleepTimer,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildPortraitPlayerLayout(Song song, {required String subtitle}) {
-    return Column(
-      key: const ValueKey<String>('full_player_portrait_layout'),
-      children: <Widget>[
-        _dismissSurface(
-          _PlayerTopBar(
-            song: song,
-            onClose: _closeToMini,
-            onOpenActions: () => _showSongActions(song),
-            onOpenSleepTimer: _openSleepTimer,
-          ),
-        ),
-        Expanded(child: _buildMiddleContent(song, subtitle: subtitle)),
-        _buildControlPanel(song),
-      ],
-    );
-  }
-
-  Widget _buildWidePlayerLayout(Song song, {required String subtitle}) {
-    final spacing = context.echoSpacing;
-    final horizontalPadding = context.echoWindowClass == EchoWindowClass.compact
-        ? spacing.md
-        : context.echoPageHorizontalPadding;
-
-    return Column(
-      key: const ValueKey<String>('full_player_wide_layout'),
-      children: <Widget>[
-        _dismissSurface(
-          _PlayerTopBar(
-            song: song,
-            onClose: _closeToMini,
-            onOpenActions: () => _showSongActions(song),
-            onOpenSleepTimer: _openSleepTimer,
-          ),
-        ),
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              spacing.xxs,
-              horizontalPadding,
-              spacing.xs,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: context.echoBreakpoints.maxContentWidth,
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final compactWidth =
-                          constraints.maxWidth < context.echoBreakpoints.medium;
-                      final columnGap = compactWidth ? spacing.sm : spacing.lg;
-                      final minimumDetailsWidth = compactWidth ? 248.0 : 320.0;
-                      final maxArtworkByWidth =
-                          (constraints.maxWidth -
-                                  columnGap -
-                                  minimumDetailsWidth)
-                              .clamp(spacing.xxl, 520.0)
-                              .toDouble();
-                      final maxArtworkByHeight = constraints.maxHeight
-                          .clamp(spacing.xxl, 520.0)
-                          .toDouble();
-                      final artworkPaneWidth =
-                          maxArtworkByWidth < maxArtworkByHeight
-                          ? maxArtworkByWidth
-                          : maxArtworkByHeight;
-
-                      return Row(
-                        children: <Widget>[
-                          SizedBox(
-                            key: const ValueKey<String>(
-                              'full_player_artwork_pane',
-                            ),
-                            width: artworkPaneWidth,
-                            child: _buildWideArtworkPane(song),
-                          ),
-                          SizedBox(width: columnGap),
-                          Expanded(
-                            child: _buildWideDetailsPane(
-                              song,
-                              subtitle: subtitle,
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildWideArtworkPane(Song song) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final spacing = context.echoSpacing;
-        final maxCoverByWidth = (constraints.maxWidth - spacing.xs * 2).clamp(
-          0.0,
-          520.0,
-        );
-        final maxCoverByHeight = (constraints.maxHeight - spacing.xs * 2).clamp(
-          0.0,
-          520.0,
-        );
-        final coverSize = maxCoverByWidth < maxCoverByHeight
-            ? maxCoverByWidth
-            : maxCoverByHeight;
-
-        return _buildMediaStage(song, coverSize);
-      },
-    );
-  }
-
-  Widget _buildWideDetailsPane(Song song, {required String subtitle}) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final spacing = context.echoSpacing;
-        final compactHeight = constraints.maxHeight < 520;
-        final titleStyle =
-            (compactHeight
-                    ? context.echoTypography.title
-                    : context.echoTypography.headline)
-                .copyWith(color: context.echoColors.ink);
-        final subtitleStyle =
-            (compactHeight
-                    ? context.echoTypography.metadata
-                    : context.echoTypography.body)
-                .copyWith(color: context.echoColors.muted);
-
-        return SingleChildScrollView(
-          key: const ValueKey<String>('full_player_details_pane'),
-          primary: false,
-          physics: const ClampingScrollPhysics(),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _buildSongIdentity(
-                  song: song,
-                  subtitle: subtitle,
-                  titleStyle: titleStyle,
-                  subtitleStyle: subtitleStyle,
-                  textAlign: TextAlign.start,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  subtitleMaxLines: compactHeight ? 1 : 2,
-                  overflow: TextOverflow.ellipsis,
-                  scrollable: false,
-                ),
-                SizedBox(height: spacing.xs),
-                _buildControlPanel(song, compact: true),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildMiddleContent(Song song, {required String subtitle}) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final spacing = context.echoSpacing;
-        final textScale = MediaQuery.textScalerOf(context).scale(1);
-        final horizontalPadding =
-            context.echoWindowClass == EchoWindowClass.compact
-            ? spacing.lg
-            : spacing.xl;
-        final detailsHeight = (constraints.maxHeight * .38).clamp(
-          0.0,
-          160.0 * textScale,
-        );
-        return Padding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          child: Column(
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, stage) {
-                    final coverSize = stage.biggest.shortestSide.clamp(
-                      0.0,
-                      400.0,
-                    );
-                    return _buildMediaStage(song, coverSize);
-                  },
-                ),
-              ),
-              SizedBox(height: spacing.sm),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: detailsHeight),
-                child: _buildSongIdentity(
-                  song: song,
-                  subtitle: subtitle,
-                  titleStyle: context.echoTypography.headline.copyWith(
-                    color: context.echoColors.ink,
-                  ),
-                  subtitleStyle: context.echoTypography.body.copyWith(
-                    color: context.echoColors.muted,
-                  ),
-                ),
-              ),
-              SizedBox(height: spacing.sm),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildMediaStage(Song song, double coverSize) {
+  Widget _buildMediaStage(
+    Song song,
+    double coverSize,
+    double growth,
+    double? radius,
+  ) {
     final coverOpacity = ReverseAnimation(_lyricsProgress);
     return ClipRect(
       clipBehavior: _lyricsController.isDismissed ? Clip.none : Clip.hardEdge,
@@ -729,6 +597,8 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
                           key: const ValueKey('full_player_cover'),
                           song: song,
                           size: coverSize,
+                          expansion: growth,
+                          compactRadius: radius,
                           direction: _trackDirection,
                           onSkip: _skipTrack,
                         ),
@@ -760,285 +630,62 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
       ),
     );
   }
+}
 
-  Widget _buildSongIdentity({
-    required Song song,
-    required String subtitle,
-    required TextStyle titleStyle,
-    required TextStyle subtitleStyle,
-    TextAlign textAlign = TextAlign.center,
-    CrossAxisAlignment crossAxisAlignment = CrossAxisAlignment.center,
-    int? subtitleMaxLines,
-    TextOverflow? overflow,
-    bool scrollable = true,
-  }) {
-    final identity = Column(
-      key: ValueKey(song.id),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: crossAxisAlignment,
-      children: <Widget>[
-        Hero(
-          tag: playerTitleHeroTag,
-          transitionOnUserGestures: true,
-          createRectTween: playerLinearRectTween,
-          flightShuttleBuilder: playerTextFlightShuttleBuilder,
-          child: Material(
-            type: MaterialType.transparency,
-            child: PlayerTitle(
-              song.title.replaceAll(RegExp(r'[\r\n]+'), ' '),
-              style: titleStyle,
-              textAlign: textAlign,
-            ),
-          ),
-        ),
-        if (subtitle.isNotEmpty) ...<Widget>[
-          SizedBox(height: context.echoSpacing.xxs),
-          Hero(
-            tag: playerSubtitleHeroTag,
-            transitionOnUserGestures: true,
-            createRectTween: playerLinearRectTween,
-            flightShuttleBuilder: playerTextFlightShuttleBuilder,
-            child: Material(
-              type: MaterialType.transparency,
-              child: Text(
-                subtitle,
-                style: subtitleStyle,
-                textAlign: textAlign,
-                maxLines: subtitleMaxLines,
-                overflow: overflow,
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
+class _StageControls extends StatelessWidget {
+  const _StageControls({
+    required this.visibleHeight,
+    required this.compact,
+    this.onSkip,
+    this.showLyrics = false,
+    this.onToggleLyrics = FullPlayerPage._ignore,
+    this.onOpenQueue = FullPlayerPage._ignore,
+    this.onOpenSleepTimer = FullPlayerPage._ignore,
+  });
 
-    final transition = AnimatedSwitcher(
-      duration: context.echoMotion.resolve(context, context.echoMotion.state),
-      layoutBuilder: (current, outgoing) => Stack(
-        alignment: textAlign == TextAlign.start
-            ? AlignmentDirectional.centerStart
-            : Alignment.center,
-        children: [
-          for (final child in outgoing)
-            ExcludeSemantics(child: HeroMode(enabled: false, child: child)),
-          if (current != null) current,
-        ],
-      ),
-      transitionBuilder: (child, animation) {
-        final direction = _trackDirection;
-        return FadeTransition(
-          opacity: animation,
-          child: AnimatedBuilder(
-            animation: animation,
-            child: child,
-            builder: (context, text) => FractionalTranslation(
-              translation: Offset(
-                (1 - animation.value) *
-                    .10 *
-                    direction *
-                    (animation.status == AnimationStatus.reverse ? -1 : 1),
-                0,
-              ),
-              child: text,
-            ),
-          ),
-        );
-      },
-      child: identity,
-    );
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-      child: scrollable
-          ? SingleChildScrollView(
-              primary: false,
-              physics: const ClampingScrollPhysics(),
-              child: transition,
-            )
-          : transition,
-    );
-  }
+  final double visibleHeight;
+  final bool compact;
+  final bool showLyrics;
+  final Future<void> Function(int direction)? onSkip;
+  final VoidCallback onToggleLyrics;
+  final VoidCallback onOpenQueue;
+  final VoidCallback onOpenSleepTimer;
 
-  Widget _buildControlPanel(Song song, {bool compact = false}) {
-    final spacing = context.echoSpacing;
-    final content = Column(
+  @override
+  Widget build(BuildContext context) {
+    final gap = PlayerStage.controlGap(compact);
+    double reveal(double threshold) => Curves.easeOut.transform(
+      ((visibleHeight - threshold + 6) / 22).clamp(0.0, 1.0),
+    );
+    return Column(
       key: const ValueKey<String>('full_player_control_panel'),
-      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        const ProgressBar(),
-        SizedBox(height: compact ? spacing.xxs : spacing.sm),
-        PlaybackControls(
-          key: const ValueKey<String>('full_player_transport_controls'),
-          compact: compact,
-          onSkip: _skipTrack,
+        Opacity(opacity: reveal(32), child: const ProgressBar()),
+        SizedBox(height: gap),
+        Opacity(
+          opacity: reveal(
+            PlayerStage.progressHeight +
+                gap +
+                PlayerStage.transportHeight(compact),
+          ),
+          child: PlaybackControls(
+            key: const ValueKey<String>('full_player_transport_controls'),
+            compact: compact,
+            onSkip: onSkip,
+          ),
         ),
-        SizedBox(height: compact ? spacing.xxs : spacing.xs),
-        _PlayerUtilityBar(
-          key: const ValueKey<String>('full_player_utility_bar'),
-          currentSong: song,
-          showLyrics: _showLyrics,
-          onToggleLyrics: _toggleLyrics,
-          onOpenQueue: () => unawaited(showPlayQueueSheet(context: context)),
+        SizedBox(height: gap),
+        Opacity(
+          opacity: reveal(PlayerStage.controlHeight(compact) - 3),
+          child: _PlayerUtilityBar(
+            key: const ValueKey<String>('full_player_utility_bar'),
+            showLyrics: showLyrics,
+            onOpenSleepTimer: onOpenSleepTimer,
+            onToggleLyrics: onToggleLyrics,
+            onOpenQueue: onOpenQueue,
+          ),
         ),
-        SizedBox(height: spacing.xxs),
-        _buildQualityIndicator(),
       ],
-    );
-
-    if (compact) return content;
-
-    final horizontalPadding = context.echoWindowClass == EchoWindowClass.compact
-        ? spacing.md
-        : spacing.xl;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        horizontalPadding,
-        spacing.xs,
-        horizontalPadding,
-        spacing.sm,
-      ),
-      child: content,
-    );
-  }
-
-  String _formatSamplingRate(int rate) {
-    final khz = rate / 1000;
-    return khz == khz.truncateToDouble()
-        ? '${khz.toInt()}kHz'
-        : '${khz.toStringAsFixed(1)}kHz';
-  }
-
-  String _buildAudioSpecText(Song? song) {
-    final bitDepth = song?.bitDepth;
-    final samplingRate = song?.samplingRate;
-    if (bitDepth != null && samplingRate != null && samplingRate > 0) {
-      return '${bitDepth}bit/${_formatSamplingRate(samplingRate)}';
-    }
-    if (bitDepth != null) return '${bitDepth}bit';
-    if (samplingRate != null && samplingRate > 0) {
-      return _formatSamplingRate(samplingRate);
-    }
-    return '';
-  }
-
-  String _normalizeQualityPartForCompare(String value) {
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return '';
-    final bitrateMatch = RegExp(
-      r'(\d{2,4})\s*(k|kbps|kbit/s|kb/s)',
-      caseSensitive: false,
-    ).firstMatch(trimmed);
-    if (bitrateMatch != null) return '${bitrateMatch.group(1)}k';
-    return trimmed.toLowerCase().replaceAll(RegExp(r'\s+'), '');
-  }
-
-  void _appendUniqueQualityPart(List<String> parts, String part) {
-    final candidate = part.trim();
-    if (candidate.isEmpty) return;
-    final normalized = _normalizeQualityPartForCompare(candidate);
-    if (parts.any(
-      (existing) => _normalizeQualityPartForCompare(existing) == normalized,
-    )) {
-      return;
-    }
-    parts.add(candidate);
-  }
-
-  Widget _buildQualityIndicator() {
-    return Consumer(
-      builder: (context, ref, child) {
-        final playerState = ref.watch(
-          playerProvider.select(
-            (state) => (
-              currentSong: state.currentSong,
-              currentBitRateKbps: state.currentBitRateKbps,
-              currentQuality: state.currentQuality,
-              playbackSource: state.playbackSource,
-            ),
-          ),
-        );
-        final song = playerState.currentSong;
-        final rawBitRate = playerState.currentBitRateKbps > 0
-            ? playerState.currentBitRateKbps
-            : ((song?.bitRate ?? 0) >= 10000
-                  ? ((song?.bitRate ?? 0) ~/ 1000)
-                  : (song?.bitRate ?? 0));
-        final bitRateText = rawBitRate > 0 ? '${rawBitRate}Kbps' : '未知码率';
-        final audioSpecText = _buildAudioSpecText(song);
-        final parts = <String>[];
-        IconData icon;
-
-        if (song?.isPreview == true) {
-          final qualityLabel = song?.previewQualityLabel?.trim();
-          parts.add('试听');
-          _appendUniqueQualityPart(
-            parts,
-            qualityLabel?.isNotEmpty == true ? qualityLabel! : '未知音质',
-          );
-          icon = AppIcons.headphones;
-        } else {
-          final qualityLabel = switch (playerState.currentQuality) {
-            AudioQualityLevel.original => '原始无损',
-            AudioQualityLevel.high => '高品质',
-            AudioQualityLevel.standard => '标准',
-            AudioQualityLevel.dataSaver => '流量节省',
-            null => '未知音质',
-          };
-          switch (playerState.playbackSource) {
-            case PlaybackSource.downloaded:
-              parts.add('本地已下载');
-              icon = AppIcons.offline;
-            case PlaybackSource.cached:
-              parts.add('本地缓存');
-              icon = AppIcons.checkCircleOutline;
-            case PlaybackSource.stream:
-              parts.add('流媒体');
-              icon = AppIcons.cloud;
-            case null:
-              icon = AppIcons.headphones;
-          }
-          parts.add(qualityLabel);
-        }
-
-        if (_showBitRate) _appendUniqueQualityPart(parts, bitRateText);
-        if (audioSpecText.isNotEmpty) {
-          _appendUniqueQualityPart(parts, audioSpecText);
-        }
-        final text = parts.join(' · ');
-
-        return EchoPressable(
-          key: const ValueKey<String>('full_player_quality_metadata'),
-          semanticLabel: '$text，${_showBitRate ? '点击收起码率' : '点击显示码率'}',
-          onPressed: () => setState(() => _showBitRate = !_showBitRate),
-          minimumSize: Size(
-            context.echoInteraction.minimumTouchTarget,
-            context.echoInteraction.minimumTouchTarget,
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                Icon(icon, size: 16, color: context.echoColors.ink),
-                SizedBox(width: context.echoSpacing.xs),
-                Flexible(
-                  child: Text(
-                    text,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: context.echoTypography.metadata.copyWith(
-                      color: context.echoColors.muted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -1065,6 +712,7 @@ class _PlayerTopBar extends StatelessWidget {
         child: Row(
           children: <Widget>[
             _PlayerIconButton(
+              floating: true,
               icon: AppIcons.chevronDown,
               label: '收起播放器',
               onPressed: onClose,
@@ -1076,6 +724,7 @@ class _PlayerTopBar extends StatelessWidget {
               ),
             ),
             _PlayerIconButton(
+              floating: true,
               icon: AppIcons.more,
               label: '${song.title} 操作',
               onPressed: onOpenActions,
@@ -1087,67 +736,191 @@ class _PlayerTopBar extends StatelessWidget {
   }
 }
 
-/// Keep the centre of the existing bar useful without adding another control.
 class _PlayerQueueTitle extends ConsumerWidget {
   const _PlayerQueueTitle();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (source, index, length, back) = ref.watch(
+    final (source, index, length, back, album, preview) = ref.watch(
       playerProvider.select(
         (s) => (
-          s.sourceLabel,
+          s.sourceLabel.trim(),
           s.currentIndex,
           s.queue.length,
           s.isPreviewSession ? s.restoreLabel : null,
+          s.albumQueue ? s.currentSong?.album?.trim() : null,
+          s.currentSong?.isPreview == true,
         ),
       ),
     );
-    final style = context.echoTypography.label.copyWith(
-      color: context.echoColors.ink,
-    );
-    if (source.isEmpty || length == 0) {
-      return Semantics(
-        header: true,
-        child: Text(
-          '正在播放',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: style,
-        ),
-      );
-    }
+    final title = back != null
+        ? '返回 $back'
+        : source.isNotEmpty
+        ? source
+        : album != null && album.isNotEmpty
+        ? album
+        : preview
+        ? '试听队列'
+        : length > 1
+        ? '播放队列 · $length 首'
+        : '播放队列';
+    final location = length > 1 && index >= 0 && index < length
+        ? '第 ${index + 1} 首，共 $length 首，'
+        : '';
     return EchoPressable(
       semanticLabel: back == null
-          ? '$source，第 ${index + 1} 首，共 $length 首，打开播放队列'
+          ? '正在播放，$title，$location打开播放队列'
           : '结束试听，返回$back',
       onPressed: () => back == null
           ? unawaited(showPlayQueueSheet(context: context))
           : unawaited(ref.read(playerProvider.notifier).restorePreviousQueue()),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (back != null) ...[
-            Icon(AppIcons.back, size: 16, color: context.echoColors.ink),
-            SizedBox(width: context.echoSpacing.xxs),
-          ],
-          Flexible(
-            child: Text(
-              back == null ? source : '返回 $back',
-              style: style,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (back == null && length > 1)
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
             Flexible(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text('  ${index + 1} / $length', style: style),
+                child: Text(
+                  '正在播放',
+                  style: context.echoTypography.metadata.copyWith(
+                    fontSize: 11.5,
+                    height: 1.2,
+                    letterSpacing: .65,
+                  ),
+                ),
               ),
             ),
-        ],
+            const SizedBox(height: 3),
+            Flexible(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (back != null) ...[
+                    Icon(
+                      AppIcons.back,
+                      size: 16,
+                      color: context.echoColors.ink,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Flexible(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      textScaler: MediaQuery.textScalerOf(
+                        context,
+                      ).clamp(maxScaleFactor: 1.32),
+                      style: context.echoTypography.title.copyWith(
+                        fontSize: 15,
+                        height: 1.12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackActions extends ConsumerWidget {
+  const _TrackActions({required this.song, required this.onOpenActions});
+  final Song song;
+  final VoidCallback onOpenActions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final starred = ref.watch(
+      playerProvider.select((s) => s.currentSong?.starred ?? false),
+    );
+    if (song.isPreview) {
+      return _PlayerIconButton(
+        icon: AppIcons.more,
+        label: '试听操作',
+        onPressed: onOpenActions,
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: context.echoSpacing.xxs,
+      children: [
+        _PlayerIconButton(
+          icon: starred ? AppIcons.heart : AppIcons.heartOutline,
+          label: starred ? '取消红心' : '红心',
+          selected: starred,
+          iconSize: 25,
+          iconBuilder: EchoAnimatedIconSwitcher.favorite,
+          haptic: starred ? EchoHaptic.control : EchoHaptic.detent,
+          onPressed: () => ref.read(playerProvider.notifier).toggleFavorite(),
+        ),
+        _PlayerIconButton(
+          icon: AppIcons.playlistAdd,
+          label: '添加到歌单',
+          iconSize: 24,
+          onPressed: () => unawaited(
+            showAddToPlaylistSheet(context: context, songs: [song]),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LyricPreview extends ConsumerWidget {
+  const _LyricPreview({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lyrics = ref.watch(currentLyricsProvider).asData?.value?.getBest();
+    if (lyrics == null || !lyrics.synced || lyrics.lines.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final key = ref.watch(currentLyricCalibrationKeyProvider);
+    final calibration = key == null
+        ? 0
+        : ref.watch(lyricCalibrationProvider(key)).valueOrNull ?? 0;
+    final index = ref.watch(
+      playerProvider.select(
+        (s) => lyricIndexAt(lyrics, s.position, calibration),
+      ),
+    );
+    if (index < 0) return const SizedBox.shrink();
+    final line = lyrics.lines[index].value
+        .trim()
+        .split(RegExp(r'[\r\n]+'))
+        .first;
+    if (line.isEmpty) return const SizedBox.shrink();
+    return EchoPressable(
+      onPressed: onTap,
+      semanticLabel: '当前歌词，$line，打开歌词',
+      child: Center(
+        child: AnimatedSwitcher(
+          duration: context.echoMotion.resolve(
+            context,
+            context.echoMotion.state,
+          ),
+          child: Text(
+            line,
+            key: ValueKey(line),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: context.echoTypography.label.copyWith(
+              color: context.echoColors.muted,
+              fontWeight: FontWeight.w500,
+              fontSize: 14,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1410,87 +1183,113 @@ class _ProgressBarState extends ConsumerState<ProgressBar>
       color: context.echoColors.muted,
     );
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        SizedBox(
-          height: context.echoInteraction.minimumTouchTarget,
-          child: AnimatedBuilder(
-            animation: _loadingOpacity,
-            builder: (context, child) => Opacity(
-              opacity: isLoading && !_reduceMotion ? _loadingOpacity.value : 1,
-              child: child,
-            ),
-            child: EchoPlayerScrubber(
-              key: ValueKey<String?>(state.songId),
-              value: sliderValue,
-              min: 0,
-              max: maxMilliseconds,
-              secondaryValue: bufferedValue,
-              semanticStep: 10000,
-              semanticLabel: '播放进度',
-              semanticValue: progressLabel,
-              semanticValueFormatter: (value) {
-                final position = Duration(milliseconds: value.round());
-                return '${_formatDuration(position)} / '
-                    '${_formatDuration(state.duration)}';
-              },
-              activeColor: context.echoColors.accent,
-              secondaryColor: context.echoColors.accent.withValues(alpha: 0.42),
-              inactiveColor: context.echoColors.divider,
-              thumbColor: context.echoColors.ink,
-              onChangeStart: state.duration <= Duration.zero
-                  ? null
-                  : (value) {
-                      setState(() {
-                        _dragSongId = state.songId;
-                        _dragValue = value;
-                      });
-                    },
-              onChanged: state.duration <= Duration.zero
-                  ? null
-                  : (value) {
-                      if (_dragSongId != state.songId) return;
-                      setState(() => _dragValue = value);
-                    },
-              onChangeEnd: state.duration <= Duration.zero
-                  ? null
-                  : (endedValue) {
-                      final sessionSongId = _dragSongId;
-                      final value = (_dragValue ?? endedValue)
-                          .clamp(0.0, maxMilliseconds)
-                          .toDouble();
-                      setState(_clearSeekSession);
-                      if (sessionSongId == null ||
-                          sessionSongId != state.songId) {
-                        return;
-                      }
-                      HapticFeedback.selectionClick();
-                      unawaited(
-                        ref
-                            .read(playerProvider.notifier)
-                            .seek(Duration(milliseconds: value.round())),
-                      );
-                    },
-              onChangeCancel: state.duration <= Duration.zero
-                  ? null
-                  : (_) => _cancelSeekSession(),
-            ),
+    Widget clock(Duration time, AlignmentDirectional alignment) => Expanded(
+      child: ExcludeSemantics(
+        child: Align(
+          alignment: alignment,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(_formatDuration(time), style: timeStyle),
           ),
         ),
-        ExcludeSemantics(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
+      ),
+    );
+    return SizedBox(
+      height: PlayerStage.progressHeight,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: 48,
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: <Widget>[
-                Text(_formatDuration(displayPosition), style: timeStyle),
-                Text(_formatDuration(state.duration), style: timeStyle),
+              children: [
+                clock(displayPosition, AlignmentDirectional.centerStart),
+                Expanded(
+                  flex: 3,
+                  child: Center(
+                    child: PlayerQualityBadge(key: ValueKey(state.songId)),
+                  ),
+                ),
+                clock(state.duration, AlignmentDirectional.centerEnd),
               ],
             ),
           ),
-        ),
-      ],
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: context.echoInteraction.minimumTouchTarget,
+            child: AnimatedBuilder(
+              animation: _loadingOpacity,
+              builder: (context, child) => Opacity(
+                opacity: isLoading && !_reduceMotion
+                    ? _loadingOpacity.value
+                    : 1,
+                child: child,
+              ),
+              child: EchoPlayerScrubber(
+                key: ValueKey<String?>(state.songId),
+                value: sliderValue,
+                min: 0,
+                max: maxMilliseconds,
+                secondaryValue: bufferedValue,
+                semanticStep: 10000,
+                seekLabel: (value) =>
+                    _formatDuration(Duration(milliseconds: value.round())),
+                semanticLabel: '播放进度',
+                semanticValue: progressLabel,
+                semanticValueFormatter: (value) {
+                  final position = Duration(milliseconds: value.round());
+                  return '${_formatDuration(position)} / '
+                      '${_formatDuration(state.duration)}';
+                },
+                activeColor: context.echoColors.accent,
+                secondaryColor: context.echoColors.ink.withValues(alpha: .28),
+                inactiveColor: context.echoColors.ink.withValues(alpha: .32),
+                thumbColor: context.echoColors.ink,
+                onChangeStart: state.duration <= Duration.zero
+                    ? null
+                    : (value) {
+                        setState(() {
+                          _dragSongId = state.songId;
+                          _dragValue = value;
+                        });
+                      },
+                onChanged: state.duration <= Duration.zero
+                    ? null
+                    : (value) {
+                        if (_dragSongId != state.songId) return;
+                        setState(() => _dragValue = value);
+                      },
+                onChangeEnd: state.duration <= Duration.zero
+                    ? null
+                    : (endedValue) {
+                        final sessionSongId = _dragSongId;
+                        final value = (_dragValue ?? endedValue)
+                            .clamp(0.0, maxMilliseconds)
+                            .toDouble();
+                        setState(_clearSeekSession);
+                        if (sessionSongId == null ||
+                            sessionSongId != state.songId) {
+                          return;
+                        }
+                        unawaited(
+                          ref
+                              .read(playerProvider.notifier)
+                              .seek(Duration(milliseconds: value.round())),
+                        );
+                      },
+                onChangeCancel: state.duration <= Duration.zero
+                    ? null
+                    : (_) => _cancelSeekSession(),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1509,11 +1308,6 @@ class PlaybackControls extends ConsumerWidget {
 
   final Future<void> Function(int direction)? onSkip;
 
-  // The Remix play glyph has a centered advance box, but its triangular ink
-  // mass sits to the left of that center. Shift it by the measured optical
-  // correction so it reads centered inside the circular transport control.
-  static const double _playIconOpticalCorrection = 0.09;
-
   final bool compact;
 
   @override
@@ -1528,13 +1322,15 @@ class PlaybackControls extends ConsumerWidget {
       ),
     );
 
-    final playDimension = compact ? 56.0 : 64.0;
-    final playIconSize = compact ? 30.0 : 32.0;
+    final playDimension = PlayerStage.transportHeight(compact);
+    final playIconSize = compact ? 38.0 : 44.0;
     final buttons = <Widget>[
       _PlayerIconButton(
+        dimension: compact ? 56 : 64,
         icon: AppIcons.previous,
         label: '上一首',
-        iconSize: 30,
+        haptic: EchoHaptic.detent,
+        iconSize: compact ? 32 : 36,
         onPressed: !state.hasPrevious
             ? null
             : () => unawaited(
@@ -1547,18 +1343,18 @@ class PlaybackControls extends ConsumerWidget {
         label: state.showPause ? '暂停' : '播放',
         iconBuilder: EchoAnimatedIconSwitcher.playback,
         emphasized: true,
+        floating: true,
         dimension: playDimension,
         iconSize: playIconSize,
-        iconOffset: state.showPause
-            ? Offset.zero
-            : Offset(playIconSize * _playIconOpticalCorrection, 0),
         onPressed: () =>
             unawaited(ref.read(playerProvider.notifier).togglePlayPause()),
       ),
       _PlayerIconButton(
+        dimension: compact ? 56 : 64,
         icon: AppIcons.next,
         label: '下一首',
-        iconSize: 30,
+        haptic: EchoHaptic.detent,
+        iconSize: compact ? 32 : 36,
         onPressed: !state.hasNext
             ? null
             : () => unawaited(
@@ -1569,9 +1365,9 @@ class PlaybackControls extends ConsumerWidget {
 
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 280),
+        constraints: const BoxConstraints(maxWidth: 304),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: buttons,
         ),
       ),
@@ -1582,13 +1378,13 @@ class PlaybackControls extends ConsumerWidget {
 class _PlayerUtilityBar extends ConsumerWidget {
   const _PlayerUtilityBar({
     super.key,
-    required this.currentSong,
+    required this.onOpenSleepTimer,
     required this.showLyrics,
     required this.onToggleLyrics,
     required this.onOpenQueue,
   });
 
-  final Song currentSong;
+  final VoidCallback onOpenSleepTimer;
   final bool showLyrics;
   final VoidCallback onToggleLyrics;
   final VoidCallback onOpenQueue;
@@ -1600,7 +1396,7 @@ class _PlayerUtilityBar extends ConsumerWidget {
         (state) => (
           shuffleEnabled: state.shuffleEnabled,
           loopMode: state.loopMode,
-          starred: state.currentSong?.starred ?? currentSong.starred,
+          timer: state.sleepTimer.isActive,
         ),
       ),
     );
@@ -1622,41 +1418,43 @@ class _PlayerUtilityBar extends ConsumerWidget {
 
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 280),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: <Widget>[
-            _PlayerIconButton(
-              icon: modeIcon,
-              label: modeLabel,
-              selected: mode != PlaybackMode.repeatAll,
-              onPressed: () {
-                ref.read(playerProvider.notifier).cyclePlaybackMode();
-              },
+        constraints: const BoxConstraints(maxWidth: 296),
+        child: EchoGlassSurface(
+          color: context.echoColors.surface,
+          radius: 30,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: <Widget>[
+                _PlayerIconButton(
+                  icon: modeIcon,
+                  label: modeLabel,
+                  selected: mode != PlaybackMode.repeatAll,
+                  onPressed: () {
+                    ref.read(playerProvider.notifier).cyclePlaybackMode();
+                  },
+                ),
+                _PlayerIconButton(
+                  icon: showLyrics ? AppIcons.lyricsFilled : AppIcons.lyrics,
+                  label: showLyrics ? '显示封面' : '显示歌词',
+                  selected: showLyrics,
+                  onPressed: onToggleLyrics,
+                ),
+                _PlayerIconButton(
+                  icon: AppIcons.queue,
+                  label: '播放队列',
+                  onPressed: onOpenQueue,
+                ),
+                _PlayerIconButton(
+                  icon: AppIcons.timer,
+                  label: '睡眠定时器',
+                  selected: state.timer,
+                  onPressed: onOpenSleepTimer,
+                ),
+              ],
             ),
-            _PlayerIconButton(
-              icon: showLyrics ? AppIcons.lyricsFilled : AppIcons.lyrics,
-              label: showLyrics ? '显示封面' : '显示歌词',
-              selected: showLyrics,
-              onPressed: onToggleLyrics,
-            ),
-            _PlayerIconButton(
-              icon: AppIcons.queue,
-              label: '播放队列',
-              onPressed: onOpenQueue,
-            ),
-            _PlayerIconButton(
-              icon: state.starred ? AppIcons.heart : AppIcons.heartOutline,
-              label: state.starred ? '取消红心' : '红心',
-              selected: state.starred,
-              iconBuilder: EchoAnimatedIconSwitcher.favorite,
-              enableHaptics: state.starred,
-              onPressed: () {
-                if (!state.starred) HapticFeedback.lightImpact();
-                ref.read(playerProvider.notifier).toggleFavorite();
-              },
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1670,11 +1468,11 @@ class _PlayerIconButton extends StatelessWidget {
     required this.onPressed,
     this.selected = false,
     this.emphasized = false,
-    this.dimension = 48,
+    this.floating = false,
+    this.dimension = PlayerStage.actionSize,
     this.iconSize = 22,
-    this.iconOffset = Offset.zero,
     this.iconBuilder,
-    this.enableHaptics = true,
+    this.haptic = EchoHaptic.control,
   });
 
   final IconData icon;
@@ -1682,33 +1480,50 @@ class _PlayerIconButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool selected;
   final bool emphasized;
+  final bool floating;
   final double dimension;
   final double iconSize;
-  final Offset iconOffset;
   final Widget Function(Icon icon)? iconBuilder;
-  final bool enableHaptics;
+  final EchoHaptic haptic;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final enabled = onPressed != null;
-    final foreground = emphasized
-        ? EchoColors.readableOn(colors.ink)
-        : enabled
-        ? colors.ink
-        : colors.onDisabled;
-    final background = emphasized
-        ? colors.ink
+    final foreground = !enabled
+        ? colors.onDisabled
         : selected
-        ? colors.ink.withValues(alpha: 0.14)
+        ? (icon == AppIcons.heart ? colors.error : colors.accent)
+        : colors.ink;
+    if (floating && EchoGlass.qualityOf(context) != null) {
+      return EchoGlassOrb(
+        label: label,
+        icon: icon,
+        iconSize: iconSize,
+        size: dimension,
+        foreground: foreground,
+        fill: emphasized
+            ? Color.lerp(colors.raised, colors.surface, .65)
+            : null,
+        selected: selected,
+        onPressed: onPressed,
+        haptic: haptic,
+        iconBuilder: iconBuilder,
+      );
+    }
+    final background = emphasized
+        ? colors.raised
+        : selected && icon != AppIcons.heart
+        ? colors.ink.withValues(alpha: 0.09)
         : Colors.transparent;
 
-    final glyph = Icon(icon, size: iconSize, color: foreground);
+    final glyph = EchoIcon(icon, size: iconSize, color: foreground);
     return EchoPressable(
       semanticLabel: label,
       selected: selected,
       onPressed: onPressed,
-      enableHaptics: enableHaptics,
+      enableHaptics: true,
+      haptic: haptic,
       scaleOnPress: true,
       minimumSize: Size.square(dimension),
       borderRadius: context.echoRadii.pill,
@@ -1718,21 +1533,17 @@ class _PlayerIconButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: background,
             borderRadius: context.echoRadii.pill,
-            border: !emphasized && selected
-                ? Border.all(color: colors.accent)
+            boxShadow: emphasized
+                ? [
+                    BoxShadow(
+                      color: colors.ink.withValues(alpha: .10),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
                 : null,
           ),
-          child: Center(
-            child: Transform.translate(
-              key: emphasized
-                  ? const ValueKey<String>(
-                      'full_player_primary_transport_glyph',
-                    )
-                  : null,
-              offset: iconOffset,
-              child: iconBuilder?.call(glyph) ?? glyph,
-            ),
-          ),
+          child: Center(child: iconBuilder?.call(glyph) ?? glyph),
         ),
       ),
     );
@@ -1759,6 +1570,7 @@ class _FullPlayerDismissSurface extends StatefulWidget {
 
 class _FullPlayerDismissSurfaceState extends State<_FullPlayerDismissSurface> {
   bool _ownsDrag = false;
+  bool _notified = false;
 
   @override
   void dispose() {
@@ -1786,6 +1598,7 @@ class _FullPlayerDismissSurfaceState extends State<_FullPlayerDismissSurface> {
       dragStartBehavior: DragStartBehavior.down,
       onVerticalDragStart: (_) {
         _ownsDrag = true;
+        _notified = false;
         widget.onDistanceChanged(0);
       },
       onVerticalDragUpdate: (details) {
@@ -1797,6 +1610,10 @@ class _FullPlayerDismissSurfaceState extends State<_FullPlayerDismissSurface> {
         );
         widget.onDistanceChanged(next);
         widget.route.updateDrag(next, height);
+        if (!_notified && next >= PlayerMotion.detent) {
+          EchoHaptics.play(context, EchoHaptic.detent);
+          _notified = true;
+        }
       },
       onVerticalDragCancel: _cancelDrag,
       onVerticalDragEnd: (details) {
@@ -1804,15 +1621,9 @@ class _FullPlayerDismissSurfaceState extends State<_FullPlayerDismissSurface> {
         _ownsDrag = false;
         final velocity = details.primaryVelocity ?? 0;
         final distance = widget.getDistance();
-        final threshold = (MediaQuery.sizeOf(context).height * .22).clamp(
-          56.0,
-          144.0,
-        );
-        widget.route.endDrag(
-          dismiss: velocity.abs() >= 700
-              ? velocity > 0 && distance > 12
-              : distance >= threshold,
-        );
+        final dismiss = PlayerMotion.acceptPull(distance, velocity);
+        if (dismiss && !_notified) EchoHaptics.play(context, EchoHaptic.detent);
+        widget.route.endDrag(dismiss: dismiss);
       },
       // After the recognizer wins, pointer cancellation also calls onEnd.
       // Cancel first so crossing the distance threshold cannot commit a pop.

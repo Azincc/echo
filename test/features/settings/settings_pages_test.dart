@@ -47,6 +47,16 @@ void main() {
         palette: EchoPaletteId.warm,
         textScale: 1.2,
         songRowStyle: EchoSongRowStyle.detailed,
+        glassMode: EchoGlassMode.solid,
+        hapticLevel: EchoHapticLevel.off,
+      );
+      final legacy = AppearanceSettings.fromJson({'palette': 'contrast'});
+      expect(legacy.glassMode, EchoGlassMode.adaptive);
+      expect(legacy.appearance.glassMode, EchoGlassMode.solid);
+      expect(legacy.appearance.hapticLevel, EchoHapticLevel.standard);
+      expect(
+        legacy.copyWith(palette: EchoPaletteId.cool).appearance.glassMode,
+        EchoGlassMode.adaptive,
       );
       await LocalStorage.setAppearanceSettings(selected);
       expect(await LocalStorage.getAppearanceSettings(), selected);
@@ -88,12 +98,16 @@ void main() {
     await Future.wait([
       notifier.setDensity(EchoDensity.compact),
       notifier.setCornerStyle(EchoCornerStyle.soft),
+      notifier.setGlassMode(EchoGlassMode.light),
+      notifier.setHapticLevel(EchoHapticLevel.strong),
     ]);
 
     const expected = AppearanceSettings(
       palette: EchoPaletteId.cool,
       density: EchoDensity.compact,
       cornerStyle: EchoCornerStyle.soft,
+      glassMode: EchoGlassMode.light,
+      hapticLevel: EchoHapticLevel.strong,
     );
     expect(container.read(themeSettingsProvider).appearance, expected);
     expect(await LocalStorage.getAppearanceSettings(), expected);

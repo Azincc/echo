@@ -10,10 +10,12 @@ class EchoShellObstructionScope extends InheritedWidget {
   const EchoShellObstructionScope({
     super.key,
     required this.bottom,
+    this.hasDockSearch = false,
     required super.child,
   }) : assert(bottom >= 0);
 
   final double bottom;
+  final bool hasDockSearch;
 
   static double of(BuildContext context) {
     return context
@@ -24,11 +26,16 @@ class EchoShellObstructionScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(EchoShellObstructionScope oldWidget) {
-    return bottom != oldWidget.bottom;
+    return bottom != oldWidget.bottom ||
+        hasDockSearch != oldWidget.hasDockSearch;
   }
 }
 
 extension EchoShellObstructionContext on BuildContext {
   /// Height of the bottom chrome currently covering this shell's body.
   double get echoShellBottomObstruction => EchoShellObstructionScope.of(this);
+  bool get echoHasDockSearch =>
+      dependOnInheritedWidgetOfExactType<EchoShellObstructionScope>()
+          ?.hasDockSearch ??
+      false;
 }

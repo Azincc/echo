@@ -51,6 +51,7 @@ void main() {
       await LocalStorage.savePlaybackSession('a', {
         ...session('Song A', 35),
         'albumQueue': true,
+        'sourceLabel': '最近播放 · 清晨',
         'previous': {...session('Earlier', 88), 'sourceLabel': 'My album'},
       });
       await LocalStorage.savePlaybackSession('b', session('Song B', 58));
@@ -99,6 +100,7 @@ void main() {
       final container = open();
       final first = await waitFor(container, 'Song A');
       expect(first.currentIndex, 1);
+      expect(first.sourceLabel, '最近播放 · 清晨');
       expect(first.restoreLabel, 'My album');
       expect(first.isPlaying, isFalse);
       expect(first.albumQueue, isTrue);
@@ -113,6 +115,7 @@ void main() {
       expect(container.read(sleepTimerProvider).isActive, isFalse);
       final second = await waitFor(container, 'Song B');
       expect(second.position.inSeconds, 58);
+      expect(second.sourceLabel, isEmpty);
       expect(second.albumQueue, isFalse);
       expect(second.restoreLabel, isNull);
       await container
@@ -136,6 +139,7 @@ void main() {
       addTearDown(restarted.dispose);
       final afterReorder = await waitFor(restarted, 'Song A');
       expect(afterReorder.albumQueue, isFalse);
+      expect(afterReorder.sourceLabel, '最近播放 · 清晨');
       expect(afterReorder.restoreLabel, 'My album');
       expect(afterReorder.position.inSeconds, 44);
       expect(afterReorder.currentIndex, 2);

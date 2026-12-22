@@ -6,6 +6,7 @@ import '../../../core/utils/network_error_notifier.dart';
 import '../../../core/utils/toast_notifier.dart';
 import '../../../data/models/playlist.dart';
 import '../../../data/models/song.dart';
+import '../../../data/repositories/music_repository.dart' show StarredResult;
 import '../../../providers/api_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
@@ -58,10 +59,10 @@ class LibraryPage extends ConsumerWidget {
               ),
               children: [
                 const LibraryListeningStatsBar(),
-                SizedBox(height: context.echoSpacing.md),
-                const LibraryDownloadsSection(),
                 SizedBox(height: context.echoSpacing.lg),
                 const LibraryFavoritesSection(),
+                SizedBox(height: context.echoSpacing.lg),
+                const LibraryDownloadsSection(),
                 SizedBox(height: context.echoSpacing.lg),
                 const LibraryPlaylistsSection(),
                 SizedBox(height: context.echoSpacing.xl),
@@ -91,39 +92,10 @@ class LibraryFavoritesSection extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const EchoSectionHeader(title: '收藏'),
+          SizedBox(height: context.echoSpacing.sm),
           starredAsync.whenEchoContent(
             skipLoadingOnRefresh: starredAsync.asData?.value.isEmpty == false,
-            data: (starred) => Column(
-              children: <Widget>[
-                _LibraryDestinationRow(
-                  icon: AppIcons.heart,
-                  title: '收藏歌曲',
-                  detail: '${starred.songs.length} 首',
-                  onPressed: () => _push(
-                    context,
-                    const StarredPage(initialTab: StarredTab.songs),
-                  ),
-                ),
-                _LibraryDestinationRow(
-                  icon: AppIcons.album,
-                  title: '收藏专辑',
-                  detail: '${starred.albums.length} 张',
-                  onPressed: () => _push(
-                    context,
-                    const StarredPage(initialTab: StarredTab.albums),
-                  ),
-                ),
-                _LibraryDestinationRow(
-                  icon: AppIcons.profile,
-                  title: '收藏歌手',
-                  detail: '${starred.artists.length} 位',
-                  onPressed: () => _push(
-                    context,
-                    const StarredPage(initialTab: StarredTab.artists),
-                  ),
-                ),
-              ],
-            ),
+            data: (starred) => _FavoriteShortcuts(starred),
             loading: () => const _LibraryRowsSkeleton(count: 3),
             error: (_, _) => EchoErrorState(
               title: '收藏加载失败',
@@ -139,6 +111,100 @@ class LibraryFavoritesSection extends ConsumerWidget {
   }
 }
 
+class _FavoriteShortcuts extends StatelessWidget {
+  const _FavoriteShortcuts(this.starred);
+
+  final StarredResult starred;
+
+  @override
+  Widget build(BuildContext context) {
+    final spacing = context.echoSpacing;
+    final entries = [
+      (
+        title: '收藏歌曲',
+        detail: '${starred.songs.length} 首',
+        icon: AppIcons.heart,
+        tab: StarredTab.songs,
+      ),
+      (
+        title: '收藏专辑',
+        detail: '${starred.albums.length} 张',
+        icon: AppIcons.album,
+        tab: StarredTab.albums,
+      ),
+      (
+        title: '收藏歌手',
+        detail: '${starred.artists.length} 位',
+        icon: AppIcons.profile,
+        tab: StarredTab.artists,
+      ),
+    ];
+    void open(StarredTab tab) {
+      EchoHaptics.play(context, EchoHaptic.selection);
+      _push(context, StarredPage(initialTab: tab));
+    }
+
+    return EchoCanvasGroup(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 280 ||
+              MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+            return Column(
+              children: [
+                for (final entry in entries)
+                  _LibraryDestinationRow(
+                    icon: entry.icon,
+                    title: entry.title,
+                    detail: entry.detail,
+                    onPressed: () => open(entry.tab),
+                  ),
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              for (final entry in entries)
+                Expanded(
+                  child: EchoPressable(
+                    semanticLabel: '${entry.title}，${entry.detail}',
+                    onPressed: () => open(entry.tab),
+                    scaleOnPress: true,
+                    borderRadius: context.echoRadii.scene,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: spacing.md),
+                      child: Column(
+                        children: [
+                          Icon(
+                            entry.icon,
+                            size: 28,
+                            color: context.echoColors.ink,
+                          ),
+                          SizedBox(height: spacing.xs),
+                          Text(
+                            entry.title,
+                            style: context.echoTypography.body.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          SizedBox(height: spacing.xxs),
+                          Text(
+                            entry.detail,
+                            style: context.echoTypography.metadata,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class LibraryBrowseSection extends StatelessWidget {
   const LibraryBrowseSection({super.key});
 
@@ -148,23 +214,30 @@ class LibraryBrowseSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const EchoSectionHeader(title: '浏览完整曲库'),
-        _LibraryDestinationRow(
-          icon: AppIcons.music,
-          title: '全部歌曲',
-          detail: '按标题、歌手或专辑排序',
-          onPressed: () => _push(context, const SongListPage()),
-        ),
-        _LibraryDestinationRow(
-          icon: AppIcons.albumOutline,
-          title: '按专辑浏览',
-          detail: '查看封面与发行信息',
-          onPressed: () => _push(context, const AlbumListPage()),
-        ),
-        _LibraryDestinationRow(
-          icon: AppIcons.profile,
-          title: '按歌手浏览',
-          detail: '从歌手进入专辑与热门曲目',
-          onPressed: () => _push(context, const ArtistListPage()),
+        SizedBox(height: context.echoSpacing.sm),
+        EchoCanvasGroup(
+          child: Column(
+            children: [
+              _LibraryDestinationRow(
+                icon: AppIcons.music,
+                title: '全部歌曲',
+                detail: '按标题、歌手或专辑排序',
+                onPressed: () => _push(context, const SongListPage()),
+              ),
+              _LibraryDestinationRow(
+                icon: AppIcons.albumOutline,
+                title: '按专辑浏览',
+                detail: '查看封面与发行信息',
+                onPressed: () => _push(context, const AlbumListPage()),
+              ),
+              _LibraryDestinationRow(
+                icon: AppIcons.profile,
+                title: '按歌手浏览',
+                detail: '从歌手进入专辑与热门曲目',
+                onPressed: () => _push(context, const ArtistListPage()),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -445,93 +518,114 @@ class _LibraryPlaylistsSectionState
           if (!widget.preview) ...[
             EchoSectionHeader(
               title: '我的歌单',
-              actionLabel: _playlistSortOption.label,
-              onAction: () => _showPlaylistSortSheet(context),
-            ),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: EchoButton.ghost(
-                label: '新建歌单',
-                leadingIcon: AppIcons.add,
-                onPressed: () => _createPlaylist(context, ref),
-              ),
+              inlineMinWidth: 300,
+              trailing: playlistsAsync.valueOrNull?.isEmpty == true
+                  ? null
+                  : Wrap(
+                      spacing: context.echoSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        EchoGlassOrb(
+                          icon: AppIcons.sort,
+                          label: '歌单排序，${_playlistSortOption.label}',
+                          onPressed: () => _showPlaylistSortSheet(context),
+                        ),
+                        EchoGlassSurface(
+                          color: context.echoColors.surface,
+                          radius: context.echoInteraction.buttonHeight / 2,
+                          clip: true,
+                          child: EchoButton.ghost(
+                            pill: true,
+                            leadingIcon: AppIcons.add,
+                            label: '新建歌单',
+                            onPressed: () => _createPlaylist(context, ref),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
             SizedBox(height: context.echoSpacing.xs),
           ],
-          playlistsAsync.whenEchoContent(
-            skipLoadingOnRefresh:
-                playlistsAsync.asData?.value.isNotEmpty == true,
-            data: (playlists) {
-              if (playlists.isEmpty) {
-                return EchoEmptyState(
-                  title: playlistsLoadFailed ? '歌单暂时不可用' : '还没有歌单',
-                  description: playlistsLoadFailed
-                      ? '网络连接恢复后重试。'
-                      : '创建歌单，把想连续听的音乐整理在一起。',
-                  icon: playlistsLoadFailed
-                      ? AppIcons.cloudOff
-                      : AppIcons.playlist,
-                  actionLabel: playlistsLoadFailed ? '重试' : '新建歌单',
-                  onAction: playlistsLoadFailed
-                      ? () => ref.invalidate(playlistsProvider)
-                      : () => _createPlaylist(context, ref),
-                  padding: const EdgeInsets.all(24),
-                );
-              }
+          EchoCanvasGroup(
+            padding: EdgeInsets.symmetric(
+              horizontal: context.echoSpacing.sm,
+              vertical: context.echoSpacing.xs,
+            ),
+            child: playlistsAsync.whenEchoContent(
+              skipLoadingOnRefresh:
+                  playlistsAsync.asData?.value.isNotEmpty == true,
+              data: (playlists) {
+                if (playlists.isEmpty) {
+                  return EchoEmptyState(
+                    title: playlistsLoadFailed ? '歌单暂时不可用' : '还没有歌单',
+                    description: playlistsLoadFailed
+                        ? '网络连接恢复后重试。'
+                        : '创建歌单，把想连续听的音乐整理在一起。',
+                    icon: playlistsLoadFailed
+                        ? AppIcons.cloudOff
+                        : AppIcons.playlist,
+                    actionLabel: playlistsLoadFailed ? '重试' : '新建歌单',
+                    onAction: playlistsLoadFailed
+                        ? () => ref.invalidate(playlistsProvider)
+                        : () => _createPlaylist(context, ref),
+                    padding: const EdgeInsets.all(24),
+                  );
+                }
 
-              final sortedPlaylists = sortPlaylists(
-                playlists,
-                _playlistSortOption,
-              );
-              final limited =
-                  widget.limit > 0 && sortedPlaylists.length > widget.limit;
-              final count = limited && !_expanded
-                  ? widget.limit
-                  : sortedPlaylists.length;
-              final rows = <Widget>[
-                for (final playlist in sortedPlaylists.take(count))
-                  _PlaylistRow(
-                    playlist: playlist,
-                    grid: widget.grid,
-                    onMore: () async {
-                      final action = await showPlaylistOptionsSheet(
-                        context: context,
-                        playlist: playlist,
-                        canDownload: hasActiveLibrary,
-                        hasSongs: playlist.songCount > 0,
-                      );
-                      if (action == null || !context.mounted) return;
-                      await _onPlaylistMenuSelected(
-                        context,
-                        ref,
-                        playlist,
-                        action,
-                      );
-                    },
-                  ),
-              ];
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.grid) CoverGrid(children: rows) else ...rows,
-                  if (limited && !widget.preview)
-                    EchoButton.ghost(
-                      label: _expanded ? '收起歌单' : '更多歌单',
-                      leadingIcon: _expanded
-                          ? AppIcons.chevronUp
-                          : AppIcons.chevronDown,
-                      onPressed: () => setState(() => _expanded = !_expanded),
+                final sortedPlaylists = sortPlaylists(
+                  playlists,
+                  _playlistSortOption,
+                );
+                final limited =
+                    widget.limit > 0 && sortedPlaylists.length > widget.limit;
+                final count = limited && !_expanded
+                    ? widget.limit
+                    : sortedPlaylists.length;
+                final rows = <Widget>[
+                  for (final playlist in sortedPlaylists.take(count))
+                    _PlaylistRow(
+                      playlist: playlist,
+                      grid: widget.grid,
+                      onMore: () async {
+                        final action = await showPlaylistOptionsSheet(
+                          context: context,
+                          playlist: playlist,
+                          canDownload: hasActiveLibrary,
+                          hasSongs: playlist.songCount > 0,
+                        );
+                        if (action == null || !context.mounted) return;
+                        await _onPlaylistMenuSelected(
+                          context,
+                          ref,
+                          playlist,
+                          action,
+                        );
+                      },
                     ),
-                ],
-              );
-            },
-            loading: () => const _LibraryRowsSkeleton(count: 3),
-            error: (_, _) => EchoErrorState(
-              title: '歌单加载失败',
-              description: '无法读取歌单，请检查网络后重试。',
-              actionLabel: '重试',
-              onAction: () => ref.invalidate(playlistsProvider),
-              padding: const EdgeInsets.all(24),
+                ];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.grid) CoverGrid(children: rows) else ...rows,
+                    if (limited && !widget.preview)
+                      EchoButton.ghost(
+                        label: _expanded ? '收起歌单' : '更多歌单',
+                        leadingIcon: _expanded
+                            ? AppIcons.chevronUp
+                            : AppIcons.chevronDown,
+                        onPressed: () => setState(() => _expanded = !_expanded),
+                      ),
+                  ],
+                );
+              },
+              loading: () => const _LibraryRowsSkeleton(count: 3),
+              error: (_, _) => EchoErrorState(
+                title: '歌单加载失败',
+                description: '无法读取歌单，请检查网络后重试。',
+                actionLabel: '重试',
+                onAction: () => ref.invalidate(playlistsProvider),
+                padding: const EdgeInsets.all(24),
+              ),
             ),
           ),
         ],
@@ -674,6 +768,7 @@ class _PlaylistRow extends StatelessWidget {
             semanticLabel: label,
             onPressed: open,
             onLongPress: onMore,
+            scaleOnPress: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -708,6 +803,7 @@ class _PlaylistRow extends StatelessWidget {
           child: EchoPressable(
             semanticLabel: label,
             onPressed: open,
+            scaleOnPress: true,
             minimumSize: const Size(double.infinity, 72),
             child: Padding(
               padding: EdgeInsets.symmetric(

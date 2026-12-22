@@ -4,8 +4,9 @@ import '../../theme/app_icons.dart';
 import '../echo_context.dart';
 import '../tokens/echo_spacing.dart';
 import 'echo_icon_button.dart';
+import 'echo_icon.dart';
 import 'echo_pressable.dart';
-import 'echo_surface.dart';
+import 'echo_glass.dart';
 
 Future<T?> showEchoBottomSheet<T>({
   required BuildContext context,
@@ -33,7 +34,15 @@ Future<T?> showEchoBottomSheet<T>({
     showDragHandle: false,
     elevation: 0,
     backgroundColor: Colors.transparent,
-    barrierColor: barrierColor ?? context.echoColors.scrim,
+    barrierColor:
+        barrierColor ??
+        (EchoGlass.qualityOf(context) == null
+            ? context.echoColors.scrim
+            : Colors.black.withValues(
+                alpha: Theme.of(context).brightness == Brightness.dark
+                    ? .32
+                    : .18,
+              )),
     clipBehavior: Clip.none,
     constraints: BoxConstraints(maxWidth: maxWidth),
     sheetAnimationStyle: duration == Duration.zero
@@ -52,6 +61,45 @@ Future<T?> showEchoBottomSheet<T>({
     previousFocus!.requestFocus();
   }
   return result;
+}
+
+/// Floating sheets sample the live route underneath using one optical layer.
+class EchoSheetSurface extends StatelessWidget {
+  const EchoSheetSurface({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = EchoGlass.qualityOf(context) != null;
+    return Padding(
+      padding: glass ? const EdgeInsets.fromLTRB(8, 0, 8, 8) : EdgeInsets.zero,
+      child: EchoGlassSurface(
+        color: context.echoColors.surface,
+        kind: EchoGlassKind.sheet,
+        radius: 28,
+        clip: true,
+        child: child,
+      ),
+    );
+  }
+}
+
+class EchoSheetHandle extends StatelessWidget {
+  const EchoSheetHandle({super.key});
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Center(
+      child: Container(
+        height: 4,
+        width: 36,
+        decoration: BoxDecoration(
+          color: context.echoColors.ink.withValues(alpha: .24),
+          borderRadius: context.echoRadii.pill,
+        ),
+      ),
+    ),
+  );
 }
 
 class EchoBottomSheet extends StatelessWidget {
@@ -77,22 +125,13 @@ class EchoBottomSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spacing = context.echoSpacing;
-    final sceneRadius = context.echoRadii.scene;
-    final topRadius = BorderRadius.only(
-      topLeft: sceneRadius.topLeft,
-      topRight: sceneRadius.topRight,
-    );
-
     return Semantics(
       container: true,
       scopesRoute: true,
       namesRoute: true,
       explicitChildNodes: true,
       label: title,
-      child: EchoSurface(
-        level: EchoSurfaceLevel.modal,
-        borderRadius: topRadius,
-        clipBehavior: Clip.antiAlias,
+      child: EchoSheetSurface(
         child: SafeArea(
           top: false,
           child: Column(
@@ -100,17 +139,7 @@ class EchoBottomSheet extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               SizedBox(height: spacing.xs),
-              Center(
-                child: ExcludeSemantics(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: context.echoColors.divider,
-                      borderRadius: context.echoRadii.pill,
-                    ),
-                    child: const SizedBox(width: 36, height: 4),
-                  ),
-                ),
-              ),
+              const EchoSheetHandle(),
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   spacing.md,
@@ -137,6 +166,7 @@ class EchoBottomSheet extends StatelessWidget {
                     if (showCloseButton) ...<Widget>[
                       SizedBox(width: spacing.sm),
                       EchoIconButton(
+                        glass: true,
                         icon: AppIcons.close,
                         label: '关闭',
                         onPressed: () => Navigator.maybePop(context),
@@ -259,7 +289,7 @@ class EchoActionRow extends StatelessWidget {
               SizedBox.square(
                 dimension: context.echoInteraction.minimumTouchTarget,
                 child: Center(
-                  child: Icon(
+                  child: EchoIcon(
                     icon,
                     size: 22,
                     color: iconColor ?? (enabled ? accent : colors.onDisabled),

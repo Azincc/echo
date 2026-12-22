@@ -8,8 +8,14 @@ void main() {
     'media scopes map light and dark artwork into accessible local tokens',
     (tester) async {
       final visualsCases = <EchoMediaVisuals>[
-        EchoMediaVisuals.fallback(seed: const Color(0xFFFFE36B)),
-        EchoMediaVisuals.fallback(seed: const Color(0xFF101D33)),
+        EchoMediaVisuals.fallback(
+          brightness: Brightness.light,
+          seed: const Color(0xFFFFE36B),
+        ),
+        EchoMediaVisuals.fallback(
+          brightness: Brightness.dark,
+          seed: const Color(0xFF101D33),
+        ),
       ];
 
       for (final theme in <ThemeData>[AppTheme.light(), AppTheme.dark()]) {

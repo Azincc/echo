@@ -20,6 +20,7 @@ version: 1.1.8+29
 
 environment:
   sdk: ^3.10.8
+  flutter: '>=3.41.0'
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -76,6 +77,8 @@ dependencies:
   # v0.3.0 歌词&封面提供商
   palette_generator: ^0.3.3+4
   animations: ^2.0.11
+  # The last pure Flutter release. 1.11+ adds a native iOS 15 plugin.
+  liquid_glass_widgets: 1.10.0
   scrollable_positioned_list: ^0.2.3
   just_audio_windows: ^0.2.2
   just_audio_media_kit: ^2.1.0
@@ -107,6 +110,8 @@ dev_dependencies:
 # The following section is specific to Flutter packages.
 flutter:
   uses-material-design: false
+  assets:
+    - assets/licenses/liquid_glass_widgets.txt
 
   # To add assets to your application, add an assets section, like this:
   # assets:

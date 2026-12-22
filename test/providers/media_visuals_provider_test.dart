@@ -19,6 +19,7 @@ void main() {
           (const Color(0xFFFFE36B), 120),
           (const Color(0xFF4E77C8), 24),
         ]),
+        brightness: Brightness.light,
       );
 
       expect(visuals.stageBase.computeLuminance(), greaterThan(0.35));
@@ -32,12 +33,61 @@ void main() {
           (const Color(0xFF101D33), 120),
           (const Color(0xFF8F334B), 28),
         ]),
+        brightness: Brightness.dark,
       );
 
       expect(visuals.stageBase.computeLuminance(), lessThan(0.18));
       expect(visuals.foreground.computeLuminance(), greaterThan(0.85));
       _expectAccessibleVisuals(visuals);
     });
+
+    test(
+      'night HSL lightness and contrast are bounded even for white covers',
+      () {
+        for (final color in [
+          Colors.white,
+          Colors.black,
+          Colors.yellow,
+          Colors.cyan,
+          Colors.blueGrey,
+        ]) {
+          final palette = _palette([(color, 100)]);
+          final night = EchoMediaVisuals.fromPalette(
+            palette,
+            brightness: Brightness.dark,
+          );
+          final day = EchoMediaVisuals.fromPalette(
+            palette,
+            brightness: Brightness.light,
+          );
+          for (final surface in [
+            night.stageBase,
+            night.stageGlow,
+            night.stageBottom,
+            night.panelSurface,
+            night.miniSurface,
+          ]) {
+            expect(
+              HSLColor.fromColor(surface).lightness,
+              inInclusiveRange(.08, .22),
+            );
+            expect(
+              EchoColors.contrastRatio(night.controlAccent, surface),
+              greaterThanOrEqualTo(6),
+            );
+          }
+          expect(night.foreground.computeLuminance(), greaterThan(.85));
+          expect(day.foreground.computeLuminance(), lessThan(.05));
+          _expectAccessibleVisuals(night);
+          _expectAccessibleVisuals(day);
+        }
+        final scheme = EchoColors.dark();
+        expect(
+          EchoColors.contrastRatio(scheme.accent, const Color(0xff151c21)),
+          greaterThanOrEqualTo(6),
+        );
+      },
+    );
 
     test('neutral gray artwork stays neutral across every media surface', () {
       final visuals = EchoMediaVisuals.fromPalette(
@@ -46,6 +96,7 @@ void main() {
           (const Color(0xFFB7B7B7), 30),
           (const Color(0xFF4F4F4F), 24),
         ]),
+        brightness: Brightness.light,
       );
 
       for (final color in <Color>[
@@ -70,6 +121,7 @@ void main() {
           (const Color(0xFF718580), 100),
           (const Color(0xFF9A8985), 36),
         ]),
+        brightness: Brightness.light,
       );
 
       expect(HSLColor.fromColor(visuals.stageBase).saturation, lessThan(0.30));
@@ -78,22 +130,28 @@ void main() {
     });
 
     test('missing and empty palettes share a deterministic fallback', () {
-      final missing = EchoMediaVisuals.fromPalette(null);
+      final missing = EchoMediaVisuals.fromPalette(
+        null,
+        brightness: Brightness.light,
+      );
       final empty = EchoMediaVisuals.fromPalette(
         PaletteGenerator.fromColors(<PaletteColor>[]),
+        brightness: Brightness.light,
       );
 
       expect(empty, missing);
-      expect(missing, EchoMediaVisuals.fallback());
+      expect(missing, EchoMediaVisuals.fallback(brightness: Brightness.light));
       _expectAccessibleVisuals(missing);
     });
 
     test('different bright covers retain distinct media identities', () {
       final amber = EchoMediaVisuals.fromPalette(
         _palette(<(Color, int)>[(const Color(0xFFFFC857), 100)]),
+        brightness: Brightness.light,
       );
       final cyan = EchoMediaVisuals.fromPalette(
         _palette(<(Color, int)>[(const Color(0xFF55D6BE), 100)]),
+        brightness: Brightness.light,
       );
 
       expect(amber.stageBase, isNot(cyan.stageBase));
@@ -110,12 +168,14 @@ void main() {
     test('tiny vibrant noise cannot override the dominant media identity', () {
       final dominantOnly = EchoMediaVisuals.fromPalette(
         _palette(<(Color, int)>[(const Color(0xFF7F8589), 1000)]),
+        brightness: Brightness.light,
       );
       final withNoise = EchoMediaVisuals.fromPalette(
         _palette(<(Color, int)>[
           (const Color(0xFF7F8589), 1000),
           (const Color(0xFFFF1744), 1),
         ]),
+        brightness: Brightness.light,
       );
 
       expect(withNoise, dominantOnly);
@@ -142,7 +202,10 @@ void main() {
 
       final rawFuture = container.read(mediaPaletteProvider(request).future);
       final visualsFuture = container.read(
-        mediaVisualsProvider(request).future,
+        mediaVisualsProvider((
+          artwork: request,
+          brightness: Brightness.light,
+        )).future,
       );
       await Future<void>.delayed(Duration.zero);
 
@@ -179,10 +242,16 @@ void main() {
       );
 
       final playerFuture = container.read(
-        mediaVisualsProvider(playerRequest).future,
+        mediaVisualsProvider((
+          artwork: playerRequest,
+          brightness: Brightness.light,
+        )).future,
       );
       final detailFuture = container.read(
-        mediaVisualsProvider(detailRequest).future,
+        mediaVisualsProvider((
+          artwork: detailRequest,
+          brightness: Brightness.light,
+        )).future,
       );
       await Future<void>.delayed(Duration.zero);
 
@@ -210,7 +279,10 @@ void main() {
       const request = MediaPaletteRequest.previewUrl(
         'https://images.example.test/persistent-cache.jpg',
       );
-      final provider = mediaVisualsProvider(request);
+      final provider = mediaVisualsProvider((
+        artwork: request,
+        brightness: Brightness.light,
+      ));
 
       final first = await container.read(provider.future);
       await container.pump();
@@ -234,12 +306,16 @@ void main() {
       addTearDown(container.dispose);
 
       final visuals = await container.read(
-        mediaVisualsProvider(
-          const MediaPaletteRequest.coverReference(''),
-        ).future,
+        mediaVisualsProvider((
+          artwork: const MediaPaletteRequest.coverReference(''),
+          brightness: Brightness.light,
+        )).future,
       );
 
-      expect(visuals, EchoMediaVisuals.fromPalette(null));
+      expect(
+        visuals,
+        EchoMediaVisuals.fromPalette(null, brightness: Brightness.light),
+      );
       expect(loadCount, 0);
     });
 
@@ -253,7 +329,9 @@ void main() {
       addTearDown(emptyContainer.dispose);
 
       expect(
-        await emptyContainer.read(currentSongMediaVisualsProvider.future),
+        await emptyContainer.read(
+          currentSongMediaVisualsProvider(Brightness.light).future,
+        ),
         isNull,
       );
 
@@ -268,8 +346,10 @@ void main() {
       addTearDown(songContainer.dispose);
 
       expect(
-        await songContainer.read(currentSongMediaVisualsProvider.future),
-        EchoMediaVisuals.fromPalette(null),
+        await songContainer.read(
+          currentSongMediaVisualsProvider(Brightness.light).future,
+        ),
+        EchoMediaVisuals.fromPalette(null, brightness: Brightness.light),
       );
     });
 
@@ -281,11 +361,19 @@ void main() {
           0: Completer<EchoMediaVisuals?>(),
           1: Completer<EchoMediaVisuals?>(),
         };
-        final first = EchoMediaVisuals.fallback(seed: const Color(0xFF183A54));
-        final second = EchoMediaVisuals.fallback(seed: const Color(0xFFF0C55A));
+        final first = EchoMediaVisuals.fallback(
+          brightness: Brightness.light,
+          seed: const Color(0xFF183A54),
+        );
+        final second = EchoMediaVisuals.fallback(
+          brightness: Brightness.light,
+          seed: const Color(0xFFF0C55A),
+        );
         final container = ProviderContainer(
           overrides: <Override>[
-            currentSongMediaVisualsProvider.overrideWith((ref) {
+            currentSongMediaVisualsProvider(Brightness.light).overrideWith((
+              ref,
+            ) {
               final generation = ref.watch(generationProvider);
               return pending[generation]!.future;
             }),
@@ -294,20 +382,25 @@ void main() {
         addTearDown(container.dispose);
         final emitted = <EchoMediaVisuals>[];
         final subscription = container.listen(
-          resolvedCurrentSongMediaVisualsProvider,
+          themedPlayerVisualsProvider(Brightness.light),
           (_, next) => emitted.add(next),
           fireImmediately: true,
         );
         addTearDown(subscription.close);
 
-        expect(subscription.read(), EchoMediaVisuals.fallback());
+        expect(
+          subscription.read(),
+          EchoMediaVisuals.fallback(brightness: Brightness.light),
+        );
         pending[0]!.complete(first);
         await container.pump();
         expect(subscription.read(), first);
 
         container.read(generationProvider.notifier).state = 1;
         await container.pump();
-        final loading = container.read(currentSongMediaVisualsProvider);
+        final loading = container.read(
+          currentSongMediaVisualsProvider(Brightness.light),
+        );
         expect(loading.isLoading, isTrue);
         expect(loading.valueOrNull, first);
         expect(subscription.read(), first);
@@ -316,7 +409,7 @@ void main() {
         await container.pump();
         expect(subscription.read(), second);
         expect(emitted, <EchoMediaVisuals>[
-          EchoMediaVisuals.fallback(),
+          EchoMediaVisuals.fallback(brightness: Brightness.light),
           first,
           second,
         ]);
@@ -330,12 +423,21 @@ void main() {
         1: Completer<EchoMediaVisuals?>(),
         2: Completer<EchoMediaVisuals?>(),
       };
-      final first = EchoMediaVisuals.fallback(seed: const Color(0xFF244B5A));
-      final stale = EchoMediaVisuals.fallback(seed: const Color(0xFF9B4054));
-      final newest = EchoMediaVisuals.fallback(seed: const Color(0xFFE6D36A));
+      final first = EchoMediaVisuals.fallback(
+        brightness: Brightness.light,
+        seed: const Color(0xFF244B5A),
+      );
+      final stale = EchoMediaVisuals.fallback(
+        brightness: Brightness.light,
+        seed: const Color(0xFF9B4054),
+      );
+      final newest = EchoMediaVisuals.fallback(
+        brightness: Brightness.light,
+        seed: const Color(0xFFE6D36A),
+      );
       final container = ProviderContainer(
         overrides: <Override>[
-          currentSongMediaVisualsProvider.overrideWith((ref) {
+          currentSongMediaVisualsProvider(Brightness.light).overrideWith((ref) {
             final generation = ref.watch(generationProvider);
             return pending[generation]!.future;
           }),
@@ -343,7 +445,7 @@ void main() {
       );
       addTearDown(container.dispose);
       final subscription = container.listen(
-        resolvedCurrentSongMediaVisualsProvider,
+        themedPlayerVisualsProvider(Brightness.light),
         (_, _) {},
         fireImmediately: true,
       );

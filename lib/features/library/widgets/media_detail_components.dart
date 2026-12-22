@@ -98,7 +98,16 @@ class _MediaDetailHeaderSurfaceState
         key: const ValueKey<String>('media-detail-header-surface'),
         decoration: BoxDecoration(
           color: duration == Duration.zero ? background : color,
-          border: Border(bottom: BorderSide(color: colors.divider)),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              colors.canvas,
+              duration == Duration.zero ? background : color ?? colors.canvas,
+              colors.canvas,
+            ],
+            stops: const [0, .37, 1],
+          ),
         ),
         child: child,
       ),
@@ -177,7 +186,20 @@ class MediaDetailArtwork extends StatelessWidget {
         child: artwork,
       );
     }
-    return artwork;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: circular ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: circular ? null : context.echoRadii.surface,
+        boxShadow: [
+          BoxShadow(
+            color: context.echoColors.scrim.withValues(alpha: .18),
+            blurRadius: 22,
+            offset: const Offset(0, 9),
+          ),
+        ],
+      ),
+      child: artwork,
+    );
   }
 }
 

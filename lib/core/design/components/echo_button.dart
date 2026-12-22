@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../echo_context.dart';
+import 'echo_icon.dart';
 import 'echo_pressable.dart';
 
 enum EchoButtonVariant { primary, secondary, ghost, destructive }
@@ -11,6 +12,7 @@ class EchoButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.variant = EchoButtonVariant.primary,
+    this.pill = false,
     this.leadingIcon,
     this.trailingIcon,
     this.expand = false,
@@ -27,7 +29,8 @@ class EchoButton extends StatelessWidget {
     this.expand = false,
     this.enableHaptics = false,
     this.semanticLabel,
-  }) : variant = EchoButtonVariant.primary;
+  }) : pill = true,
+       variant = EchoButtonVariant.primary;
 
   const EchoButton.secondary({
     super.key,
@@ -38,7 +41,8 @@ class EchoButton extends StatelessWidget {
     this.expand = false,
     this.enableHaptics = false,
     this.semanticLabel,
-  }) : variant = EchoButtonVariant.secondary;
+  }) : pill = true,
+       variant = EchoButtonVariant.secondary;
 
   const EchoButton.ghost({
     super.key,
@@ -49,6 +53,7 @@ class EchoButton extends StatelessWidget {
     this.expand = false,
     this.enableHaptics = false,
     this.semanticLabel,
+    this.pill = false,
   }) : variant = EchoButtonVariant.ghost;
 
   const EchoButton.destructive({
@@ -60,13 +65,17 @@ class EchoButton extends StatelessWidget {
     this.expand = false,
     this.enableHaptics = false,
     this.semanticLabel,
-  }) : variant = EchoButtonVariant.destructive;
+  }) : pill = true,
+       variant = EchoButtonVariant.destructive;
 
   final String label;
   final VoidCallback? onPressed;
   final EchoButtonVariant variant;
   final IconData? leadingIcon;
   final IconData? trailingIcon;
+
+  /// Match the shared capsule when a ghost action sits inside one.
+  final bool pill;
   final bool expand;
   final bool enableHaptics;
   final String? semanticLabel;
@@ -92,13 +101,33 @@ class EchoButton extends StatelessWidget {
         ? switch (variant) {
             EchoButtonVariant.primary => colors.onAccent,
             EchoButtonVariant.secondary => colors.ink,
-            EchoButtonVariant.ghost => colors.accent,
+            EchoButtonVariant.ghost => colors.ink,
             EchoButtonVariant.destructive => _foregroundOn(colors.error),
           }
         : colors.onDisabled;
     final horizontalPadding = variant == EchoButtonVariant.ghost
         ? context.echoSpacing.sm
         : 20.0;
+
+    final radius = variant == EchoButtonVariant.ghost && !pill
+        ? context.echoRadii.control
+        : context.echoRadii.pill;
+    Widget surface(Widget child) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: radius,
+          border: variant == EchoButtonVariant.secondary
+              ? Border.all(
+                  color: MediaQuery.highContrastOf(context)
+                      ? colors.controlBoundary
+                      : colors.divider,
+                )
+              : null,
+        ),
+        child: child,
+      );
+    }
 
     return EchoPressable(
       semanticLabel: semanticLabel ?? label,
@@ -107,18 +136,11 @@ class EchoButton extends StatelessWidget {
         expand ? double.infinity : context.echoInteraction.minimumTouchTarget,
         context.echoInteraction.buttonHeight,
       ),
-      borderRadius: context.echoRadii.control,
+      borderRadius: radius,
       enableHaptics: enableHaptics,
-      scaleOnPress: variant == EchoButtonVariant.primary,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: context.echoRadii.control,
-          border: variant == EchoButtonVariant.secondary
-              ? Border.all(color: colors.controlBoundary)
-              : null,
-        ),
-        child: Padding(
+      scaleOnPress: true,
+      child: surface(
+        Padding(
           padding: EdgeInsets.symmetric(
             horizontal: horizontalPadding,
             vertical: context.echoSpacing.sm,
@@ -132,7 +154,7 @@ class EchoButton extends StatelessWidget {
               );
               final children = <Widget>[
                 if (leadingIcon != null) ...<Widget>[
-                  Icon(leadingIcon, size: 20, color: foreground),
+                  EchoIcon(leadingIcon, size: 20, color: foreground),
                   SizedBox(width: context.echoSpacing.xs),
                 ],
                 if (constraints.hasBoundedWidth)
@@ -141,7 +163,7 @@ class EchoButton extends StatelessWidget {
                   text,
                 if (trailingIcon != null) ...<Widget>[
                   SizedBox(width: context.echoSpacing.xs),
-                  Icon(trailingIcon, size: 20, color: foreground),
+                  EchoIcon(trailingIcon, size: 20, color: foreground),
                 ],
               ];
               return Row(

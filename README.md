@@ -83,12 +83,24 @@ Web 中的服务器访问还受浏览器跨域、HTTPS 和音频格式支持限�
 
 ## 界面设计：Echo Listening System
 
-Echo 使用自有的 **Echo Listening System**，以“**Album Light, Quiet Chrome**”为设计方向：专辑封面只在播放器、MiniPlayer 和媒体详情等与当前音乐直接相连的场景提供局部光线；导航、资料库、下载、设置和表单保持安静、稳定的中性界面，让内容与任务始终处于主位。
+Echo 使用自有的 **Echo Listening System**，以“**Album Light, Quiet Chrome**”为设计方向：重点专辑、播放器、MiniPlayer 和媒体详情从封面提取局部色彩；导航、资料库、下载、设置和表单保持安静、稳定的中性界面，让内容与任务始终处于主位。
 
 - **移动端三档布局**：Compact `< 600dp` 使用单列与底部导航；Medium `600-839dp` 扩展为更宽的内容分组和双列；Expanded `>= 840dp` 使用导航轨或侧栏、主从详情与双栏播放器，而不是简单放大手机页面。
 - **产品状态**：以内容骨架、空内容说明、弱网与离线提示、局部重试表达加载和失败，保留仍可用的内容。
 - **无障碍目标**：主要触控目标至少 48dp，支持系统明暗模式、动态字体与减少动效；关键流程以 200% 字体缩放仍可完成为目标，具体设备、读屏和布局验收仍在持续完善。
 - **熟悉行为，自有表达**：保留 Flutter 的路由、语义、焦点、键盘和手势基础设施，可见界面统一由 Echo 组件、语义 token 与 `AppIcons` 控制。
+
+- 音乐流的「最近播放」可以横滑浏览专辑，点封面进入详情，点右下角的播放键直接收听。点标题可查看单曲历史。
+- 手机端的悬浮底栏提供「音乐流」「我的」和独立搜索。滑动列表时，空间足够的屏幕会把导航和迷你播放器收成一排。长按紧凑播放器可打开更多操作。窄屏保留两排。
+- 上拉迷你播放器可跟手展开，回拉可取消。左右滑动封面切歌。深色模式会压低播放器背景亮度，保留封面原色。
+- 点按或拖动队列标题可调整高度。队列支持定位当前歌曲、切换随机和循环、拖动排序、保存到歌单，以及确认后清空后续曲目。
+
+在 **设置 → 主题设置** 中可以调整两项交互偏好。
+
+- 玻璃效果有自动调节、轻量模糊和纯色三档。开启高对比度或减少动态效果时，应用自动使用纯色，保留之前的偏好。
+- 触觉反馈支持关闭、轻柔、标准和增强。Android 与 iOS 使用系统触觉接口，无需额外振动权限，实际手感取决于设备和系统设置。
+
+玻璃组件使用 [liquid_glass_widgets](https://pub.dev/packages/liquid_glass_widgets/versions/1.10.0)，可在 **设置 → 关于 Echoes → 开源许可** 查看许可和第三方声明。
 
 完整设计合同见 [`PRODUCT.md`](PRODUCT.md)、[`DESIGN.md`](DESIGN.md) 与 [`docs/echo-ui-overhaul-plan.md`](docs/echo-ui-overhaul-plan.md)。
 
@@ -126,7 +138,7 @@ Echo 使用自有的 **Echo Listening System**，以“**Album Light, Quiet Chro
 
 ### 前置环境
 
-- **Flutter stable**：CI 当前使用 `3.38.9`；`pubspec.yaml` 要求 Dart `^3.10.8`，使用满足该约束的 Flutter SDK。
+- **Flutter stable**：本地开发和 CI 推荐使用 `3.41.9`（Dart `3.11.5`）。玻璃控件需要 Flutter `3.41.0` 以上，固定在纯 Flutter 的 `liquid_glass_widgets 1.10.0` 以保留 iOS 13 部署目标。
 - **Android**：Android Studio、Android SDK、Platform-Tools、Android Emulator 和至少一个 AVD；Android 构建使用 Java 17 目标，建议使用 Android Studio 提供的 JDK，并通过 `flutter doctor -v` 检查工具链。
 - **其他平台**：iOS / macOS 需要 macOS 与 Xcode；Windows 需要 Visual Studio 的 C++ 桌面开发工具；Linux 需要 GTK、CMake、Ninja 等原生构建依赖。
 

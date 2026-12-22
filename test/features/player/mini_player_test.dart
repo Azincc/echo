@@ -66,7 +66,6 @@ void main() {
     Future<void> Function()? onToggle,
     Future<void> Function()? onPrevious,
     Future<void> Function()? onNext,
-    Future<void> Function(Duration)? onSeek,
     VoidCallback? onOpen,
     VoidCallback? onActions,
     EchoMediaVisuals? mediaVisuals,
@@ -78,7 +77,6 @@ void main() {
       onTogglePlayPause: onToggle ?? () async {},
       onPrevious: onPrevious ?? () async {},
       onNext: onNext ?? () async {},
-      onSeek: onSeek ?? (_) async {},
       onOpenActions: onActions ?? () {},
       mediaVisuals: mediaVisuals,
       albumColor: albumColor,
@@ -107,40 +105,80 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'progress spans the surface, sits at the bottom, and shares its clip',
-    (tester) async {
-      await tester.pumpWidget(appFor(view(state: playerState())));
-      await tester.pump();
-
-      final surface = find.byKey(const Key('mini-player-surface'));
-      final progress = find.byKey(const Key('mini-player-progress'));
-      final surfaceRect = tester.getRect(surface);
-      final progressRect = tester.getRect(progress);
-      final progressBar = tester.widget<EchoProgressBar>(progress);
-      final fraction = tester.widget<AnimatedFractionallySizedBox>(
-        find.descendant(
-          of: progress,
-          matching: find.byType(AnimatedFractionallySizedBox),
+  testWidgets('both mini layouts use round covers without a seek bar', (
+    tester,
+  ) async {
+    for (final height in [60.0, MiniPlayer.height]) {
+      await tester.pumpWidget(
+        appFor(
+          SizedBox(
+            width: height == 60 ? 274 : 360,
+            height: height,
+            child: view(state: playerState()),
+          ),
         ),
       );
-      final surfaceClip = find.ancestor(
-        of: progress,
-        matching: find.byKey(const Key('mini-player-surface-clip')),
+      await tester.pump();
+      final artwork = find.byWidgetPredicate(
+        (w) => w is CoverArtImage && w.heroTag == playerCoverHeroTag,
       );
-      final clip = tester.widget<ClipRRect>(surfaceClip);
+      final clip = tester
+          .element(artwork)
+          .findAncestorWidgetOfExactType<ClipRRect>()!;
+      final size = tester.getSize(artwork);
+      expect(size, Size.square(height == 60 ? 42 : 48));
+      expect(clip.borderRadius, BorderRadius.circular(size.width / 2));
+      expect(find.byType(EchoProgressBar), findsNothing);
+      expect(find.bySemanticsLabel('播放进度'), findsNothing);
+      final target = find.bySemanticsLabel('播放');
+      final glyph = find.descendant(
+        of: find.byIcon(AppIcons.play),
+        matching: find.byType(RichText),
+      );
+      final offset = tester.getCenter(glyph) - tester.getCenter(target);
+      expect(tester.getSize(target), const Size.square(48));
+      final more = tester.getRect(find.bySemanticsLabel('更多播放操作'));
+      expect(more.size, const Size.square(48));
+      expect(more.left - tester.getRect(target).right, height == 60 ? 2 : 4);
+      expect(find.byType(EchoGlassOrb), findsNothing);
+      expect(offset.dx, closeTo(22 * .09, .01));
+      expect(offset.dy, closeTo(0, .01));
+    }
+  });
 
-      expect(progressRect.left, surfaceRect.left);
-      expect(progressRect.right, surfaceRect.right);
-      expect(progressRect.bottom, surfaceRect.bottom);
-      expect(surfaceClip, findsOneWidget);
-      expect(clip.borderRadius, tester.element(surface).echoRadii.surface);
-      expect(clip.clipBehavior, isNot(Clip.none));
-      expect(progressBar.trackColor, Colors.transparent);
-      expect(fraction.alignment, Alignment.centerLeft);
-      expect(fraction.widthFactor, closeTo(0.25, 0.001));
-    },
-  );
+  testWidgets('narrow playback stays centered on the moving thumbnail', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      appFor(
+        SizedBox(width: 210, height: 60, child: view(state: playerState())),
+        disableAnimations: false,
+      ),
+    );
+    final artwork = find.byWidgetPredicate(
+      (w) => w is CoverArtImage && w.heroTag == playerCoverHeroTag,
+    );
+    final target = find.bySemanticsLabel('播放');
+    expect(tester.getCenter(target), tester.getCenter(artwork));
+    expect(tester.getSize(target), const Size.square(48));
+    final drag = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('mini-player-track'))),
+    );
+    await drag.moveBy(const Offset(0, -26));
+    await tester.pump();
+    final preview = find.byKey(const ValueKey('player-pull-preview'));
+    final cover = find.descendant(
+      of: preview,
+      matching: find.byType(CoverArtImage),
+    );
+    final button = find.descendant(
+      of: preview,
+      matching: find.byIcon(AppIcons.play),
+    );
+    expect(tester.getCenter(button), tester.getCenter(cover));
+    await drag.cancel();
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('tap area follows the left card edges up to the play button', (
     tester,
@@ -199,7 +237,10 @@ void main() {
     tester,
   ) async {
     for (final seed in const <Color>[Color(0xFFFFD54F), Color(0xFF14213D)]) {
-      final visuals = EchoMediaVisuals.fallback(seed: seed);
+      final visuals = EchoMediaVisuals.fallback(
+        brightness: ThemeData.estimateBrightnessForColor(seed),
+        seed: seed,
+      );
       await tester.pumpWidget(
         appFor(
           view(
@@ -213,9 +254,6 @@ void main() {
 
       final title = tester.widget<Text>(find.text(songs[1].title));
       final playIcon = tester.widget<Icon>(find.byIcon(AppIcons.play));
-      final progress = tester.widget<EchoProgressBar>(
-        find.byKey(const Key('mini-player-progress')),
-      );
       final backdrop = tester.widget<EchoPlayerBackdrop>(
         find.byType(EchoPlayerBackdrop),
       );
@@ -227,7 +265,6 @@ void main() {
       );
       expect(title.style?.color, visuals.foreground);
       expect(playIcon.color, visuals.foreground);
-      expect(progress.color, visuals.controlAccent);
       expect(backdrop.visuals, visuals);
       expect(backdrop.mode, EchoPlayerBackdropMode.mini);
       expect(
@@ -238,14 +275,13 @@ void main() {
     }
   });
 
-  testWidgets('opens on tap release and separates playback, swipe and scrub', (
+  testWidgets('opens on tap release and allows track swipes along the bottom', (
     tester,
   ) async {
     var opens = 0;
     var toggles = 0;
     var previous = 0;
     var next = 0;
-    final seeks = <Duration>[];
     var state = playerState();
     await tester.pumpWidget(
       appFor(
@@ -266,7 +302,6 @@ void main() {
                 state = state.copyWith(currentSong: songs[2], currentIndex: 2);
               });
             },
-            onSeek: (target) async => seeks.add(target),
           ),
         ),
       ),
@@ -282,7 +317,8 @@ void main() {
     expect(toggles, 1);
     expect(opens, 1);
 
-    await tester.drag(track, const Offset(-100, 0));
+    final edge = tester.getRect(track).bottomCenter - const Offset(0, 1);
+    await tester.dragFrom(edge, const Offset(-100, 0));
     await tester.pump();
     expect(next, 1);
 
@@ -293,137 +329,91 @@ void main() {
     await tester.fling(track, const Offset(0, -80), 900);
     await tester.pump();
     expect(opens, 2);
-
-    final scrubber = find.byKey(const Key('mini-player-scrubber'));
-    final rect = tester.getRect(scrubber);
-    final bottomEdge = rect.bottom - 1;
-    final gesture = await tester.startGesture(
-      Offset(rect.left + rect.width * 0.1, bottomEdge),
-    );
-    await gesture.moveTo(Offset(rect.left + rect.width * 0.75, bottomEdge));
-    await gesture.up();
-    await tester.pump(const Duration(milliseconds: 60));
-
-    expect(seeks, hasLength(1));
-    expect(seeks.single.inSeconds, closeTo(150, 2));
-    expect(opens, 2);
   });
 
-  testWidgets(
-    'short horizontal swipes settle and scrubbing tracks the finger',
-    (tester) async {
-      await tester.pumpWidget(
-        appFor(view(state: playerState()), disableAnimations: false),
-      );
-      final track = find.byKey(const Key('mini-player-track'));
-      final title = find.text(songs[1].title);
-      final titleStart = tester.getTopLeft(title).dx;
-      final drag = await tester.startGesture(tester.getCenter(track));
-      await drag.moveBy(const Offset(-24, 0));
-      await drag.moveBy(const Offset(-28, 0));
-      await tester.pump();
-      final dragged = tester.getTopLeft(title).dx;
-      expect(dragged, lessThan(titleStart));
-      await drag.up();
-      await tester.pump();
-      expect(tester.getTopLeft(title).dx, closeTo(dragged, 0.1));
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(
-        tester.getTopLeft(title).dx,
-        inExclusiveRange(dragged, titleStart),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(title).dx, closeTo(titleStart, 0.1));
+  testWidgets('short horizontal swipes settle back to the current track', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      appFor(view(state: playerState()), disableAnimations: false),
+    );
+    final track = find.byKey(const Key('mini-player-track'));
+    final title = find.text(songs[1].title);
+    final titleStart = tester.getTopLeft(title).dx;
+    final drag = await tester.startGesture(tester.getCenter(track));
+    await drag.moveBy(const Offset(-24, 0));
+    await drag.moveBy(const Offset(-28, 0));
+    await tester.pump();
+    final dragged = tester.getTopLeft(title).dx;
+    expect(dragged, lessThan(titleStart));
+    await drag.up();
+    await tester.pump();
+    expect(tester.getTopLeft(title).dx, closeTo(dragged, 0.1));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.getTopLeft(title).dx, inExclusiveRange(dragged, titleStart));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(title).dx, closeTo(titleStart, 0.1));
+  });
 
-      final scrubber = tester.getRect(
-        find.byKey(const Key('mini-player-scrubber')),
-      );
-      final scrub = await tester.startGesture(
-        Offset(scrubber.left + 10, scrubber.center.dy),
-      );
-      await scrub.moveTo(
-        Offset(scrubber.left + scrubber.width * 0.75, scrubber.center.dy),
-      );
-      await tester.pump();
-      final progress = find.byKey(const Key('mini-player-progress'));
-      final fill = find
-          .descendant(of: progress, matching: find.byType(ColoredBox))
-          .last;
-      expect(
-        tester.getSize(fill).width,
-        closeTo(tester.getSize(progress).width * 0.75, 0.1),
-      );
-      await scrub.up();
-    },
-  );
-
-  testWidgets(
-    'vertical lift keeps moving with diminishing gains until release or cancel',
-    (tester) async {
-      var opens = 0;
-      var thresholdPulses = 0;
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'HapticFeedback.vibrate' &&
-            call.arguments == 'HapticFeedbackType.lightImpact') {
-          thresholdPulses++;
-        }
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-      );
-      await tester.pumpWidget(
-        appFor(
-          view(state: playerState(), onOpen: () => opens++),
-          disableAnimations: false,
-        ),
-      );
-      final track = find.byKey(const Key('mini-player-track'));
-      final surface = find.byKey(const Key('mini-player-surface'));
-      final top = tester.getTopLeft(surface).dy;
-      double lift() => top - tester.getTopLeft(surface).dy;
-
-      final drag = await tester.startGesture(tester.getCenter(track));
-      await drag.moveBy(const Offset(0, -24));
-      await tester.pump();
-      expect(lift(), closeTo(6, 0.1));
-      expect(thresholdPulses, 0);
-      await drag.moveBy(const Offset(0, -12));
-      await tester.pump();
-      expect(lift(), closeTo(9, 0.1));
-      expect(thresholdPulses, 1);
-
-      var previousLift = lift();
-      var previousGain = 32 * 0.25;
-      for (var step = 0; step < 4; step++) {
-        await drag.moveBy(const Offset(0, -32));
-        await tester.pump();
-        final nextLift = lift();
-        final gain = nextLift - previousLift;
-        expect(gain, inExclusiveRange(0.0, previousGain));
-        previousLift = nextLift;
-        previousGain = gain;
+  testWidgets('the preview tracks the pull and emits one detent per gesture', (
+    tester,
+  ) async {
+    var opens = 0;
+    var thresholdPulses = 0;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate' &&
+          call.arguments == 'HapticFeedbackType.lightImpact') {
+        thresholdPulses++;
       }
-      expect(thresholdPulses, 1);
-      expect(opens, 0);
-      await drag.cancel();
-      expect(opens, 0);
-      await tester.pumpAndSettle();
-      expect(lift(), closeTo(0, 0.1));
-      expect(opens, 0);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      appFor(
+        view(state: playerState(), onOpen: () => opens++),
+        disableAnimations: false,
+      ),
+    );
+    final track = find.byKey(const Key('mini-player-track'));
+    final surface = find.byKey(const Key('mini-player-surface'));
+    final top = tester.getTopLeft(surface).dy;
+    final preview = find.byKey(const ValueKey('player-pull-preview'));
+    double lift() => top - tester.getTopLeft(preview).dy;
 
-      final release = await tester.startGesture(tester.getCenter(track));
-      await release.moveBy(const Offset(0, -80));
+    final drag = await tester.startGesture(tester.getCenter(track));
+    await drag.moveBy(const Offset(0, -24));
+    await tester.pump();
+    expect(lift(), closeTo(24, 0.1));
+    expect(thresholdPulses, 0);
+
+    for (final offset in [-48.0, 36.0, -88.0]) {
+      final prior = lift();
+      await drag.moveBy(Offset(0, offset));
       await tester.pump();
-      expect(thresholdPulses, 2);
-      expect(opens, 0);
-      await release.up();
-      await tester.pumpAndSettle();
-      expect(opens, 1);
-      expect(thresholdPulses, 2);
-    },
-  );
+      expect(lift(), closeTo(prior - offset, 0.1));
+      expect(thresholdPulses, 1);
+    }
+    expect(opens, 0);
+    await drag.cancel();
+    expect(opens, 0);
+    await tester.pumpAndSettle();
+    expect(preview, findsNothing);
+    expect(tester.getTopLeft(surface).dy, top);
+    expect(opens, 0);
+
+    final release = await tester.startGesture(tester.getCenter(track));
+    await release.moveBy(const Offset(0, -80));
+    await tester.pump();
+    expect(thresholdPulses, 2);
+    expect(opens, 0);
+    await release.up();
+    await tester.pumpAndSettle();
+    expect(opens, 1);
+    expect(thresholdPulses, 2);
+  });
 
   testWidgets(
     'pending swipe disables player Hero and expansion until confirm',

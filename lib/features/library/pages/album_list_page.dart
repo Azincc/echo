@@ -195,6 +195,7 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
               actions: [
                 if (showPicker)
                   EchoButton.ghost(
+                    pill: true,
                     label: 'A–Z',
                     semanticLabel: '按首字母跳转',
                     onPressed: _chooseTag,

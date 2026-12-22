@@ -3,8 +3,14 @@ import 'dart:ui';
 
 import 'package:echoes/core/utils/logger.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show
+        LicenseEntryWithLineBreaks,
+        LicenseRegistry,
+        TargetPlatform,
+        defaultTargetPlatform,
+        kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'app.dart';
@@ -13,6 +19,16 @@ void main() {
   runZonedGuarded(
     () {
       WidgetsFlutterBinding.ensureInitialized();
+      // Flutter bundles the package's MIT license. Its vendored renderer,
+      // spring implementation and shader notices ship in a separate file.
+      LicenseRegistry.addLicense(() async* {
+        yield LicenseEntryWithLineBreaks(
+          const ['liquid_glass_widgets'],
+          await rootBundle.loadString(
+            'assets/licenses/liquid_glass_widgets.txt',
+          ),
+        );
+      });
       final isDesktopMediaKitPlatform =
           !kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.linux ||

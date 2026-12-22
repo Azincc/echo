@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../theme/app_icons.dart';
 import '../echo_context.dart';
+import '../echo_haptics.dart';
 
 class EchoRefreshView extends StatefulWidget {
   const EchoRefreshView({
@@ -73,7 +73,9 @@ class _EchoRefreshViewState extends State<EchoRefreshView>
 
   void _setPhase(_RefreshPhase? phase) {
     if (_phase == phase) return;
-    if (phase == _RefreshPhase.armed) HapticFeedback.mediumImpact();
+    if (phase == _RefreshPhase.armed) {
+      EchoHaptics.play(context, EchoHaptic.pickup);
+    }
     setState(() => _phase = phase);
     _syncSpin();
   }

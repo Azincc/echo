@@ -178,6 +178,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
               else
                 Row(
                   mainAxisSize: MainAxisSize.min,
+                  spacing: context.echoSpacing.xxs,
                   children: <Widget>[
                     EchoIconButton(
                       icon: AppIcons.more,
@@ -278,7 +279,7 @@ class _RemoteDownloadStatus extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: colors.accent.withValues(alpha: 0.12),
-              borderRadius: context.echoRadii.control,
+              borderRadius: context.echoRadii.pill,
             ),
             child: Center(
               child: submitting

@@ -82,7 +82,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(PlayQueueSheet), findsOneWidget);
-    expect(find.text('2 首曲目'), findsOneWidget);
+    expect(find.text('1 / 2 首'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(PlayQueueSheet),
+        matching: find.text('正在播放'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('接下来播放'), findsOneWidget);
+    expect(find.bySemanticsLabel('随机播放'), findsOneWidget);
+    expect(find.bySemanticsLabel('列表循环，切换到单曲循环'), findsOneWidget);
+    expect(find.text('保存到歌单'), findsOneWidget);
     final queuedRow = find.bySemanticsLabel(
       RegExp('Queued track.*Second artist'),
     );

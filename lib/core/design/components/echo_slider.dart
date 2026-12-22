@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../echo_context.dart';
+import '../echo_haptics.dart';
 
 class EchoSlider extends StatelessWidget {
   const EchoSlider({
@@ -112,13 +113,13 @@ class EchoSlider extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTapUp: enabled
                   ? (details) {
-                      HapticFeedback.selectionClick();
+                      EchoHaptics.play(context, EchoHaptic.selection);
                       commit(valueAt(details.localPosition.dx));
                     }
                   : null,
               onHorizontalDragStart: enabled
                   ? (details) {
-                      HapticFeedback.selectionClick();
+                      EchoHaptics.play(context, EchoHaptic.selection);
                       onChangeStart?.call(value);
                       onChanged!(valueAt(details.localPosition.dx));
                     }

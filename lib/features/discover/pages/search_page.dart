@@ -175,20 +175,26 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               EchoPageHeader(
                 title: showExplore ? '外部探索' : '搜索',
                 leading: EchoIconButton(
+                  glass: true,
                   icon: AppIcons.back,
                   label: '返回',
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),
                 trailing: canExplore
-                    ? EchoButton.ghost(
-                        label: showExplore ? '返回本库' : '外部探索',
-                        leadingIcon: showExplore
-                            ? AppIcons.library
-                            : AppIcons.discover,
-                        onPressed: () {
-                          _searchFocusNode.unfocus();
-                          setState(() => _explore = !showExplore);
-                        },
+                    ? EchoHeaderActions(
+                        actions: [
+                          EchoButton.ghost(
+                            pill: true,
+                            label: showExplore ? '返回本库' : '外部探索',
+                            leadingIcon: showExplore
+                                ? AppIcons.library
+                                : AppIcons.discover,
+                            onPressed: () {
+                              _searchFocusNode.unfocus();
+                              setState(() => _explore = !showExplore);
+                            },
+                          ),
+                        ],
                       )
                     : null,
               ),

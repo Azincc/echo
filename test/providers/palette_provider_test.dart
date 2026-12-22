@@ -110,16 +110,25 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      container.listen(resolvedCurrentSongMediaVisualsProvider, (_, _) {});
+      container.listen(
+        themedPlayerVisualsProvider(Brightness.light),
+        (_, _) {},
+      );
 
       player.emit(PlayerState(currentSong: song.copyWith(coverArt: 'new')));
       final updated = await container.read(
-        currentSongMediaVisualsProvider.future,
+        currentSongMediaVisualsProvider(Brightness.light).future,
       );
-      expect(updated, EchoMediaVisuals.fromPalette(fresh));
+      expect(
+        updated,
+        EchoMediaVisuals.fromPalette(fresh, brightness: Brightness.light),
+      );
       old.complete(null);
       await container.pump();
-      expect(container.read(resolvedCurrentSongMediaVisualsProvider), updated);
+      expect(
+        container.read(themedPlayerVisualsProvider(Brightness.light)),
+        updated,
+      );
     },
   );
 

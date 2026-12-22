@@ -95,3 +95,20 @@ class EchoSurface extends StatelessWidget {
     );
   }
 }
+
+/// Flat, opaque group on the canvas. Rows share the same background and
+/// clipping, even when the floating controls above them use liquid glass.
+class EchoCanvasGroup extends StatelessWidget {
+  const EchoCanvasGroup({super.key, required this.child, this.padding});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) => EchoSurface(
+    borderRadius: context.echoRadii.scene,
+    clipBehavior: Clip.antiAlias,
+    padding: padding,
+    child: child,
+  );
+}

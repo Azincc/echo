@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../echo_context.dart';
+import '../echo_haptics.dart';
+import 'echo_button.dart';
+import 'echo_glass.dart';
+import 'echo_icon.dart';
 import 'echo_pressable.dart';
 
+/// Icon hit targets are always circular. Only a standalone chrome action
+/// requests its own glass layer. Rows and shared capsules stay unshaded.
 class EchoIconButton extends StatelessWidget {
   const EchoIconButton({
     super.key,
@@ -15,6 +21,7 @@ class EchoIconButton extends StatelessWidget {
     this.iconSize = 22,
     this.iconBuilder,
     this.enableHaptics = false,
+    this.glass = false,
     this.autofocus = false,
   });
 
@@ -27,6 +34,7 @@ class EchoIconButton extends StatelessWidget {
   final double iconSize;
   final Widget Function(Icon icon)? iconBuilder;
   final bool enableHaptics;
+  final bool glass;
   final bool autofocus;
 
   @override
@@ -44,25 +52,89 @@ class EchoIconButton extends StatelessWidget {
             ? Colors.transparent
             : colors.raised.withValues(alpha: 0.7));
 
-    final glyph = Icon(icon, size: iconSize, color: foreground);
+    final group = context
+        .dependOnInheritedWidgetOfExactType<_HeaderIconStyle>();
+    if (group?.standalone ?? glass) {
+      return EchoGlassOrb(
+        label: label,
+        icon: icon,
+        iconSize: iconSize,
+        selected: selected,
+        onPressed: onPressed,
+        autofocus: autofocus,
+        foreground: foreground,
+        fill: backgroundColor,
+        iconBuilder: iconBuilder,
+        haptic: enableHaptics ? EchoHaptic.control : null,
+      );
+    }
+    final glyph = EchoIcon(icon, size: iconSize, color: foreground);
+    final radius = context.echoRadii.pill;
     return EchoPressable(
       semanticLabel: label,
       selected: selected,
       onPressed: onPressed,
       minimumSize: context.echoInteraction.minimumTouchSize,
-      borderRadius: context.echoRadii.control,
+      borderRadius: radius,
       enableHaptics: enableHaptics,
+      scaleOnPress: true,
       autofocus: autofocus,
       child: SizedBox.square(
         dimension: context.echoInteraction.minimumTouchTarget,
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: background,
-            borderRadius: context.echoRadii.control,
+            borderRadius: radius,
+            boxShadow:
+                backgroundColor != null &&
+                    backgroundColor == EchoGlass.selectionFill(context)
+                ? EchoGlass.selectionShadow(context)
+                : null,
           ),
           child: Center(child: iconBuilder?.call(glyph) ?? glyph),
         ),
       ),
     );
   }
+}
+
+/// Header actions share a single material, including buttons built below
+/// Builder or Consumer (for example the pin action on artist pages).
+class EchoHeaderActions extends StatelessWidget {
+  const EchoHeaderActions({super.key, required this.actions});
+
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    if (actions.isEmpty) return const SizedBox.shrink();
+    final standalone = actions.length == 1 && actions.single is! EchoButton;
+    final gap = context.echoSpacing.xxs;
+    return _HeaderIconStyle(
+      standalone: standalone,
+      child: standalone
+          ? actions.single
+          : EchoGlassSurface(
+              color: context.echoColors.surface,
+              radius: context.echoInteraction.minimumTouchTarget / 2,
+              clip: true,
+              child: Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              ),
+            ),
+    );
+  }
+}
+
+class _HeaderIconStyle extends InheritedWidget {
+  const _HeaderIconStyle({required this.standalone, required super.child});
+
+  final bool standalone;
+
+  @override
+  bool updateShouldNotify(_HeaderIconStyle oldWidget) =>
+      standalone != oldWidget.standalone;
 }

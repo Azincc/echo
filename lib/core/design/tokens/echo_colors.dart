@@ -157,27 +157,27 @@ class EchoColors extends ThemeExtension<EchoColors> {
     required this.scrim,
   });
 
-  static const Color echoAccent = Color(0xFF3B8258);
+  static const Color echoAccent = Color(0xFF087661);
   static const Color defaultAccent = echoAccent;
-  static const Color contentTintFallback = Color(0xFF556F60);
+  static const Color contentTintFallback = Color(0xFF274C50);
 
-  static const Color dayCanvas = Color(0xFFF5F7F8);
+  static const Color dayCanvas = Color(0xFFF3F5F6);
   static const Color daySurface = Color(0xFFFFFFFF);
-  static const Color dayRaised = Color(0xFFE9EDF0);
-  static const Color dayInk = Color(0xFF16191C);
-  static const Color dayMuted = Color(0xFF626A72);
-  static const Color dayDivider = Color(0xFFD9DEE2);
+  static const Color dayRaised = Color(0xFFE6EBED);
+  static const Color dayInk = Color(0xFF10191E);
+  static const Color dayMuted = Color(0xFF56636C);
+  static const Color dayDivider = Color(0xFFDAE1E4);
 
-  static const Color nightCanvas = Color(0xFF0C0F12);
-  static const Color nightSurface = Color(0xFF14181C);
-  static const Color nightRaised = Color(0xFF1E2429);
-  static const Color nightInk = Color(0xFFF2F5F7);
-  static const Color nightMuted = Color(0xFFAAB2B9);
-  static const Color nightDivider = Color(0xFF2A3238);
+  static const Color nightCanvas = Color(0xFF0B1014);
+  static const Color nightSurface = Color(0xFF151C21);
+  static const Color nightRaised = Color(0xFF202A31);
+  static const Color nightInk = Color(0xFFF5F8FA);
+  static const Color nightMuted = Color(0xFFAEBDC5);
+  static const Color nightDivider = Color(0xFF2A353C);
 
   static const Color clearError = Color(0xFFB84B48);
   static const Color measuredWarning = Color(0xFF9F6B20);
-  static const Color stageScrim = Color(0xDD080A0D);
+  static const Color stageScrim = Color(0x85071019);
 
   final Color accent;
   final Color onAccent;
@@ -264,7 +264,8 @@ class EchoColors extends ThemeExtension<EchoColors> {
     final surfaces = <Color>[canvas, surface, raised];
     final resolvedAccent = ensureColorContrastAcross(
       accent,
-      backgrounds: surfaces,
+      backgrounds: [...surfaces, const Color(0xFF151C21)],
+      minimumRatio: 6,
     );
     final resolvedContentTint = ensureColorContrast(
       contentTintFallback,

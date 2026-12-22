@@ -3,6 +3,15 @@ import 'package:flutter/material.dart';
 /// Motion tiers for feedback, component state, and spatial scene changes.
 @immutable
 class EchoMotion extends ThemeExtension<EchoMotion> {
+  // Press immediately, then release with a small, critically controlled lift.
+  static const pressIn = Duration(milliseconds: 82);
+  static const pressOut = Duration(milliseconds: 250);
+  static const releaseCurve = Cubic(0.18, 0.95, 0.3, 1.32);
+  static const settleSpring = SpringDescription(
+    mass: 1,
+    stiffness: 370,
+    damping: 36,
+  );
   const EchoMotion({
     required this.feedback,
     required this.state,
@@ -33,7 +42,12 @@ class EchoMotion extends ThemeExtension<EchoMotion> {
         .platformDispatcher
         .accessibilityFeatures
         .disableAnimations;
-    return (mediaQuery?.disableAnimations ?? platformDisabled)
+    return ((mediaQuery?.disableAnimations ?? platformDisabled) ||
+            WidgetsBinding
+                .instance
+                .platformDispatcher
+                .accessibilityFeatures
+                .reduceMotion)
         ? Duration.zero
         : duration;
   }

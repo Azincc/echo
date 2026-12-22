@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassSwitch;
 
 import '../../../core/design/echo_design.dart';
 
@@ -8,10 +10,12 @@ class EchoSettingsSection extends StatelessWidget {
     required this.title,
     required this.children,
     this.description,
+    this.grouped = false,
   });
 
   final String title;
   final String? description;
+  final bool grouped;
   final List<Widget> children;
 
   @override
@@ -21,7 +25,16 @@ class EchoSettingsSection extends StatelessWidget {
       children: <Widget>[
         EchoSectionHeader(title: title, description: description),
         SizedBox(height: context.echoSpacing.xs),
-        ...children,
+        if (grouped)
+          EchoCanvasGroup(
+            padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xxs),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          )
+        else
+          ...children,
       ],
     );
   }
@@ -63,7 +76,7 @@ class EchoSettingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final spacing = context.echoSpacing;
-    final accent = destructive ? colors.error : colors.accent;
+    final accent = destructive ? colors.error : context.echoColors.ink;
     final trimmedValue = value?.trim();
     final hasValue = trimmedValue != null && trimmedValue.isNotEmpty;
     final trimmedDescription = description?.trim();
@@ -121,9 +134,9 @@ class EchoSettingRow extends StatelessWidget {
                 children: <Widget>[
                   if (icon != null) ...<Widget>[
                     SizedBox.square(
-                      dimension: 40,
+                      dimension: 34,
                       child: Center(
-                        child: Icon(icon!, size: 22, color: accent),
+                        child: Icon(icon!, size: 23, color: accent),
                       ),
                     ),
                     SizedBox(width: spacing.sm),
@@ -228,6 +241,12 @@ class EchoToggleSettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    void change(bool next) {
+      if (next == value) return;
+      EchoHaptics.play(context, EchoHaptic.control);
+      onChanged(next);
+    }
+
     return EchoSettingRow(
       icon: icon,
       title: title,
@@ -235,8 +254,8 @@ class EchoToggleSettingRow extends StatelessWidget {
       toggled: value,
       semanticLabel:
           '$title，${value ? '已开启' : '已关闭'}${description == null ? '' : '，$description'}',
-      onPressed: () => onChanged(!value),
-      trailing: EchoToggleIndicator(value: value),
+      onPressed: () => change(!value),
+      trailing: EchoToggleIndicator(value: value, onChanged: change),
     );
   }
 }
@@ -364,14 +383,22 @@ class EchoProviderSettingRow extends StatelessWidget {
                       label: '$configureLabel$title',
                       onPressed: onConfigure,
                     );
+              void change(bool next) {
+                if (next == enabled) return;
+                EchoHaptics.play(context, EchoHaptic.control);
+                onChanged(next);
+              }
+
               final toggle = EchoPressable(
                 semanticLabel: '${enabled ? '停用' : '启用'}$title',
                 selected: enabled,
                 toggled: enabled,
-                onPressed: () => onChanged(!enabled),
+                onPressed: () => change(!enabled),
                 minimumSize: const Size(60, 48),
                 borderRadius: context.echoRadii.pill,
-                child: Center(child: EchoToggleIndicator(value: enabled)),
+                child: Center(
+                  child: EchoToggleIndicator(value: enabled, onChanged: change),
+                ),
               );
               final textScale = MediaQuery.textScalerOf(context).scale(1);
               final stackActions =
@@ -562,14 +589,33 @@ class EchoMetricBlock extends StatelessWidget {
 }
 
 class EchoToggleIndicator extends StatelessWidget {
-  const EchoToggleIndicator({super.key, required this.value});
+  const EchoToggleIndicator({super.key, required this.value, this.onChanged});
 
   final bool value;
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final motion = context.echoMotion;
+    final quality = EchoGlass.qualityOf(context);
+    if (quality != null && onChanged != null) {
+      // The enclosing row owns the full 48dp target, keyboard and semantics.
+      return ExcludeFocus(
+        child: ExcludeSemantics(
+          child: GlassSwitch(
+            value: value,
+            onChanged: onChanged!,
+            activeColor: colors.accent,
+            inactiveColor: colors.controlBoundary.withValues(alpha: .55),
+            width: 54,
+            height: 30,
+            quality: quality,
+            enableHaptics: false,
+          ),
+        ),
+      );
+    }
 
     return AnimatedContainer(
       duration: motion.resolve(context, motion.state),

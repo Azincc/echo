@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/design/echo_design.dart';
 import 'player_palette_transition.dart';
+import '../../../widgets/echo_listening_canvas.dart';
 
 /// The two spatial states used by the shared player background Hero.
 enum EchoPlayerBackdropMode { mini, stage }
@@ -11,7 +14,6 @@ enum EchoPlayerBackdropMode { mini, stage }
 // to the real stage, so no part of the toolbar can peek out above its edge.
 const _stageEdge = .94;
 const _stageOverlap = .96;
-const playerStageFade = Interval(_stageEdge, 1, curve: Curves.easeOut);
 
 RectTween playerBackgroundRectTween(Rect? begin, Rect? end) =>
     _BackdropRectTween(begin: begin ?? Rect.zero, end: end ?? Rect.zero);
@@ -26,16 +28,6 @@ class _BackdropRectTween extends RectTween {
     final progress = (stage / _stageEdge).clamp(0.0, 1.0);
     return super.lerp(expanding ? progress : 1 - progress);
   }
-}
-
-/// Keep the real backdrop below the controls until the overlay is opaque.
-Widget playerStagePlaceholder(Animation<double> expansion, Widget backdrop) {
-  return FadeTransition(
-    opacity: expansion.drive(
-      CurveTween(curve: const Interval(_stageEdge, _stageOverlap)),
-    ),
-    child: backdrop,
-  );
 }
 
 // Attach system icon contrast to the painted surface, not the transparent
@@ -58,26 +50,34 @@ Widget _stageChrome(EchoMediaVisuals visuals, Widget child) {
 
 /// Artwork-derived background shared by MiniPlayer and the full player.
 ///
-/// Both modes use a three-stop gradient so the Hero shuttle can interpolate
-/// one stable material instead of cross-fading unrelated widgets.
+/// The pull preview and the route flight share one cover and one expansion
+/// value. Solid mode interpolates the accessible fallback palette.
 class EchoPlayerBackdrop extends StatelessWidget {
   const EchoPlayerBackdrop({
     super.key,
     required this.visuals,
     required this.mode,
+    this.expansion = 0,
+    this.artwork,
   });
 
   final EchoMediaVisuals visuals;
   final EchoPlayerBackdropMode mode;
+  final double expansion;
+  final String? artwork;
 
   /// Context-free material used when no token scope is available.
-  BoxDecoration get decoration =>
-      _PlayerBackdropSpec(visuals: visuals, mode: mode).decoration;
+  BoxDecoration get decoration => _PlayerBackdropSpec(
+    visuals: visuals,
+    mode: mode,
+    expansion: expansion,
+  ).decoration;
 
   BoxDecoration decorationFor(BuildContext context, EchoMediaVisuals frame) {
     return _PlayerBackdropSpec(
       visuals: frame,
       mode: mode,
+      expansion: expansion,
       radius: context.echoRadii.surface.topLeft.x,
     ).decoration;
   }
@@ -86,9 +86,30 @@ class EchoPlayerBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = PlayerPaletteTransition.paletteOf(context);
     Widget surface(BuildContext context, EchoMediaVisuals frame) {
+      if (EchoGlass.qualityOf(context) != null) {
+        final stage = mode == EchoPlayerBackdropMode.stage;
+        final surface = _ExpandingGlass(
+          artwork: artwork,
+          frame: frame,
+          progress: stage ? 1 : expansion,
+        );
+        return stage || expansion > 0 ? _stageChrome(frame, surface) : surface;
+      }
       final backdrop = DecoratedBox(
         decoration: decorationFor(context, frame),
-        child: const SizedBox.expand(),
+        child: mode == EchoPlayerBackdropMode.stage || expansion > 0
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  mode == EchoPlayerBackdropMode.stage
+                      ? 0
+                      : 30 * (1 - expansion),
+                ),
+                child: Opacity(
+                  opacity: mode == EchoPlayerBackdropMode.stage ? 1 : expansion,
+                  child: PlayerAtmosphere(visuals: frame, moving: false),
+                ),
+              )
+            : const SizedBox.expand(),
       );
       return mode == EchoPlayerBackdropMode.stage
           ? _stageChrome(frame, backdrop)
@@ -101,6 +122,176 @@ class EchoPlayerBackdrop extends StatelessWidget {
       builder: (context, frame, _) => surface(context, frame),
     );
   }
+}
+
+class _ExpandingGlass extends StatelessWidget {
+  const _ExpandingGlass({
+    super.key,
+    required this.artwork,
+    required this.frame,
+    required this.progress,
+  });
+
+  final String? artwork;
+  final EchoMediaVisuals frame;
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = 30.0 * (1 - Curves.easeIn.transform(progress));
+    final reveal = const Interval(
+      .01,
+      .66,
+      curve: Curves.easeInOut,
+    ).transform(progress);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (reveal < 1)
+          EchoGlassSurface(color: frame.miniSurface, radius: radius),
+        if (reveal > 0)
+          ClipRRect(
+            key: const ValueKey('stage-artwork'),
+            borderRadius: BorderRadius.circular(radius),
+            child: Opacity(
+              opacity: reveal,
+              child: EchoListeningCanvas(
+                artwork: artwork,
+                requestSize: 320,
+                zoom: 1.22,
+                saturation: .68,
+                background: Color.lerp(frame.stageBase, frame.stageBottom, .61),
+                strength: .16,
+                child: PlayerAtmosphere(
+                  visuals: frame,
+                  moving: progress == 1 && artwork?.isNotEmpty == true,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Only the three pools of light repaint. The blurred bitmap, controls and
+/// text stay outside this layer, even on devices using a software rasterizer.
+class PlayerAtmosphere extends StatefulWidget {
+  const PlayerAtmosphere({
+    super.key,
+    required this.visuals,
+    required this.moving,
+  });
+
+  final EchoMediaVisuals visuals;
+  final bool moving;
+
+  @override
+  State<PlayerAtmosphere> createState() => _PlayerAtmosphereState();
+}
+
+class _PlayerAtmosphereState extends State<PlayerAtmosphere>
+    with SingleTickerProviderStateMixin {
+  late final _phase = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 32),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncMotion();
+  }
+
+  @override
+  void didUpdateWidget(PlayerAtmosphere oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.moving != widget.moving) _syncMotion();
+  }
+
+  void _syncMotion() {
+    final animate =
+        widget.moving &&
+        !context.echoReduceMotion &&
+        !MediaQuery.highContrastOf(context) &&
+        TickerMode.valuesOf(context).enabled;
+    if (animate && !_phase.isAnimating) {
+      _phase.repeat();
+    } else if (!animate) {
+      _phase.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _phase.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.visuals;
+    final dark = colors.foreground.computeLuminance() > .5;
+    final edge = dark ? const Color(0xff07101a) : const Color(0xfffffdf9);
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0, -.2),
+          radius: 1.34,
+          colors: [edge.withValues(alpha: 0), edge.withValues(alpha: .24)],
+          stops: const [.36, 1],
+        ),
+      ),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          key: const ValueKey('player-atmosphere'),
+          painter: _CoverLightPainter(colors, _phase),
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+}
+
+class _CoverLightPainter extends CustomPainter {
+  _CoverLightPainter(this.colors, this.phase) : super(repaint: phase);
+
+  final EchoMediaVisuals colors;
+  final Animation<double> phase;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final angle = phase.value * 2 * math.pi;
+    final area = Offset.zero & size;
+    final paint = Paint();
+    void light(double x, double y, double reach, Color hue, double opacity) {
+      final center = Offset(size.width * x, size.height * y);
+      final radius = size.longestSide * reach;
+      final bounds = Rect.fromCircle(center: center, radius: radius);
+      paint.shader = RadialGradient(
+        radius: .5,
+        colors: [
+          hue.withValues(alpha: opacity),
+          hue.withValues(alpha: opacity * .52),
+          hue.withValues(alpha: 0),
+        ],
+        stops: const [0, .48, 1],
+      ).createShader(bounds);
+      canvas.drawRect(bounds.intersect(area), paint);
+    }
+
+    final a = math.sin(angle);
+    final b = math.cos(angle);
+    final c = math.sin(2 * angle + .72);
+    light(.18 + .29 * a, .17 + .13 * b, .61, colors.stageGlow, .96);
+    light(.87 - .23 * b, .50 + .20 * c, .55, colors.stageReflection, .86);
+    light(.34 - .36 * c, .90 + .15 * a, .56, colors.stageBottom, .88);
+  }
+
+  @override
+  bool shouldRepaint(_CoverLightPainter oldDelegate) =>
+      oldDelegate.colors != colors || oldDelegate.phase != phase;
 }
 
 /// Interpolates the MiniPlayer background into the player stage on the route's
@@ -138,14 +329,36 @@ Widget playerBackgroundFlightShuttleBuilder(
       final progress = push ? animation.value : 1 - animation.value;
       final from = source?.value ?? fromBackdrop.visuals;
       final to = destination?.value ?? toBackdrop.visuals;
+      final artwork = toBackdrop.artwork ?? fromBackdrop.artwork;
+      if (artwork?.isNotEmpty == true && EchoGlass.qualityOf(context) != null) {
+        final begin = fromBackdrop.mode == EchoPlayerBackdropMode.stage
+            ? 1.0
+            : fromBackdrop.expansion;
+        final end = toBackdrop.mode == EchoPlayerBackdropMode.stage
+            ? 1.0
+            : toBackdrop.expansion;
+        return _stageChrome(
+          push ? to : from,
+          RepaintBoundary(
+            child: _ExpandingGlass(
+              key: const ValueKey<String>('player-background-flight'),
+              artwork: artwork,
+              frame: EchoMediaVisuals.lerp(from, to, progress),
+              progress: (begin + (end - begin) * progress).clamp(0.0, 1.0),
+            ),
+          ),
+        );
+      }
       final start = _PlayerBackdropSpec(
         visuals: from,
         mode: fromBackdrop.mode,
+        expansion: fromBackdrop.expansion,
         radius: fromRadius,
       ).decoration;
       final end = _PlayerBackdropSpec(
         visuals: to,
         mode: toBackdrop.mode,
+        expansion: toBackdrop.expansion,
         radius: toRadius,
       ).decoration;
       return _stageChrome(
@@ -187,6 +400,7 @@ class _PlayerBackdropSpec {
     required this.visuals,
     required this.mode,
     this.radius = 16,
+    this.expansion = 0,
   });
 
   final EchoMediaVisuals visuals;
@@ -195,6 +409,7 @@ class _PlayerBackdropSpec {
   /// Corner radius of the compact surface, resolved from the corner-style
   /// token so MiniPlayer and its content clip share one shape.
   final double radius;
+  final double expansion;
 
   static const List<double> _gradientStops = <double>[0, 0.48, 1];
 
@@ -221,15 +436,23 @@ class _PlayerBackdropSpec {
     EchoPlayerBackdropMode.stage => null,
   };
 
-  BoxDecoration get decoration => BoxDecoration(
-    gradient: LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: colors,
-      stops: _gradientStops,
-    ),
-    borderRadius: borderRadius,
-    border: border,
-    boxShadow: const <BoxShadow>[],
-  );
+  BoxDecoration get decoration {
+    final start = BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: colors,
+        stops: _gradientStops,
+      ),
+      borderRadius: borderRadius,
+      border: border,
+      boxShadow: const <BoxShadow>[],
+    );
+    if (expansion <= 0) return start;
+    final end = _PlayerBackdropSpec(
+      visuals: visuals,
+      mode: EchoPlayerBackdropMode.stage,
+    ).decoration;
+    return BoxDecoration.lerp(start, end, expansion)!;
+  }
 }

@@ -17,6 +17,7 @@ class EchoMediaVisuals {
   const EchoMediaVisuals._({
     required this.stageBase,
     required this.stageGlow,
+    required this.stageReflection,
     required this.stageBottom,
     required this.foreground,
     required this.mutedForeground,
@@ -27,103 +28,91 @@ class EchoMediaVisuals {
 
   /// Resolves semantic media colours from all useful PaletteGenerator roles.
   ///
-  /// Missing and empty palettes use Echo's stable content tint. Bright covers
-  /// remain bright and receive dark ink; dark covers receive light ink. Every
-  /// text surface is normalized to WCAG AA, while [controlAccent] maintains at
-  /// least 3:1 against the same surfaces.
+  /// Palette extraction is shared between appearances. UI consumers resolve
+  /// the same swatches against the active theme, including system changes.
   factory EchoMediaVisuals.fromPalette(
     PaletteGenerator? palette, {
+    required Brightness brightness,
     Color fallbackSeed = EchoColors.contentTintFallback,
   }) {
-    final candidates = _MediaCandidates.fromPalette(palette);
-    final seed = _normalizeSeed(
-      candidates.stageSeed ?? fallbackSeed,
-      maximumSaturation: 0.82,
+    final paletteColors = _MediaCandidates.fromPalette(palette);
+    final stage = _normalizeSeed(
+      paletteColors.stageSeed ?? fallbackSeed,
+      maximumSaturation: .82,
     );
-    final foreground = _foregroundFor(seed);
+    final tone = HSLColor.fromColor(stage).lightness;
+    final dark = brightness == Brightness.dark;
+    final ink = dark ? _lightMediaInk : _darkMediaInk;
+    // Preserve the hue and chroma relationships, not the brightness of a
+    // photograph. All night surfaces stay inside the same HSL lightness band.
+    Color tint(Color source, double lightness, double strength) {
+      final hsl = HSLColor.fromColor(source);
+      return hsl
+          .withLightness(lightness)
+          .withSaturation((hsl.saturation * strength).clamp(0.0, .62))
+          .toColor()
+          .withValues(alpha: 1);
+    }
 
-    final stageBase = _readableSurface(seed, foreground);
-    final stageGlow = _readableSurface(
-      _stageGlowColor(
-        base: stageBase,
-        candidate: candidates.glowSeed ?? candidates.accentSeed ?? seed,
-        foreground: foreground,
-      ),
-      foreground,
+    final base = tint(
+      stage,
+      dark ? .105 + .075 * tone : .835 + .055 * tone,
+      .74,
     );
-    final stageBottom = _readableSurface(
-      _stageBottomColor(
-        base: stageBase,
-        candidate: candidates.bottomSeed ?? seed,
-        foreground: foreground,
-      ),
-      foreground,
+    final glow = tint(
+      Color.lerp(stage, paletteColors.glowSeed ?? stage, .58)!,
+      dark ? .155 + .06 * tone : .755 + .075 * tone,
+      .85,
     );
-    final miniSurface = _readableSurface(
-      _quietSurface(
-        stageBase,
-        foreground: foreground,
-        saturationFactor: 0.62,
-        lightnessShift: 0.035,
-      ),
-      foreground,
+    final reflection = tint(
+      _secondaryHue(palette, stage),
+      dark ? .182 : .797,
+      .69,
     );
-    final panelSurface = _readableSurface(
-      _quietSurface(
-        stageBase,
-        foreground: foreground,
-        saturationFactor: 0.48,
-        lightnessShift: 0.065,
-      ),
-      foreground,
+    final bottom = tint(
+      Color.lerp(stage, paletteColors.bottomSeed ?? stage, .32)!,
+      dark ? .085 + .02 * tone : .936,
+      .51,
     );
-
-    final surfaces = <Color>[
-      stageBase,
-      stageGlow,
-      stageBottom,
-      miniSurface,
-      panelSurface,
-    ];
-    final mutedCandidate = Color.lerp(foreground, stageBase, 0.26)!;
-    final mutedForeground = _ensureContrastAcrossToward(
-      mutedCandidate,
-      target: foreground,
-      backgrounds: surfaces,
-      minimumRatio: 4.5,
-    );
-    final controlCandidate = _normalizeSeed(
-      candidates.accentSeed ?? candidates.stageSeed ?? fallbackSeed,
-      maximumSaturation: 0.78,
-    );
-    final controlAccent = _ensureContrastAcrossToward(
-      controlCandidate,
-      target: foreground,
-      backgrounds: surfaces,
-      minimumRatio: 3,
-    );
-
+    final mini = tint(stage, dark ? .111 : .965, .34);
+    final panel = tint(stage, dark ? .125 : .95, .29);
+    final surfaces = [base, glow, bottom, mini, panel, reflection];
     return EchoMediaVisuals._(
-      stageBase: stageBase,
-      stageGlow: stageGlow,
-      stageBottom: stageBottom,
-      foreground: foreground,
-      mutedForeground: mutedForeground,
-      controlAccent: controlAccent,
-      miniSurface: miniSurface,
-      panelSurface: panelSurface,
+      stageBase: base,
+      stageGlow: glow,
+      stageReflection: reflection,
+      stageBottom: bottom,
+      miniSurface: mini,
+      panelSurface: panel,
+      foreground: ink,
+      mutedForeground: _ensureContrastAcrossToward(
+        Color.lerp(ink, base, .23)!,
+        target: ink,
+        backgrounds: surfaces,
+        minimumRatio: 4.5,
+      ),
+      controlAccent: _ensureContrastAcrossToward(
+        tint(paletteColors.accentSeed ?? stage, dark ? .76 : .265, .82),
+        target: ink,
+        backgrounds: surfaces,
+        minimumRatio: dark ? 6 : 4.5,
+      ),
     );
   }
 
-  /// Stable media visuals used before artwork is available or has no palette.
+  /// An explicit appearance is also required while artwork loads.
   factory EchoMediaVisuals.fallback({
+    required Brightness brightness,
     Color seed = EchoColors.contentTintFallback,
-  }) {
-    return EchoMediaVisuals.fromPalette(null, fallbackSeed: seed);
-  }
+  }) => EchoMediaVisuals.fromPalette(
+    null,
+    fallbackSeed: seed,
+    brightness: brightness,
+  );
 
   final Color stageBase;
   final Color stageGlow;
+  final Color stageReflection;
   final Color stageBottom;
   final Color foreground;
   final Color mutedForeground;
@@ -146,8 +135,6 @@ class EchoMediaVisuals {
   ) {
     if (t <= 0 || a == b) return a;
     if (t >= 1) return b;
-    if (t <= 0 || a == b) return a;
-    if (t >= 1) return b;
     Color mix(Color from, Color to) => Color.lerp(from, to, t)!;
     final base = mix(a.stageBase, b.stageBase);
     final ink = a.foreground == b.foreground
@@ -160,6 +147,7 @@ class EchoMediaVisuals {
       surface(a.stageBottom, b.stageBottom),
       surface(a.miniSurface, b.miniSurface),
       surface(a.panelSurface, b.panelSurface),
+      surface(a.stageReflection, b.stageReflection),
     ];
     return EchoMediaVisuals._(
       stageBase: surfaces[0],
@@ -167,6 +155,7 @@ class EchoMediaVisuals {
       stageBottom: surfaces[2],
       miniSurface: surfaces[3],
       panelSurface: surfaces[4],
+      stageReflection: surfaces[5],
       foreground: ink,
       mutedForeground: _ensureContrastAcrossToward(
         mix(a.mutedForeground, b.mutedForeground),
@@ -188,6 +177,7 @@ class EchoMediaVisuals {
     return other is EchoMediaVisuals &&
         other.stageBase == stageBase &&
         other.stageGlow == stageGlow &&
+        other.stageReflection == stageReflection &&
         other.stageBottom == stageBottom &&
         other.foreground == foreground &&
         other.mutedForeground == mutedForeground &&
@@ -200,6 +190,7 @@ class EchoMediaVisuals {
   int get hashCode => Object.hash(
     stageBase,
     stageGlow,
+    stageReflection,
     stageBottom,
     foreground,
     mutedForeground,
@@ -224,61 +215,6 @@ Color _readableSurface(Color color, Color foreground) {
     foreground: foreground,
     minimumRatio: 4.5,
   );
-}
-
-Color _stageGlowColor({
-  required Color base,
-  required Color candidate,
-  required Color foreground,
-}) {
-  final blended = Color.lerp(base, candidate, 0.44)!;
-  final hsl = HSLColor.fromColor(blended);
-  final isDarkStage = foreground.computeLuminance() > 0.5;
-  final saturationBoost = hsl.saturation < 0.06
-      ? 0.0
-      : math.min(0.08, hsl.saturation * 0.35);
-  return hsl
-      .withSaturation(math.min(0.82, hsl.saturation + saturationBoost))
-      .withLightness(
-        (hsl.lightness + (isDarkStage ? 0.045 : 0.035)).clamp(0.04, 0.96),
-      )
-      .toColor()
-      .withValues(alpha: 1);
-}
-
-Color _stageBottomColor({
-  required Color base,
-  required Color candidate,
-  required Color foreground,
-}) {
-  final blended = Color.lerp(base, candidate, 0.36)!;
-  final hsl = HSLColor.fromColor(blended);
-  final isDarkStage = foreground.computeLuminance() > 0.5;
-  return hsl
-      .withSaturation(math.min(0.76, hsl.saturation))
-      .withLightness(
-        (hsl.lightness - (isDarkStage ? 0.05 : 0.035)).clamp(0.04, 0.96),
-      )
-      .toColor()
-      .withValues(alpha: 1);
-}
-
-Color _quietSurface(
-  Color base, {
-  required Color foreground,
-  required double saturationFactor,
-  required double lightnessShift,
-}) {
-  final hsl = HSLColor.fromColor(base);
-  final isDarkStage = foreground.computeLuminance() > 0.5;
-  return hsl
-      .withSaturation(hsl.saturation * saturationFactor)
-      .withLightness(
-        (hsl.lightness + (isDarkStage ? lightnessShift : -lightnessShift))
-            .clamp(0.04, 0.96),
-      )
-      .toColor()
-      .withValues(alpha: 1);
 }
 
 Color _normalizeSeed(Color color, {required double maximumSaturation}) {
@@ -319,6 +255,32 @@ Color _ensureContrastAcrossToward(
     }
   }
   return Color.lerp(opaque, target, passing)!.withValues(alpha: 1);
+}
+
+/// Prefer a second, visibly different hue already present on the cover.
+/// A monochrome photograph keeps its original restrained palette.
+Color _secondaryHue(PaletteGenerator? palette, Color base) {
+  if (palette == null) return base;
+  final count = math.max(1, palette.dominantColor?.population ?? 1);
+  final primary = HSLColor.fromColor(base);
+  var best = base;
+  var score = 0.0;
+  for (final sample in palette.paletteColors) {
+    final fraction = sample.population / count;
+    if (fraction < .045) continue;
+    final hsl = HSLColor.fromColor(sample.color);
+    if (hsl.saturation < .16 || hsl.lightness < .10 || hsl.lightness > .90) {
+      continue;
+    }
+    final delta = (hsl.hue - primary.hue).abs();
+    final separation = math.min(delta, 360 - delta);
+    final candidate = separation * (.5 + hsl.saturation) * math.sqrt(fraction);
+    if (separation > 32 && candidate > score) {
+      best = sample.color;
+      score = candidate;
+    }
+  }
+  return best;
 }
 
 class _MediaCandidates {

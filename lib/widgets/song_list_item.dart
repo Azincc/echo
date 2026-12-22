@@ -30,6 +30,7 @@ class EchoSongRow extends StatelessWidget {
     this.onToggleSelected,
     this.isCurrent = false,
     this.isPlaying = false,
+    this.prominentCurrent = false,
     this.isDownloaded = false,
     this.isFavorite,
     this.isPreview,
@@ -54,6 +55,7 @@ class EchoSongRow extends StatelessWidget {
   final VoidCallback? onToggleSelected;
   final bool isCurrent;
   final bool isPlaying;
+  final bool prominentCurrent;
   final bool isDownloaded;
   final bool? isFavorite;
   final bool? isPreview;
@@ -107,6 +109,7 @@ class EchoSongRow extends StatelessWidget {
             onPressed: mainAction,
             onLongPress: mainLongPress,
             minimumSize: Size(0, contentHeight),
+            scaleOnPress: true,
             borderRadius: context.echoRadii.control,
             child: mainContent,
           )
@@ -127,6 +130,10 @@ class EchoSongRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: selectionMode && selected
             ? context.echoColors.accent.withValues(alpha: 0.1)
+            : isCurrent && !selectionMode
+            ? context.echoColors.accent.withValues(
+                alpha: prominentCurrent ? .15 : .085,
+              )
             : Colors.transparent,
         borderRadius: context.echoRadii.control,
       ),
@@ -233,23 +240,40 @@ class EchoSongRow extends StatelessWidget {
                 borderRadius: context.echoRadii.detail,
               ),
             ),
-            PositionedDirectional(
-              end: -2,
-              bottom: -2,
-              child: AnimatedSwitcher(
-                duration: context.echoMotion.resolve(
-                  context,
-                  context.echoMotion.feedback,
+            if (prominentCurrent && isCurrent)
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: context.echoRadii.detail,
+                    color: Colors.black.withValues(alpha: .48),
+                  ),
+                  child: Center(
+                    child: PlayingIndicator(
+                      isPlaying: isPlaying,
+                      size: 26,
+                      color: Colors.white,
+                    ),
+                  ),
                 ),
-                child: isCurrent
-                    ? _CurrentPlayingBadge(
-                        isPlaying: isPlaying,
-                        background: context.echoColors.accent,
-                        foreground: context.echoColors.onAccent,
-                      )
-                    : null,
+              )
+            else
+              PositionedDirectional(
+                end: -2,
+                bottom: -2,
+                child: AnimatedSwitcher(
+                  duration: context.echoMotion.resolve(
+                    context,
+                    context.echoMotion.feedback,
+                  ),
+                  child: isCurrent
+                      ? _CurrentPlayingBadge(
+                          isPlaying: isPlaying,
+                          background: context.echoColors.accent,
+                          foreground: context.echoColors.onAccent,
+                        )
+                      : null,
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -289,7 +313,8 @@ class EchoSongRow extends StatelessWidget {
 /// The stream facts a detailed row shows next to artist, album, and duration.
 String? _qualityLabel(Song song) {
   final parts = <String>[
-    if (song.suffix?.trim().isNotEmpty == true) song.suffix!.trim().toUpperCase(),
+    if (song.suffix?.trim().isNotEmpty == true)
+      song.suffix!.trim().toUpperCase(),
     if (song.bitRate != null && song.bitRate! > 0) '${song.bitRate} kbps',
     if (song.bitDepth != null && song.bitDepth! > 0) '${song.bitDepth} bit',
     if (song.samplingRate != null && song.samplingRate! > 0)

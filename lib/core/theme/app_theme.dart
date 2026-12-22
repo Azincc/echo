@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 /// Visible component silhouettes belong to Echo components, not this class.
 /// Personalization enters here: the selected palette, corner style, density,
 /// and content preferences resolve into the token extensions every Echo widget
-/// reads. Default arguments reproduce the shipped baseline exactly.
+/// reads. Media surfaces override only the colors local to that scene.
 abstract final class AppTheme {
   static ThemeData light({
     Color? seedColor,

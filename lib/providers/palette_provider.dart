@@ -15,7 +15,7 @@ import 'player_provider.dart';
 
 export '../core/design/media/echo_media_visuals.dart';
 
-enum MediaPaletteSourceKind { coverReference, previewUrl }
+enum MediaPaletteSourceKind { coverReference, previewUrl, thumbnail }
 
 /// Identifies artwork without tying consumers to a particular image backend.
 ///
@@ -28,6 +28,12 @@ class MediaPaletteRequest {
 
   const MediaPaletteRequest.previewUrl(String url)
     : this._(MediaPaletteSourceKind.previewUrl, url);
+
+  /// Sample the visible artwork instead of requesting the player rendition.
+  const MediaPaletteRequest.thumbnail(String reference)
+    : this._(MediaPaletteSourceKind.thumbnail, reference);
+
+  static const thumbnailSize = 320;
 
   const MediaPaletteRequest._(this.kind, this.reference);
 
@@ -139,15 +145,20 @@ final mediaPaletteProvider = FutureProvider.autoDispose
       }
     });
 
-/// Artwork-derived semantic colours for player and media-adjacent surfaces.
-///
-/// Raw palette extraction remains available through [mediaPaletteProvider] for
-/// compatibility. New UI should consume this provider so swatch selection,
-/// light/dark foreground choice, and contrast guarantees stay centralized.
+/// Raw artwork is cached once. Colour decisions also depend on the active
+/// appearance and must not be reused across day and night.
 final mediaVisualsProvider = FutureProvider.autoDispose
-    .family<EchoMediaVisuals, MediaPaletteRequest>((ref, request) async {
-      final palette = await ref.watch(mediaPaletteProvider(request).future);
-      return EchoMediaVisuals.fromPalette(palette);
+    .family<
+      EchoMediaVisuals,
+      ({MediaPaletteRequest artwork, Brightness brightness})
+    >((ref, request) async {
+      final palette = await ref.watch(
+        mediaPaletteProvider(request.artwork).future,
+      );
+      return EchoMediaVisuals.fromPalette(
+        palette,
+        brightness: request.brightness,
+      );
     });
 
 /// Current-player compatibility provider.
@@ -173,28 +184,25 @@ final currentSongPaletteProvider =
 /// A song without usable artwork receives the stable Echo fallback. No active
 /// song remains `null`, matching the lifecycle of [currentSongPaletteProvider]
 /// without forcing player chrome to render when playback has no current item.
-final currentSongMediaVisualsProvider =
-    FutureProvider.autoDispose<EchoMediaVisuals?>((ref) async {
+final currentSongMediaVisualsProvider = FutureProvider.autoDispose
+    .family<EchoMediaVisuals?, Brightness>((ref, brightness) async {
       final hasSong = ref.watch(
         playerProvider.select((s) => s.currentSong != null),
       );
       if (!hasSong) return null;
-
       final palette = await ref.watch(currentSongPaletteProvider.future);
-      return EchoMediaVisuals.fromPalette(palette);
+      return EchoMediaVisuals.fromPalette(palette, brightness: brightness);
     });
 
-/// Always-available visuals for player chrome.
-///
-/// Riverpod preserves the previous FutureProvider value while a dependency is
-/// reloading. Reading [valueOrNull] therefore keeps one stable colour state
-/// during rapid song changes instead of flashing through fallback colours.
-final resolvedCurrentSongMediaVisualsProvider = Provider<EchoMediaVisuals>((
-  ref,
-) {
-  final visuals = ref.watch(currentSongMediaVisualsProvider);
-  return visuals.valueOrNull ?? EchoMediaVisuals.fallback();
-});
+/// Retain the previous artwork while a new song loads. Each brightness has
+/// its own fallback, so a theme change never flashes a stale light surface.
+final themedPlayerVisualsProvider = Provider.autoDispose
+    .family<EchoMediaVisuals, Brightness>((ref, brightness) {
+      return ref
+              .watch(currentSongMediaVisualsProvider(brightness))
+              .valueOrNull ??
+          EchoMediaVisuals.fallback(brightness: brightness);
+    });
 
 _MediaPaletteResource? _resolvePaletteResource(
   Ref ref,
@@ -219,7 +227,11 @@ _MediaPaletteResource? _resolvePaletteResource(
     activeAddressProvider.select((address) => address?.url),
   );
   final client = ref.watch(subsonicApiClientProvider);
-  final imageUrl = client.getCoverArtUrl(coverArtId, size: playerArtworkSize);
+  final thumbnail = request.kind == MediaPaletteSourceKind.thumbnail;
+  final size = thumbnail
+      ? MediaPaletteRequest.thumbnailSize
+      : playerArtworkSize;
+  final imageUrl = client.getCoverArtUrl(coverArtId, size: size);
   if (imageUrl.isEmpty) {
     ref.watch(activeAddressProvider.select((address) => address?.status));
     return null;
@@ -228,10 +240,16 @@ _MediaPaletteResource? _resolvePaletteResource(
   final sourceId = libraryId?.isNotEmpty == true ? libraryId : endpoint?.trim();
   if (sourceId == null || sourceId.isEmpty) return null;
 
-  final key = playerArtworkCacheKey(sourceId, coverArtId);
+  final key = thumbnail
+      ? 'thumbnail:$sourceId:$coverArtId:$size'
+      : playerArtworkCacheKey(sourceId, coverArtId);
   return _MediaPaletteResource(
     key: key,
-    imageProvider: CachedNetworkImageProvider(imageUrl, cacheKey: key),
+    // Match CoverArtImage's memory and disk cache key for the thumbnail.
+    imageProvider: CachedNetworkImageProvider(
+      imageUrl,
+      cacheKey: thumbnail ? '${coverArtId}_$size' : key,
+    ),
   );
 }
 

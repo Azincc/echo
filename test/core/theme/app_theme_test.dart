@@ -8,20 +8,22 @@ import 'package:echoes/core/design/tokens/echo_radii.dart';
 import 'package:echoes/core/design/tokens/echo_spacing.dart';
 import 'package:echoes/core/design/tokens/echo_typography.dart';
 import 'package:echoes/core/theme/app_theme.dart';
-import 'package:echoes/core/theme/color_scheme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('AppColorScheme token bridge', () {
+  group('AppTheme colors', () {
     test(
       'maps Echo tokens into framework roles without generating a palette',
       () {
-        for (final brightness in Brightness.values) {
-          final colors = AppColorScheme.colorsFor(brightness);
-          final scheme = AppColorScheme.materialBridge(colors, brightness);
+        for (final theme in [
+          AppTheme.light(),
+          AppTheme.dark(),
+          AppTheme.dark(oled: true),
+        ]) {
+          final colors = theme.extension<EchoColors>()!;
+          final scheme = theme.colorScheme;
 
-          expect(scheme.brightness, brightness);
           expect(scheme.primary, colors.accent);
           expect(scheme.onPrimary, colors.onAccent);
           expect(scheme.secondary, colors.contentTint);
@@ -41,22 +43,23 @@ void main() {
       },
     );
 
-    test('custom accents do not replace stable chrome tokens', () {
-      const customAccent = Color(0xFF6B4AA0);
-      final defaultColors = AppColorScheme.lightColors();
-      final customColors = AppColorScheme.lightColors(customAccent);
-
-      expect(customColors.accent, isNot(defaultColors.accent));
-      expect(customColors.canvas, defaultColors.canvas);
-      expect(customColors.surface, defaultColors.surface);
-      expect(customColors.raised, defaultColors.raised);
-      expect(customColors.ink, defaultColors.ink);
+    test('OLED changes only dark surfaces and keeps brand contrast', () {
+      final regular = AppTheme.dark().extension<EchoColors>()!;
+      final oled = AppTheme.dark(oled: true).extension<EchoColors>()!;
+      expect(oled.canvas, Colors.black);
+      expect(oled.surface, Colors.black);
+      expect(regular.canvas, isNot(oled.canvas));
+      expect(regular.accent, oled.accent);
+      expect(regular.ink, oled.ink);
     });
 
     test('framework foreground pairs retain WCAG AA contrast', () {
-      for (final brightness in Brightness.values) {
-        final colors = AppColorScheme.colorsFor(brightness);
-        final scheme = AppColorScheme.materialBridge(colors, brightness);
+      for (final theme in [
+        AppTheme.light(),
+        AppTheme.dark(),
+        AppTheme.dark(oled: true),
+      ]) {
+        final scheme = theme.colorScheme;
         final pairs = <(Color, Color)>[
           (scheme.onPrimary, scheme.primary),
           (scheme.onPrimaryFixed, scheme.primaryFixed),

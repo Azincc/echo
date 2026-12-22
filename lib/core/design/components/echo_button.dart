@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
+import '../echo_haptics.dart';
+import 'echo_glass.dart';
 
 import '../echo_context.dart';
 import 'echo_icon.dart';
@@ -102,7 +106,7 @@ class EchoButton extends StatelessWidget {
             EchoButtonVariant.primary => colors.onAccent,
             EchoButtonVariant.secondary => colors.ink,
             EchoButtonVariant.ghost => colors.ink,
-            EchoButtonVariant.destructive => _foregroundOn(colors.error),
+            EchoButtonVariant.destructive => colors.onError,
           }
         : colors.onDisabled;
     final horizontalPadding = variant == EchoButtonVariant.ghost
@@ -112,86 +116,99 @@ class EchoButton extends StatelessWidget {
     final radius = variant == EchoButtonVariant.ghost && !pill
         ? context.echoRadii.control
         : context.echoRadii.pill;
-    Widget surface(Widget child) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: radius,
-          border: variant == EchoButtonVariant.secondary
-              ? Border.all(
-                  color: MediaQuery.highContrastOf(context)
-                      ? colors.controlBoundary
-                      : colors.divider,
-                )
-              : null,
+    final content = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: horizontalPadding,
+        vertical: context.echoSpacing.sm,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final text = Text(
+            label,
+            textAlign: TextAlign.center,
+            style: context.echoTypography.label.copyWith(color: foreground),
+          );
+          final children = <Widget>[
+            if (leadingIcon != null) ...<Widget>[
+              EchoIcon(leadingIcon, size: 20, color: foreground),
+              SizedBox(width: context.echoSpacing.xs),
+            ],
+            if (constraints.hasBoundedWidth) Flexible(child: text) else text,
+            if (trailingIcon != null) ...<Widget>[
+              SizedBox(width: context.echoSpacing.xs),
+              EchoIcon(trailingIcon, size: 20, color: foreground),
+            ],
+          ];
+          return Row(
+            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: children,
+          );
+        },
+      ),
+    );
+    final title = semanticLabel ?? label;
+    final size = Size(
+      expand ? double.infinity : context.echoInteraction.minimumTouchTarget,
+      context.echoInteraction.buttonHeight,
+    );
+    final quality = EchoGlass.qualityOf(context);
+    if (quality != null &&
+        enabled &&
+        variant != EchoButtonVariant.ghost &&
+        !MediaQuery.accessibleNavigationOf(context)) {
+      // The canvas or sheet already supplies the background. Vibrancy keeps
+      // the spring, specular edge and glow without reading it a second time.
+      final secondary = variant == EchoButtonVariant.secondary;
+      final settings = EchoGlass.material(background).copyWith(
+        bodyMode: GlassBodyMode.clear,
+        glassColor: background.withValues(alpha: secondary ? .58 : .97),
+      );
+      return InheritedLiquidGlass(
+        settings: settings,
+        quality: quality,
+        avoidsRefraction: true,
+        child: GlassButton.custom(
+          quality: quality,
+          label: title,
+          onTap: () {
+            if (enableHaptics) EchoHaptics.play(context, EchoHaptic.control);
+            onPressed!();
+          },
+          settings: settings,
+          useOwnLayer: false,
+          shape: LiquidRoundedRectangle(borderRadius: size.height / 2),
+          interactionScale: 1.035,
+          stretch: .23,
+          width: expand ? double.infinity : null,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: size.height,
+              minHeight: size.height,
+            ),
+            child: content,
+          ),
         ),
-        child: child,
       );
     }
-
     return EchoPressable(
-      semanticLabel: semanticLabel ?? label,
+      semanticLabel: title,
       onPressed: onPressed,
-      minimumSize: Size(
-        expand ? double.infinity : context.echoInteraction.minimumTouchTarget,
-        context.echoInteraction.buttonHeight,
-      ),
+      minimumSize: size,
       borderRadius: radius,
       enableHaptics: enableHaptics,
       scaleOnPress: true,
-      child: surface(
-        Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: horizontalPadding,
-            vertical: context.echoSpacing.sm,
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final text = Text(
-                label,
-                textAlign: TextAlign.center,
-                style: context.echoTypography.label.copyWith(color: foreground),
-              );
-              final children = <Widget>[
-                if (leadingIcon != null) ...<Widget>[
-                  EchoIcon(leadingIcon, size: 20, color: foreground),
-                  SizedBox(width: context.echoSpacing.xs),
-                ],
-                if (constraints.hasBoundedWidth)
-                  Flexible(child: text)
-                else
-                  text,
-                if (trailingIcon != null) ...<Widget>[
-                  SizedBox(width: context.echoSpacing.xs),
-                  EchoIcon(trailingIcon, size: 20, color: foreground),
-                ],
-              ];
-              return Row(
-                mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: children,
-              );
-            },
-          ),
-        ),
+      decoration: BoxDecoration(
+        color: background,
+        border: variant == EchoButtonVariant.secondary
+            ? Border.all(
+                color: MediaQuery.highContrastOf(context)
+                    ? colors.controlBoundary
+                    : colors.divider,
+              )
+            : null,
       ),
+      child: content,
     );
-  }
-
-  static Color _foregroundOn(Color background) {
-    final whiteContrast = _contrastRatio(Colors.white, background);
-    final blackContrast = _contrastRatio(Colors.black, background);
-    return whiteContrast >= blackContrast ? Colors.white : Colors.black;
-  }
-
-  static double _contrastRatio(Color foreground, Color background) {
-    final lighter =
-        foreground.computeLuminance() >= background.computeLuminance()
-        ? foreground.computeLuminance()
-        : background.computeLuminance();
-    final darker = foreground.computeLuminance() < background.computeLuminance()
-        ? foreground.computeLuminance()
-        : background.computeLuminance();
-    return (lighter + 0.05) / (darker + 0.05);
   }
 }

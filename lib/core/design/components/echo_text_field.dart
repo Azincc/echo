@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../theme/app_icons.dart';
 import '../echo_context.dart';
 import 'echo_button.dart';
+import 'echo_glass.dart';
 import 'echo_surface.dart';
 
 class EchoTextField extends StatefulWidget {
@@ -15,6 +16,7 @@ class EchoTextField extends StatefulWidget {
     this.hintText,
     this.helperText,
     this.leadingIcon,
+    this.isSearch = false,
     this.trailing,
     this.enabled = true,
     this.obscureText = false,
@@ -41,6 +43,7 @@ class EchoTextField extends StatefulWidget {
   final String? hintText;
   final String? helperText;
   final IconData? leadingIcon;
+  final bool isSearch;
   final Widget? trailing;
   final bool enabled;
   final bool obscureText;
@@ -140,20 +143,28 @@ class _EchoTextFieldState extends State<EchoTextField> {
     final typography = context.echoTypography;
     final spacing = context.echoSpacing;
     final motion = context.echoMotion;
+    final search = widget.isSearch;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final hint = widget.hintText ?? (search ? widget.label : null);
+    final radius = search
+        ? BorderRadius.circular(context.echoInteraction.inputHeight / 2)
+        : context.echoRadii.control;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        ExcludeSemantics(
-          child: Text(
-            widget.label,
-            style: typography.label.copyWith(
-              color: widget.enabled ? colors.ink : colors.onDisabled,
+        if (!search) ...[
+          ExcludeSemantics(
+            child: Text(
+              widget.label,
+              style: typography.label.copyWith(
+                color: widget.enabled ? colors.ink : colors.onDisabled,
+              ),
             ),
           ),
-        ),
-        SizedBox(height: spacing.xs),
+          SizedBox(height: spacing.xs),
+        ],
         ListenableBuilder(
           listenable: _focusNode,
           builder: (context, child) {
@@ -161,9 +172,11 @@ class _EchoTextFieldState extends State<EchoTextField> {
             final hasError = field.errorText != null;
             final borderColor = hasError
                 ? colors.error
+                : highContrast
+                ? colors.controlBoundary
                 : focused
-                ? colors.accent
-                : colors.controlBoundary;
+                ? (search ? colors.ink.withValues(alpha: .26) : colors.accent)
+                : Colors.transparent;
             final background = widget.enabled
                 ? colors.raised
                 : Color.alphaBlend(
@@ -171,7 +184,7 @@ class _EchoTextFieldState extends State<EchoTextField> {
                     colors.raised,
                   );
 
-            return MouseRegion(
+            final editor = MouseRegion(
               cursor: widget.enabled
                   ? SystemMouseCursors.text
                   : SystemMouseCursors.basic,
@@ -187,14 +200,16 @@ class _EchoTextFieldState extends State<EchoTextField> {
                   ),
                   padding: const EdgeInsets.all(1),
                   decoration: BoxDecoration(
-                    color: background,
-                    borderRadius: context.echoRadii.control,
+                    color: search ? Colors.transparent : background,
+                    borderRadius: radius,
                   ),
                   foregroundDecoration: BoxDecoration(
-                    borderRadius: context.echoRadii.control,
+                    borderRadius: radius,
                     border: Border.all(
                       color: borderColor,
-                      width: focused || hasError ? 2 : 1,
+                      width: hasError || highContrast || (focused && !search)
+                          ? 2
+                          : 1,
                     ),
                   ),
                   child: Focus(
@@ -208,14 +223,14 @@ class _EchoTextFieldState extends State<EchoTextField> {
                         if (widget.leadingIcon != null) ...<Widget>[
                           Padding(
                             padding: EdgeInsetsDirectional.only(
-                              start: spacing.sm,
+                              start: search ? spacing.md : spacing.sm,
                               top: widget.maxLines == 1 ? 0 : spacing.sm,
                             ),
                             child: ExcludeSemantics(
                               child: Icon(
                                 widget.leadingIcon,
                                 size: 20,
-                                color: focused ? colors.accent : colors.muted,
+                                color: focused ? colors.ink : colors.muted,
                               ),
                             ),
                           ),
@@ -279,11 +294,10 @@ class _EchoTextFieldState extends State<EchoTextField> {
                                       alignment:
                                           AlignmentDirectional.centerStart,
                                       children: <Widget>[
-                                        if (value.text.isEmpty &&
-                                            widget.hintText != null)
+                                        if (value.text.isEmpty && hint != null)
                                           IgnorePointer(
                                             child: Text(
-                                              widget.hintText!,
+                                              hint,
                                               maxLines: widget.maxLines,
                                               overflow: widget.maxLines == 1
                                                   ? TextOverflow.ellipsis
@@ -312,6 +326,12 @@ class _EchoTextFieldState extends State<EchoTextField> {
                   ),
                 ),
               ),
+            );
+            if (!search) return editor;
+            return EchoGlassSurface(
+              color: widget.enabled ? colors.surface : background,
+              radius: radius.topLeft.x,
+              child: editor,
             );
           },
         ),

@@ -8,6 +8,7 @@ import '../../../data/models/artist.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
+import '../../../widgets/echo_media_actions.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../discover/widgets/home_pins.dart';
@@ -208,16 +209,17 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
                 ? topSongs
                 : topSongs.take(_topSongsPreviewCount).toList();
             return Padding(
-              padding: EdgeInsets.fromLTRB(
-                context.echoSpacing.md,
-                context.echoSpacing.lg,
-                context.echoSpacing.md,
-                context.echoSpacing.xs,
+              padding: EdgeInsets.only(
+                top: context.echoSpacing.lg,
+                bottom: context.echoSpacing.xs,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   EchoSectionHeader(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.echoSpacing.md,
+                    ),
                     title: '热门歌曲',
                     description: '${topSongs.length} 首来自远程热门结果',
                     actionLabel: topSongs.length > _topSongsPreviewCount
@@ -234,6 +236,7 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
                       index: index,
                       variant: SongListItemVariant.standard,
                       contentPadding: EdgeInsets.symmetric(
+                        horizontal: context.echoSpacing.md,
                         vertical: context.echoSpacing.xs,
                       ),
                       onTap: () {
@@ -550,19 +553,12 @@ class _ArtistIdentityHeader extends StatelessWidget {
                   ),
                 ],
                 SizedBox(height: context.echoSpacing.lg),
-                Wrap(
+                EchoMediaActions(
+                  playLabel: '播放歌曲',
+                  onPlay: onPlay,
                   alignment: wide ? WrapAlignment.start : WrapAlignment.center,
-                  spacing: context.echoSpacing.xs,
-                  runSpacing: context.echoSpacing.xs,
-                  children: <Widget>[
-                    EchoButton.primary(
-                      label: '播放歌曲',
-                      leadingIcon: AppIcons.play,
-                      onPressed: onPlay,
-                    ),
-                    EchoIconButton(
-                      icon: starred ? AppIcons.heart : AppIcons.heartOutline,
-                      iconBuilder: EchoAnimatedIconSwitcher.favorite,
+                  secondaryActions: [
+                    EchoMediaAction.favorite(
                       label: starred ? '取消收藏歌手' : '收藏歌手',
                       selected: starred,
                       onPressed: onToggleStarred,

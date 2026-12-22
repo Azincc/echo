@@ -17,11 +17,11 @@ void main() {
 
       for (final candidate in candidates) {
         for (final palette in <EchoColors>[
-          EchoColors.light(accent: candidate),
-          EchoColors.dark(accent: candidate),
+          EchoColors.light(),
+          EchoColors.dark(),
         ]) {
           final normalized = EchoColors.ensureColorContrast(
-            palette.accent,
+            candidate,
             background: palette.ink,
             minimumRatio: 3,
           );
@@ -34,12 +34,13 @@ void main() {
       }
     });
 
-    testWidgets('icon and border remain visible with extreme user accents', (
+    testWidgets('message icon and text stay legible on every surface', (
       tester,
     ) async {
       for (final theme in <ThemeData>[
-        AppTheme.light(seedColor: EchoColors.dayInk),
-        AppTheme.dark(seedColor: EchoColors.nightInk),
+        AppTheme.light(),
+        AppTheme.dark(),
+        AppTheme.dark(oled: true),
       ]) {
         final colors = theme.extension<EchoColors>()!;
 
@@ -52,19 +53,19 @@ void main() {
           ),
         );
 
-        final messageSurface = tester.widget<EchoSurface>(
-          find.byType(EchoSurface),
+        await tester.pumpAndSettle();
+        final messageSurface = tester.widget<EchoGlassSurface>(
+          find.byType(EchoGlassSurface),
         );
         final messageIcon = tester.widget<Icon>(find.byIcon(AppIcons.info));
-
-        expect(messageSurface.borderColor, isNotNull);
-        expect(messageIcon.color, isNotNull);
+        final text = tester.widget<Text>(find.text('播放已恢复'));
+        expect(messageSurface.color, colors.surface);
         expect(
-          EchoColors.contrastRatio(messageSurface.borderColor!, colors.ink),
-          greaterThanOrEqualTo(3),
+          EchoColors.contrastRatio(text.style!.color!, messageSurface.color),
+          greaterThanOrEqualTo(4.5),
         );
         expect(
-          EchoColors.contrastRatio(messageIcon.color!, colors.ink),
+          EchoColors.contrastRatio(messageIcon.color!, messageSurface.color),
           greaterThanOrEqualTo(3),
         );
       }

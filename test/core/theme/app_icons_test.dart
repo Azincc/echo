@@ -34,8 +34,14 @@ void main() {
     expect(usages, isNotEmpty);
   });
 
-  test('product symbols use Remix and platform actions use Cupertino', () {
-    const productSymbols = [
+  test('product and navigation symbols share the Remix font', () {
+    const symbols = [
+      AppIcons.back,
+      AppIcons.forward,
+      AppIcons.close,
+      AppIcons.more,
+      AppIcons.shuffle,
+      AppIcons.repeat,
       AppIcons.home,
       AppIcons.discover,
       AppIcons.library,
@@ -44,14 +50,10 @@ void main() {
       AppIcons.lyrics,
       AppIcons.settings,
     ];
-    const platformActions = [AppIcons.back, AppIcons.forward, AppIcons.close];
-
-    for (final icon in productSymbols) {
+    for (final icon in symbols) {
       expect(icon.fontPackage, 'remixicon');
     }
-    for (final icon in platformActions) {
-      expect(icon.fontPackage, 'cupertino_icons');
-    }
+    expect(AppIcons.back, isNot(AppIcons.forward));
   });
 
   test('state and destination pairs remain visually distinguishable', () {
@@ -63,6 +65,8 @@ void main() {
     expect(AppIcons.queue, isNot(AppIcons.playlist));
     expect(AppIcons.warning, isNot(AppIcons.error));
     expect(AppIcons.download, isNot(AppIcons.offline));
+    expect(AppIcons.download, isNot(AppIcons.downloadOutline));
+    expect(AppIcons.cloud, isNot(AppIcons.cloudOutline));
   });
 }
 

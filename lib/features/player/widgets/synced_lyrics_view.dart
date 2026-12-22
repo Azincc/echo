@@ -1,11 +1,8 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassQuality;
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -121,7 +118,6 @@ class SyncedLyricsSurface extends StatefulWidget {
 }
 
 class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
-  static final _depthFilter = ImageFilter.blur(sigmaX: .56, sigmaY: .56);
   static const _edgeFade = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -275,9 +271,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
   Widget build(BuildContext context) {
     final lines = widget.lyrics.lines;
     if (lines.isEmpty) return const SizedBox.shrink();
-    final quality = EchoGlass.qualityOf(context);
-    final blur =
-        quality == GlassQuality.standard || quality == GlassQuality.premium;
 
     final newIndex = lyricIndexAt(
       widget.lyrics,
@@ -329,8 +322,7 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
                   horizontal: context.echoSpacing.md,
                 ),
                 itemCount: lines.length,
-                itemBuilder: (context, index) =>
-                    _buildLine(context, index, blur),
+                itemBuilder: _buildLine,
               ),
             ),
           ),
@@ -358,7 +350,7 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     );
   }
 
-  Widget _buildLine(BuildContext context, int index, bool blur) {
+  Widget _buildLine(BuildContext context, int index) {
     final colors = context.echoColors;
     final activePrimaryColor = widget.activePrimaryColor ?? colors.accent;
     final activeSecondaryColor =
@@ -398,11 +390,7 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     // compositing an additional fractional-opacity layer for each row.
     Color attenuate(Color color) =>
         color.withValues(alpha: color.a * (1 - depth * .30));
-    // Keep the adjacent pair readable. Only the next two rows on either side
-    // need a filter; the rest of the list and its cache use opacity alone.
-    final soften =
-        blur && depth > 0 && gap >= 2 && gap <= 3 && hasVisibleLyrics;
-    final content = _SyncedLyricLineContent(
+    final lineContent = _SyncedLyricLineContent(
       key: ValueKey<String>('lyrics-line-$index'),
       index: index,
       primary: parts.primary,
@@ -415,9 +403,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
       inactivePrimaryColor: attenuate(inactivePrimaryColor),
       inactiveSecondaryColor: attenuate(inactiveSecondaryColor),
     );
-    final lineContent = soften
-        ? ImageFiltered(imageFilter: _depthFilter, child: content)
-        : content;
 
     if (!canSeek) {
       return Semantics(
@@ -458,6 +443,7 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
             : widget.lyrics.lines[selectedIndex].startMs;
         final target = start == null ? null : _seekTarget(start);
         return EchoGlassSurface(
+          interactive: true,
           color: context.echoColors.surface,
           radius: 24,
           child: Wrap(

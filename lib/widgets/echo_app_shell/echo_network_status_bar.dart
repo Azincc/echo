@@ -122,12 +122,7 @@ class EchoNetworkStatusBar extends StatelessWidget {
       ),
       EchoNetworkStatus.online => throw StateError('Online has no notice.'),
     };
-    final background = Color.alphaBlend(
-      tone.withValues(
-        alpha: Theme.of(context).brightness == Brightness.dark ? 0.13 : 0.07,
-      ),
-      colors.surface,
-    );
+    final background = colors.surface;
     final foreground = EchoColors.ensureColorContrast(
       tone,
       background: background,
@@ -142,27 +137,25 @@ class EchoNetworkStatusBar extends StatelessWidget {
         ? '去听歌'
         : actionLabel;
     final spacing = context.echoSpacing;
-    final notice = EchoSurface(
+    final notice = EchoGlassSurface(
       key: const ValueKey<String>('echo-network-status-surface'),
-      level: EchoSurfaceLevel.floating,
       color: background,
-      borderRadius: context.echoRadii.pill,
+      radius: context.echoRadii.scene.topLeft.x,
       child: Padding(
         padding: EdgeInsetsDirectional.only(
           start: spacing.sm,
           end: onDismiss == null ? spacing.sm : 0,
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: BoxConstraints(
+            minHeight: context.echoInteraction.minimumTouchTarget,
+          ),
           child: Row(
             children: [
               SizedBox.square(
                 dimension: 18,
                 child: reconnecting && duration != Duration.zero
-                    ? CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: foreground,
-                      )
+                    ? EchoSpinningIcon(icon: icon, size: 18, color: foreground)
                     : Icon(icon, size: 18, color: foreground),
               ),
               SizedBox(width: spacing.xs),
@@ -184,7 +177,7 @@ class EchoNetworkStatusBar extends StatelessWidget {
               ),
               if (action != null)
                 EchoPressable(
-                  minimumSize: const Size(48, 44),
+                  borderRadius: context.echoRadii.pill,
                   semanticLabel: actionText,
                   onPressed: action,
                   child: Padding(
@@ -194,7 +187,8 @@ class EchoNetworkStatusBar extends StatelessWidget {
                       child: Text(
                         actionText,
                         style: context.echoTypography.label.copyWith(
-                          color: foreground,
+                          color: colors.ink,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
@@ -202,7 +196,7 @@ class EchoNetworkStatusBar extends StatelessWidget {
                 ),
               if (onDismiss != null)
                 EchoPressable(
-                  minimumSize: const Size(48, 44),
+                  borderRadius: context.echoRadii.pill,
                   semanticLabel: '关闭网络提示',
                   onPressed: onDismiss,
                   child: Icon(AppIcons.close, size: 16, color: colors.muted),

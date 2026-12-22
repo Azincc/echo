@@ -14,7 +14,7 @@ class EchoSkeleton extends StatefulWidget {
     super.key,
     this.width = double.infinity,
     this.height = 12,
-  }) : borderRadius = const BorderRadius.all(Radius.circular(4));
+  }) : borderRadius = const BorderRadius.all(Radius.circular(999));
 
   const EchoSkeleton.circle({super.key, double size = 48})
     : width = size,
@@ -39,14 +39,14 @@ class _EchoSkeletonState extends State<EchoSkeleton>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 1560),
     );
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final disabled = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final disabled = context.echoReduceMotion;
     if (disabled == _animationsDisabled &&
         (disabled || _controller.isAnimating)) {
       return;
@@ -70,7 +70,7 @@ class _EchoSkeletonState extends State<EchoSkeleton>
   @override
   Widget build(BuildContext context) {
     final colors = context.echoColors;
-    final radius = widget.borderRadius ?? context.echoRadii.detail;
+    final radius = widget.borderRadius ?? context.echoRadii.control;
     final base = colors.raised;
     final highlight = Color.alphaBlend(
       colors.ink.withValues(alpha: 0.08),
@@ -91,8 +91,8 @@ class _EchoSkeletonState extends State<EchoSkeleton>
             decoration: BoxDecoration(
               borderRadius: radius,
               gradient: LinearGradient(
-                begin: Alignment(-1.8 + progress * 3.6, 0),
-                end: Alignment(-0.8 + progress * 3.6, 0),
+                begin: Alignment(-3.4 + progress * 4.4, 0),
+                end: Alignment(-1 + progress * 4.4, 0),
                 colors: <Color>[base, highlight, base],
                 stops: const <double>[0, 0.5, 1],
               ),

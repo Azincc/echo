@@ -383,7 +383,10 @@ class PlayerStage extends StatelessWidget {
             key: const ValueKey('player-background-flight'),
             clipBehavior: stage ? Clip.none : Clip.antiAlias,
             borderRadius: BorderRadius.circular(edge),
-            child: content,
+            child: PlayerAtmosphereScope(
+              enabled: !preview && stage,
+              child: content,
+            ),
           ),
         ),
       ],

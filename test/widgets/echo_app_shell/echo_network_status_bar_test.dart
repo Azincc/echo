@@ -1,3 +1,4 @@
+import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/widgets/echo_app_shell/echo_network_status_bar.dart';
 import 'package:flutter/material.dart';
@@ -36,9 +37,9 @@ void main() {
       status.value = EchoNetworkStatus.offline;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 65));
-      expect(tester.getSize(_slot).height, inExclusiveRange(0, 44));
+      expect(tester.getSize(_slot).height, inExclusiveRange(0, 48));
       await tester.pumpAndSettle();
-      expect(tester.getSize(_slot).height, 44);
+      expect(tester.getSize(_slot).height, 48);
       expect(find.textContaining('已下载歌曲'), findsOneWidget);
       expect(find.text('重试'), findsNothing);
       expect(find.bySemanticsLabel('关闭网络提示'), findsOneWidget);
@@ -46,7 +47,7 @@ void main() {
       status.value = EchoNetworkStatus.online;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 65));
-      expect(tester.getSize(_slot).height, inExclusiveRange(0, 44));
+      expect(tester.getSize(_slot).height, inExclusiveRange(0, 48));
       expect(find.textContaining('已下载歌曲'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(tester.getSize(_slot).height, 0);
@@ -95,11 +96,13 @@ void main() {
       EchoNetworkStatus.reconnecting,
       onRetry: () {},
     );
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(EchoGlassSurface), findsOneWidget);
+    expect(find.byType(EchoSpinningIcon), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('重试'), findsNothing);
     status.value = EchoNetworkStatus.online;
     await tester.pumpAndSettle();
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(EchoSpinningIcon), findsNothing);
     expect(tester.getSize(_slot).height, 0);
   });
 
@@ -111,7 +114,8 @@ void main() {
         EchoNetworkStatus.reconnecting,
         reduceMotion: true,
       );
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(EchoSpinningIcon), findsNothing);
+      expect(find.byIcon(AppIcons.refresh), findsOneWidget);
       expect(find.text('正在重连服务器 · 已加载内容仍可用'), findsOneWidget);
       status.value = EchoNetworkStatus.online;
       await tester.pump();

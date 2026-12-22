@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/network/address_pool.dart';
 import 'package:echoes/core/network/connectivity_monitor.dart';
+import 'package:echoes/core/services/download_service.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/core/utils/toast_notifier.dart';
 import 'package:echoes/data/models/music_library.dart';
@@ -15,6 +16,7 @@ import 'package:echoes/data/repositories/playlist_repository.dart';
 import 'package:echoes/features/library/pages/library_page.dart';
 import 'package:echoes/features/library/pages/playlist_detail_page.dart';
 import 'package:echoes/providers/api_provider.dart';
+import 'package:echoes/providers/download_provider.dart';
 import 'package:echoes/providers/library_provider.dart';
 import 'package:echoes/providers/palette_provider.dart';
 import 'package:echoes/providers/player_provider.dart';
@@ -24,9 +26,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/mocks.dart' show MockSubsonicApiClient;
 import '../player/test_player_notifier.dart';
+
+import '../../helpers/standard_glass_host.dart';
 
 const _playlistId = 'playlist-1';
 
@@ -90,6 +95,8 @@ class _RecordingPlayer extends TestPlayerNotifier {
 
 class _MockLibraryRepository extends Mock implements LibraryRepository {}
 
+class _MockDownloads extends Mock implements DownloadService {}
+
 class _RemovalCall {
   const _RemovalCall({required this.playlistId, required this.indexes});
 
@@ -148,6 +155,7 @@ Future<void> _pumpPage(
   required _RecordingPlaylistRepository playlistRepository,
   Widget home = const PlaylistDetailPage(playlistId: _playlistId),
   List<Override> overrides = const [],
+  List<MusicLibrary> libraries = const [],
   Size size = const Size(800, 1200),
   double textScale = 1,
 }) async {
@@ -161,7 +169,7 @@ Future<void> _pumpPage(
   final player = _RecordingPlayer();
   when(
     () => libraryRepository.watchLibraries(),
-  ).thenAnswer((_) => Stream.value(const <MusicLibrary>[]));
+  ).thenAnswer((_) => Stream.value(libraries));
   addTearDown(connectivityMonitor.stop);
 
   await tester.pumpWidget(
@@ -226,7 +234,7 @@ void main() {
       tester,
       size: const Size(360, 800),
       playlistRepository: _RecordingPlaylistRepository(),
-      home: const EchoGlassHost(
+      home: const StandardGlassHost(
         child: PlaylistDetailPage(playlistId: _playlistId),
       ),
     );
@@ -253,17 +261,61 @@ void main() {
     expect(title.right, lessThan(tester.getRect(group).left));
     for (var i = 0; i < 4; i++) {
       final rect = tester.getRect(actions.at(i));
-      expect(rect.size, const Size.square(48));
+      expect(tester.getSize(actions.at(i)), const Size.square(48));
       expect(rect.center.dy, closeTo(back.center.dy, .1));
       expect(rect.right, lessThanOrEqualTo(360));
       if (i > 0) {
         expect(
           rect.left - tester.getRect(actions.at(i - 1)).right,
-          greaterThanOrEqualTo(4),
+          closeTo(4, .001),
         );
       }
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('playlist save is an embedded action using the visible songs', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final downloads = _MockDownloads();
+    when(
+      () => downloads.enqueueBatch(any(), libraryId: 'library-1'),
+    ).thenAnswer((_) async {});
+    await _pumpPage(
+      tester,
+      size: const Size(360, 800),
+      playlistRepository: _RecordingPlaylistRepository(),
+      libraries: [
+        MusicLibrary(
+          id: 'library-1',
+          name: 'Music',
+          isActive: true,
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      ],
+      overrides: [downloadServiceProvider.overrideWithValue(downloads)],
+      home: const StandardGlassHost(
+        child: PlaylistDetailPage(playlistId: _playlistId),
+      ),
+    );
+    final save = find.bySemanticsLabel('保存歌单到本机');
+    final orb = find.ancestor(of: save, matching: find.byType(EchoGlassOrb));
+    expect(tester.widget<EchoGlassOrb>(orb).embedded, isTrue);
+    expect(tester.getSize(save), const Size.square(48));
+    expect(
+      tester.getCenter(save).dy,
+      closeTo(tester.getCenter(find.bySemanticsLabel('播放全部')).dy, .1),
+    );
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    verify(
+      () => downloads.enqueueBatch(_songs, libraryId: 'library-1'),
+    ).called(1);
+    await tester.tap(find.bySemanticsLabel('管理歌单歌曲'));
+    await tester.pumpAndSettle();
+    expect(save, findsNothing);
   });
 
   testWidgets('playlist detail reuses the list mosaic and follows edits', (

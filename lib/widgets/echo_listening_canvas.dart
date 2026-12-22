@@ -1,111 +1,121 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/design/echo_design.dart';
 import 'cover_art_image.dart';
 
-/// A single, cached rendition of the artwork lights the surfaces above it.
-/// Blur the image independently: scrolling a list never resamples the list
-/// itself, and a missing cover falls back to the app's normal canvas.
+// Never sample a full-screen layer. Rasterize the blur in thumbnail pixels
+// once per cover, including across the pull preview and route handoff.
+final _textureProvider = FutureProvider.autoDispose
+    .family<ui.Image?, (Object, String)>((ref, key) {
+      return deriveCoverPreview(ref, key.$1, key.$2, _renderTexture);
+    });
+
+ui.Image _renderTexture(ui.Image frame) {
+  const size = 64;
+  const saturation = .68;
+  const r = .2126 * (1 - saturation);
+  const g = .7152 * (1 - saturation);
+  const b = .0722 * (1 - saturation);
+  final bounds = Rect.fromLTWH(
+    0,
+    0,
+    frame.width.toDouble(),
+    frame.height.toDouble(),
+  );
+  final source = Rect.fromCenter(
+    center: bounds.center,
+    width: bounds.shortestSide / 1.22,
+    height: bounds.shortestSide / 1.22,
+  );
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawImageRect(
+    frame,
+    source,
+    Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
+    Paint()
+      ..filterQuality = FilterQuality.low
+      ..colorFilter = const ColorFilter.matrix([
+        r + saturation,
+        g,
+        b,
+        0,
+        0,
+        r,
+        g + saturation,
+        b,
+        0,
+        0,
+        r,
+        g,
+        b + saturation,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+      ])
+      ..imageFilter = ui.ImageFilter.blur(
+        sigmaX: 3.5,
+        sigmaY: 3.5,
+        tileMode: TileMode.clamp,
+      ),
+  );
+  final picture = recorder.endRecording();
+  try {
+    return picture.toImageSync(size, size);
+  } finally {
+    picture.dispose();
+  }
+}
+
+/// Only the foreground cover loads artwork. Missing raster frames (including
+/// HTML images) leave the palette and pools of light visible on their own.
 class EchoListeningCanvas extends StatelessWidget {
   const EchoListeningCanvas({
     super.key,
     required this.child,
+    required this.heroTag,
+    required this.background,
+    required this.strength,
     this.artwork,
-    this.strength,
-    this.requestSize = 320,
-    this.background,
-    this.zoom = 1,
-    this.saturation = 1,
   });
 
   final Widget child;
+  final Object heroTag;
   final String? artwork;
-  final double? strength;
-  final int requestSize;
-  final Color? background;
-  final double zoom;
-  final double saturation;
-
-  Widget _texture(String source) {
-    Widget image = CoverArtImage(coverArtId: source, requestSize: requestSize);
-    if (saturation != 1) {
-      final r = .2126 * (1 - saturation);
-      final g = .7152 * (1 - saturation);
-      final b = .0722 * (1 - saturation);
-      image = ColorFiltered(
-        colorFilter: ColorFilter.matrix([
-          r + saturation,
-          g,
-          b,
-          0,
-          0,
-          r,
-          g + saturation,
-          b,
-          0,
-          0,
-          r,
-          g,
-          b + saturation,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          0,
-        ]),
-        child: image,
-      );
-    }
-    return Transform.scale(key: ValueKey(source), scale: zoom, child: image);
-  }
+  final double strength;
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final base = background ?? context.echoColors.canvas;
     final source = artwork?.trim();
     final enabled =
         source != null &&
         source.isNotEmpty &&
         EchoGlass.qualityOf(context) != null;
     return ColoredBox(
-      color: base,
+      color: background,
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (enabled)
-            ExcludeSemantics(
-              child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: ClipRect(
-                    child: Opacity(
-                      opacity: strength ?? (dark ? .16 : .205),
-                      child: ImageFiltered(
-                        imageFilter: ImageFilter.blur(
-                          sigmaX: 52,
-                          sigmaY: 52,
-                          tileMode: TileMode.clamp,
-                        ),
-                        child: AnimatedSwitcher(
-                          duration: context.echoMotion.resolve(
-                            context,
-                            context.echoMotion.scene,
-                          ),
-                          layoutBuilder: (child, previous) => Stack(
-                            fit: StackFit.expand,
-                            children: [...previous, ?child],
-                          ),
-                          child: _texture(source),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+            Consumer(
+              builder: (context, ref, _) {
+                final texture = ref.watch(_textureProvider((heroTag, source)));
+                final image = texture.isLoading ? null : texture.asData?.value;
+                if (image == null) return const SizedBox.shrink();
+                return RawImage(
+                  image: image,
+                  opacity: AlwaysStoppedAnimation(strength),
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.low,
+                );
+              },
             ),
           KeyedSubtree(key: const ValueKey('listening-content'), child: child),
         ],

@@ -8,9 +8,9 @@ enum EchoMediaSurfaceRole { stage, mini, panel }
 
 /// Installs artwork-derived Echo tokens for one media-led subtree.
 ///
-/// Spacing, radii, motion, breakpoints, and interaction extensions are kept
-/// from the parent theme. Only colour and typography semantics are replaced.
-class EchoMediaColorScope extends StatelessWidget {
+/// Only the two media tokens are inherited here. Material widgets and layout
+/// tokens keep the app theme, even when opening a route from the player.
+class EchoMediaColorScope extends StatefulWidget {
   const EchoMediaColorScope({
     super.key,
     required this.visuals,
@@ -22,39 +22,91 @@ class EchoMediaColorScope extends StatelessWidget {
   final EchoMediaSurfaceRole role;
   final Widget child;
 
+  static EchoColors? maybeColorsOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_MediaToken<EchoColors>>()
+      ?.value;
+
+  static EchoTypography? maybeTypographyOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_MediaToken<EchoTypography>>()
+      ?.value;
+
   @override
-  Widget build(BuildContext context) {
+  State<EchoMediaColorScope> createState() => _EchoMediaColorScopeState();
+}
+
+class _EchoMediaColorScopeState extends State<EchoMediaColorScope> {
+  (EchoColors, EchoTypography)? _tokens;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tokens = null;
+  }
+
+  @override
+  void didUpdateWidget(EchoMediaColorScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visuals != widget.visuals || oldWidget.role != widget.role) {
+      _tokens = null;
+    }
+  }
+
+  (EchoColors, EchoTypography) _resolve() {
+    // A sheet can inherit a captured player palette. Always derive its own
+    // tokens from the live app theme so system appearance changes propagate.
     final parentTheme = Theme.of(context);
     final parentColors =
         parentTheme.extension<EchoColors>() ??
         (parentTheme.brightness == Brightness.dark
             ? EchoColors.dark()
             : EchoColors.light());
-    final parentTypography =
-        parentTheme.extension<EchoTypography>() ??
-        EchoTypography.standard(parentColors);
-    final colors = _mediaColors(parentColors, visuals, role);
-    final typography = _mediaTypography(parentTypography, colors);
-    final extensions =
-        List<ThemeExtension<dynamic>>.of(parentTheme.extensions.values)
-          ..removeWhere(
-            (extension) =>
-                extension is EchoColors || extension is EchoTypography,
-          );
-    extensions.addAll(<ThemeExtension<dynamic>>[colors, typography]);
+    final colors = _mediaColors(
+      parentColors,
+      widget.visuals,
+      widget.role,
+      highContrast: MediaQuery.highContrastOf(context),
+    );
+    final typography = _mediaTypography(
+      parentTheme.extension<EchoTypography>() ??
+          EchoTypography.standard(parentColors),
+      colors,
+    );
+    return (colors, typography);
+  }
 
-    return Theme(
-      data: parentTheme.copyWith(extensions: extensions),
-      child: child,
+  @override
+  Widget build(BuildContext context) {
+    final (colors, typography) = _tokens ??= _resolve();
+    return _MediaToken<EchoColors>(
+      value: colors,
+      child: _MediaToken<EchoTypography>(
+        value: typography,
+        child: widget.child,
+      ),
     );
   }
+}
+
+/// Separate inherited dependencies keep a change in surface colour from
+/// invalidating text whose ink and typography have stayed the same.
+class _MediaToken<T> extends InheritedTheme {
+  const _MediaToken({required this.value, required super.child});
+  final T value;
+
+  @override
+  bool updateShouldNotify(_MediaToken<T> oldWidget) => oldWidget.value != value;
+
+  @override
+  Widget wrap(BuildContext context, Widget child) =>
+      _MediaToken<T>(value: value, child: child);
 }
 
 EchoColors _mediaColors(
   EchoColors parent,
   EchoMediaVisuals visuals,
-  EchoMediaSurfaceRole role,
-) {
+  EchoMediaSurfaceRole role, {
+  required bool highContrast,
+}) {
   final (canvas, surface, raised) = switch (role) {
     EchoMediaSurfaceRole.stage => (
       visuals.stageBase,
@@ -112,7 +164,7 @@ EchoColors _mediaColors(
     surface: surface,
     raised: raised,
     ink: visuals.foreground,
-    muted: visuals.mutedForeground,
+    muted: highContrast ? visuals.foreground : visuals.mutedForeground,
     divider: divider,
     controlBoundary: visuals.controlAccent,
     error: error,

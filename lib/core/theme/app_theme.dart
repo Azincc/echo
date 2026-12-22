@@ -1,65 +1,67 @@
 import 'package:echoes/core/design/tokens/echo_appearance.dart';
 import 'package:echoes/core/design/tokens/echo_breakpoints.dart';
+import 'package:echoes/core/design/tokens/echo_colors.dart';
 import 'package:echoes/core/design/tokens/echo_interaction.dart';
 import 'package:echoes/core/design/tokens/echo_motion.dart';
 import 'package:echoes/core/design/tokens/echo_radii.dart';
 import 'package:echoes/core/design/tokens/echo_spacing.dart';
 import 'package:echoes/core/design/tokens/echo_typography.dart';
-import 'package:echoes/core/theme/color_scheme.dart';
 import 'package:flutter/material.dart';
 
-/// Flutter compatibility theme backed entirely by Echo semantic tokens.
-///
-/// Visible component silhouettes belong to Echo components, not this class.
-/// Personalization enters here: the selected palette, corner style, density,
-/// and content preferences resolve into the token extensions every Echo widget
-/// reads. Media surfaces override only the colors local to that scene.
+/// One theme for the app. Only darkness, density and interaction preferences vary.
 abstract final class AppTheme {
   static ThemeData light({
-    Color? seedColor,
-    EchoPaletteId palette = EchoPaletteId.neutral,
-    EchoCornerStyle cornerStyle = EchoCornerStyle.standard,
     EchoDensity density = EchoDensity.standard,
     EchoAppearance appearance = EchoAppearance.standard,
-  }) {
-    return _build(
-      Brightness.light,
-      seedColor,
-      palette,
-      cornerStyle,
-      density,
-      appearance,
-    );
-  }
+  }) => _build(Brightness.light, EchoColors.light(), density, appearance);
 
   static ThemeData dark({
-    Color? seedColor,
-    EchoPaletteId palette = EchoPaletteId.neutral,
-    EchoCornerStyle cornerStyle = EchoCornerStyle.standard,
+    bool oled = false,
     EchoDensity density = EchoDensity.standard,
     EchoAppearance appearance = EchoAppearance.standard,
-  }) {
-    return _build(
-      Brightness.dark,
-      seedColor,
-      palette,
-      cornerStyle,
-      density,
-      appearance,
-    );
-  }
+  }) =>
+      _build(Brightness.dark, EchoColors.dark(oled: oled), density, appearance);
 
   static ThemeData _build(
     Brightness brightness,
-    Color? seedColor,
-    EchoPaletteId palette,
-    EchoCornerStyle cornerStyle,
+    EchoColors colors,
     EchoDensity density,
     EchoAppearance appearance,
   ) {
-    final colors = AppColorScheme.colorsFor(brightness, seedColor, palette);
+    // Flutter derives the remaining container and fixed roles from these colors.
+    final colorScheme = ColorScheme(
+      brightness: brightness,
+      primary: colors.accent,
+      onPrimary: colors.onAccent,
+      secondary: colors.contentTint,
+      onSecondary: colors.onContentTint,
+      secondaryContainer: colors.raised,
+      onSecondaryContainer: colors.ink,
+      tertiary: colors.warning,
+      onTertiary: colors.onWarning,
+      error: colors.error,
+      onError: colors.onError,
+      surface: colors.surface,
+      onSurface: colors.ink,
+      surfaceDim: colors.canvas,
+      surfaceContainerLowest: colors.canvas,
+      surfaceContainer: colors.raised,
+      surfaceContainerHigh: colors.raised,
+      surfaceContainerHighest: colors.raised,
+      onSurfaceVariant: colors.muted,
+      outline: colors.controlBoundary,
+      outlineVariant: colors.divider,
+      shadow: Colors.transparent,
+      scrim: colors.scrim,
+      inverseSurface: colors.ink,
+      onInverseSurface: colors.canvas,
+      inversePrimary: EchoColors.ensureColorContrast(
+        colors.accent,
+        background: colors.ink,
+      ),
+      surfaceTint: Colors.transparent,
+    );
     final typography = EchoTypography.standard(colors);
-    final colorScheme = AppColorScheme.materialBridge(colors, brightness);
     final textTheme = TextTheme(
       displayLarge: typography.display,
       displayMedium: typography.display,
@@ -104,7 +106,7 @@ abstract final class AppTheme {
         colors,
         typography,
         EchoSpacing.forDensity(density),
-        EchoRadii.forStyle(cornerStyle),
+        EchoRadii.standard,
         EchoMotion.standard,
         EchoInteraction.forDensity(density),
         EchoBreakpoints.standard,

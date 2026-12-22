@@ -47,7 +47,8 @@ class _PlayingIndicatorState extends State<PlayingIndicator>
   void _syncPlayback() {
     final motion = context.echoMotion;
     _level.duration = motion.resolve(context, motion.feedback);
-    if (_level.duration == Duration.zero || !TickerMode.of(context)) {
+    if (_level.duration == Duration.zero ||
+        !TickerMode.valuesOf(context).enabled) {
       _phase.stop();
       _level.value = widget.isPlaying ? 1 : 0;
     } else if (widget.isPlaying) {

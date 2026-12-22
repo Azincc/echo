@@ -14,12 +14,12 @@ class CacheManagementPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return EchoScaffold(
-      topBar: EchoTopBar.back(context: context, title: '缓存管理'),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 840),
-          child: ListView(
+          child: EchoPageList(
+            header: EchoTopBar.back(context: context, title: '缓存管理'),
             padding: EdgeInsets.fromLTRB(
               context.echoPageHorizontalPadding,
               context.echoSpacing.sm,
@@ -61,8 +61,7 @@ class _AudioCacheSection extends ConsumerWidget {
       description: '临时保存播放过的音频以减少重复缓冲，不会影响已下载歌曲。',
       children: <Widget>[
         EchoSurface(
-          level: EchoSurfaceLevel.raised,
-          borderColor: context.echoColors.controlBoundary,
+          level: EchoSurfaceLevel.surface,
           padding: EdgeInsets.all(context.echoSpacing.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -208,27 +208,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 child: ValueListenableBuilder<TextEditingValue>(
                   valueListenable: _searchController,
                   builder: (context, value, child) {
-                    final draftQuery = value.text.trim();
-                    late final String helperText;
-                    if (showExplore) {
-                      helperText = draftQuery.isEmpty
-                          ? '输入后会自动搜索，也可以按搜索键立即开始。'
-                          : '长按歌手或专辑名，可以复制或继续搜索。';
-                    } else if (draftQuery.isEmpty) {
-                      helperText = '输入后会自动搜索，也可以按搜索键立即开始。';
-                    } else if (draftQuery != _query) {
-                      helperText = '停止输入后将自动搜索。';
-                    } else if (searchResultAsync != null &&
-                        searchResultAsync.isLoading &&
-                        (!searchResultAsync.isRefreshing ||
-                            searchResultAsync.valueOrNull?.isEmpty != false)) {
-                      helperText = '正在搜索“$_query”。';
-                    } else if (searchLoadFailed ||
-                        (searchResultAsync?.hasError ?? false)) {
-                      helperText = '搜索未完成，请重试。';
-                    } else {
-                      helperText = '正在显示“$_query”的结果。';
-                    }
                     return EchoTextField(
                       controller: _searchController,
                       focusNode: _searchFocusNode,
@@ -241,7 +220,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               ExploreSearchType.playlist => '输入网易云歌单名称、链接或 ID',
                             }
                           : '歌曲、专辑、歌手或歌单',
-                      helperText: helperText,
+                      isSearch: true,
                       leadingIcon: AppIcons.search,
                       autofocus: !showExplore,
                       textInputAction: TextInputAction.search,
@@ -283,9 +262,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                           onSearch: _repeatSearch,
                         )
                       : !committedQueryIsVisible
-                      ? _withBottomObstruction(
-                          _SearchDraftState(query: _draftQuery),
-                        )
+                      ? const _SearchResultsLoading()
                       : _buildSearchResults(
                           searchResultAsync!,
                           playlists: playlists,
@@ -460,25 +437,29 @@ class _SearchHistory extends ConsumerWidget {
         padding: EdgeInsets.only(bottom: context.echoShellBottomObstruction),
         child: const EchoEmptyState(
           title: '搜索你的音乐库',
-          description: '输入歌曲、专辑、歌手或歌单名称，结果会自动出现。',
+          description: '试试歌名、专辑、歌手或歌单。',
           icon: AppIcons.search,
         ),
       );
     }
-    return ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.fromLTRB(
-        context.echoPageHorizontalPadding,
-        0,
-        context.echoPageHorizontalPadding,
-        context.echoShellBottomObstruction + context.echoSpacing.lg,
-      ),
-      children: [
-        EchoSectionHeader(
+    final gutter = context.echoPageHorizontalPadding;
+    return EchoPageList(
+      header: Padding(
+        padding: EdgeInsets.symmetric(horizontal: gutter),
+        child: EchoSectionHeader(
           title: '最近搜索',
           actionLabel: '清空',
           onAction: () => ref.read(provider.notifier).clear(),
         ),
+      ),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.fromLTRB(
+        gutter,
+        0,
+        gutter,
+        context.echoShellBottomObstruction + context.echoSpacing.lg,
+      ),
+      children: [
         for (final query in queries)
           Row(
             children: [
@@ -522,21 +503,6 @@ class _SearchHistory extends ConsumerWidget {
   }
 }
 
-class _SearchDraftState extends StatelessWidget {
-  const _SearchDraftState({required this.query});
-
-  final String query;
-
-  @override
-  Widget build(BuildContext context) {
-    return EchoEmptyState(
-      title: '准备搜索',
-      description: '停止输入后将搜索“$query”。',
-      icon: AppIcons.search,
-    );
-  }
-}
-
 class _SearchStatusAnnouncement extends StatelessWidget {
   const _SearchStatusAnnouncement({
     required this.statusKey,
@@ -559,17 +525,22 @@ class _SearchStatusAnnouncement extends StatelessWidget {
 }
 
 class _SearchResultsLoading extends StatelessWidget {
-  const _SearchResultsLoading({required this.query});
+  const _SearchResultsLoading({this.query});
 
-  final String query;
+  // During debounce the same skeleton holds the layout without announcing
+  // a request for every keystroke.
+  final String? query;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      key: const ValueKey<String>('search_results_loading'),
+      key: query == null
+          ? const ValueKey('search_draft')
+          : const ValueKey('search_results_loading'),
       container: true,
-      liveRegion: true,
-      label: '正在搜索“$query”',
+      liveRegion: query != null,
+      excludeSemantics: true,
+      label: query == null ? null : '正在搜索“$query”',
       child: ListView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: EdgeInsets.fromLTRB(

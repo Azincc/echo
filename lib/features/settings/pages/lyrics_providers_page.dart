@@ -88,6 +88,7 @@ class _LyricsProvidersPageState extends ConsumerState<LyricsProvidersPage> {
         return EchoProviderSettingRow(
           key: ValueKey(config.id),
           index: index,
+          isLast: index == currentConfigs.length - 1,
           title: _getProviderName(config.sourceId),
           description: _buildProviderSubtitle(config),
           enabled: config.enabled,
@@ -149,7 +150,7 @@ class _LyricsProvidersPageState extends ConsumerState<LyricsProvidersPage> {
                         'https://example.com/lyrics?title={title}&artist={artist}',
                     helperText:
                         '可用变量：{title}、{artist}、{album}。点击“清空”可移除已保存的地址。',
-                    leadingIcon: AppIcons.cloud,
+                    leadingIcon: AppIcons.cloudOutline,
                     keyboardType: TextInputType.url,
                     autocorrect: false,
                     enableSuggestions: false,

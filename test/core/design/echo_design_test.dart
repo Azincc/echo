@@ -19,39 +19,28 @@ void main() {
       expect(light.canvas, isNot(dark.canvas));
     });
 
-    test('accent foregrounds meet WCAG AA for varied user colors', () {
-      const candidates = <Color>[
-        Color(0xFFFFFFFF),
-        Color(0xFFFFFF00),
-        Color(0xFF00E5FF),
-        Color(0xFF050505),
-        Color(0xFF7E57C2),
-      ];
-
-      for (final candidate in candidates) {
-        for (final palette in <EchoColors>[
-          for (final id in EchoPaletteId.values) ...[
-            EchoColors.light(
-              accent: candidate,
-              palette: EchoNeutralPalette.forId(id),
-            ),
-            EchoColors.dark(
-              accent: candidate,
-              palette: EchoNeutralPalette.forId(id),
-            ),
-          ],
+    test('brand, text and secondary labels stay readable on each canvas', () {
+      for (final (colors, minimum) in [
+        (EchoColors.light(), 4.5),
+        (EchoColors.dark(), 6.0),
+        (EchoColors.dark(oled: true), 6.0),
+      ]) {
+        expect(
+          EchoColors.contrastRatio(colors.onAccent, colors.accent),
+          greaterThanOrEqualTo(4.5),
+        );
+        for (final background in [
+          colors.canvas,
+          colors.surface,
+          colors.raised,
         ]) {
           expect(
-            EchoColors.contrastRatio(palette.onAccent, palette.accent),
-            greaterThanOrEqualTo(4.5),
+            EchoColors.contrastRatio(colors.accent, background),
+            greaterThanOrEqualTo(minimum),
           );
-          for (final background in [
-            palette.canvas,
-            palette.surface,
-            palette.raised,
-          ]) {
+          for (final ink in [colors.ink, colors.muted]) {
             expect(
-              EchoColors.contrastRatio(palette.accent, background),
+              EchoColors.contrastRatio(ink, background),
               greaterThanOrEqualTo(4.5),
             );
           }
@@ -99,6 +88,7 @@ void main() {
       for (final palette in <EchoColors>[
         EchoColors.light(),
         EchoColors.dark(),
+        EchoColors.dark(oled: true),
       ]) {
         for (final surface in <Color>[
           palette.canvas,
@@ -129,6 +119,7 @@ void main() {
       for (final palette in <EchoColors>[
         EchoColors.light(),
         EchoColors.dark(),
+        EchoColors.dark(oled: true),
       ]) {
         for (final surface in <Color>[
           palette.canvas,
@@ -288,6 +279,47 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       expect(committed, [45, 50]);
     });
+
+    testWidgets(
+      'slider expands without moving the target or committing cancellation',
+      (tester) async {
+        int canceled = 0;
+        final values = <double>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: Center(
+                child: EchoSlider(
+                  value: 50,
+                  min: 0,
+                  max: 100,
+                  semanticLabel: '音量',
+                  onChanged: (_) {},
+                  onChangeEnd: values.add,
+                  onChangeCancel: () => canceled++,
+                ),
+              ),
+            ),
+          ),
+        );
+        final track = find.byKey(const ValueKey('echo-slider-track'));
+        final start = tester.getRect(track);
+        final target = tester.getRect(find.byType(EchoSlider));
+        final finger = await tester.startGesture(start.center);
+        await finger.moveBy(const Offset(54, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(track).height, greaterThan(start.height));
+        expect(tester.getRect(find.byType(EchoSlider)), target);
+        await finger.cancel();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(track), start);
+        expect(canceled, 1);
+        expect(values, isEmpty);
+        await tester.tapAt(start.centerRight);
+        expect(values, [100]);
+      },
+    );
 
     testWidgets('buttons expose 48dp targets and activate', (tester) async {
       var activations = 0;

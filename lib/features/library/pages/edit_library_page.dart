@@ -210,7 +210,7 @@ class _EditLibraryPageState extends ConsumerState<EditLibraryPage> {
             controller: _embedBaseUrlController,
             label: 'Embed Service URL',
             hintText: 'http://localhost:8080',
-            leadingIcon: AppIcons.cloud,
+            leadingIcon: AppIcons.cloudOutline,
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.next,
             validator: (value) {
@@ -773,33 +773,30 @@ class _EchoToggle extends StatelessWidget {
         context.echoInteraction.minimumTouchTarget,
       ),
       borderRadius: context.echoRadii.control,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: value ? colors.accent.withValues(alpha: 0.12) : colors.raised,
-          borderRadius: context.echoRadii.control,
-          border: Border.all(
-            color: value ? colors.accent : colors.controlBoundary,
-          ),
+      decoration: BoxDecoration(
+        color: value ? colors.selectionFill : colors.raised,
+        border: Border.all(
+          color: value ? colors.accent : colors.controlBoundary,
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(
-                value ? AppIcons.checkCircle : AppIcons.radio,
-                size: 20,
-                color: value ? colors.accent : colors.muted,
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              value ? AppIcons.checkCircle : AppIcons.radio,
+              size: 20,
+              color: value ? colors.accent : colors.muted,
+            ),
+            SizedBox(width: context.echoSpacing.xs),
+            Text(
+              label,
+              style: context.echoTypography.label.copyWith(
+                color: value ? colors.accent : colors.ink,
               ),
-              SizedBox(width: context.echoSpacing.xs),
-              Text(
-                label,
-                style: context.echoTypography.label.copyWith(
-                  color: value ? colors.accent : colors.ink,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

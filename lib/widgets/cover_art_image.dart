@@ -36,6 +36,27 @@ final _heroPreviewProvider = Provider.autoDispose
       return preview;
     });
 
+/// Derive a small, independently owned image from the first displayed frame.
+/// Both the borrow and the derived image end with the watching provider.
+Future<ui.Image?> deriveCoverPreview(
+  Ref ref,
+  Object heroTag,
+  String artwork,
+  ui.Image Function(ui.Image frame) render,
+) async {
+  final preview = ref.watch(_heroPreviewProvider((heroTag, artwork)));
+  var disposed = false;
+  ui.Image? result;
+  ref.onDispose(() {
+    disposed = true;
+    result?.dispose();
+  });
+  if (!preview.ready.isCompleted) await preview.ready.future;
+  final frame = preview.image;
+  if (disposed || frame == null) return null;
+  return result = render(frame);
+}
+
 class _HeroCoverPreview {
   final ready = Completer<void>();
   ImageProvider? source;

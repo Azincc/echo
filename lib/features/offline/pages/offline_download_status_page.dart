@@ -501,7 +501,7 @@ class _OfflineJobRow extends ConsumerWidget {
           ),
           decoration: BoxDecoration(
             color: selected
-                ? context.echoColors.accent.withValues(alpha: 0.1)
+                ? context.echoColors.selectionFill
                 : Colors.transparent,
             borderRadius: context.echoRadii.control,
           ),

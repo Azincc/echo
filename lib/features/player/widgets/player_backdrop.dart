@@ -4,8 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/design/echo_design.dart';
-import 'player_palette_transition.dart';
 import '../../../widgets/echo_listening_canvas.dart';
+import 'player_hero_helpers.dart' show playerCoverHeroTag;
+import 'player_palette_transition.dart';
 
 /// The two spatial states used by the shared player background Hero.
 enum EchoPlayerBackdropMode { mini, stage }
@@ -88,26 +89,26 @@ class EchoPlayerBackdrop extends StatelessWidget {
     Widget surface(BuildContext context, EchoMediaVisuals frame) {
       if (EchoGlass.qualityOf(context) != null) {
         final stage = mode == EchoPlayerBackdropMode.stage;
-        final surface = _ExpandingGlass(
-          artwork: artwork,
-          frame: frame,
-          progress: stage ? 1 : expansion,
+        if (!stage && expansion == 0) {
+          return EchoGlassSurface(color: frame.miniSurface, radius: 30);
+        }
+        return _stageChrome(
+          frame,
+          _StageBackground(
+            artwork: artwork,
+            frame: frame,
+            progress: stage ? 1 : expansion,
+            moving: stage,
+          ),
         );
-        return stage || expansion > 0 ? _stageChrome(frame, surface) : surface;
       }
       final backdrop = DecoratedBox(
         decoration: decorationFor(context, frame),
         child: mode == EchoPlayerBackdropMode.stage || expansion > 0
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(
-                  mode == EchoPlayerBackdropMode.stage
-                      ? 0
-                      : 30 * (1 - expansion),
-                ),
-                child: Opacity(
-                  opacity: mode == EchoPlayerBackdropMode.stage ? 1 : expansion,
-                  child: PlayerAtmosphere(visuals: frame, moving: false),
-                ),
+            ? PlayerAtmosphere(
+                visuals: frame,
+                moving: false,
+                intensity: mode == EchoPlayerBackdropMode.stage ? 1 : expansion,
               )
             : const SizedBox.expand(),
       );
@@ -124,54 +125,92 @@ class EchoPlayerBackdrop extends StatelessWidget {
   }
 }
 
-class _ExpandingGlass extends StatelessWidget {
-  const _ExpandingGlass({
-    super.key,
+// PlayerStage already clips the moving card. Blend the thumbnail and palette
+// here without another changing glass lens, clip or full-screen opacity layer.
+class _StageBackground extends StatelessWidget {
+  const _StageBackground({
     required this.artwork,
     required this.frame,
     required this.progress,
+    required this.moving,
   });
 
   final String? artwork;
   final EchoMediaVisuals frame;
   final double progress;
+  final bool moving;
 
   @override
   Widget build(BuildContext context) {
-    final radius = 30.0 * (1 - Curves.easeIn.transform(progress));
     final reveal = const Interval(
       .01,
       .66,
       curve: Curves.easeInOut,
     ).transform(progress);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (reveal < 1)
-          EchoGlassSurface(color: frame.miniSurface, radius: radius),
-        if (reveal > 0)
-          ClipRRect(
-            key: const ValueKey('stage-artwork'),
-            borderRadius: BorderRadius.circular(radius),
-            child: Opacity(
-              opacity: reveal,
-              child: EchoListeningCanvas(
-                artwork: artwork,
-                requestSize: 320,
-                zoom: 1.22,
-                saturation: .68,
-                background: Color.lerp(frame.stageBase, frame.stageBottom, .61),
-                strength: .16,
-                child: PlayerAtmosphere(
-                  visuals: frame,
-                  moving: progress == 1 && artwork?.isNotEmpty == true,
-                ),
-              ),
-            ),
-          ),
-      ],
+    final base = Color.lerp(frame.stageBase, frame.stageBottom, .61);
+    return EchoListeningCanvas(
+      key: const ValueKey('stage-artwork'),
+      heroTag: playerCoverHeroTag,
+      artwork: artwork,
+      background: Color.lerp(frame.miniSurface, base, reveal)!,
+      strength: .16 * reveal,
+      child: PlayerAtmosphere(
+        visuals: frame,
+        moving: moving && artwork?.isNotEmpty == true,
+        intensity: reveal,
+      ),
     );
   }
+}
+
+/// Pause only the artwork while a finger is on the player. The controls,
+/// lyrics and their gesture recognizers must keep ticking normally.
+class PlayerAtmosphereScope extends StatefulWidget {
+  const PlayerAtmosphereScope({
+    super.key,
+    required this.enabled,
+    required this.child,
+  });
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<PlayerAtmosphereScope> createState() => _PlayerAtmosphereScopeState();
+}
+
+class _PlayerAtmosphereScopeState extends State<PlayerAtmosphereScope> {
+  final _pointers = <int>{};
+
+  void _release(PointerEvent event) {
+    if (_pointers.remove(event.pointer) && _pointers.isEmpty) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (event) {
+      if (_pointers.add(event.pointer) && _pointers.length == 1) {
+        setState(() {});
+      }
+    },
+    onPointerUp: _release,
+    onPointerCancel: _release,
+    child: _AtmosphereMotion(
+      enabled: widget.enabled && _pointers.isEmpty,
+      child: widget.child,
+    ),
+  );
+}
+
+class _AtmosphereMotion extends InheritedWidget {
+  const _AtmosphereMotion({required this.enabled, required super.child});
+
+  final bool enabled;
+
+  @override
+  bool updateShouldNotify(_AtmosphereMotion oldWidget) =>
+      oldWidget.enabled != enabled;
 }
 
 /// Only the three pools of light repaint. The blurred bitmap, controls and
@@ -181,10 +220,12 @@ class PlayerAtmosphere extends StatefulWidget {
     super.key,
     required this.visuals,
     required this.moving,
+    this.intensity = 1,
   });
 
   final EchoMediaVisuals visuals;
   final bool moving;
+  final double intensity;
 
   @override
   State<PlayerAtmosphere> createState() => _PlayerAtmosphereState();
@@ -196,10 +237,26 @@ class _PlayerAtmosphereState extends State<PlayerAtmosphere>
     vsync: this,
     duration: const Duration(seconds: 32),
   );
+  ModalRoute<dynamic>? _route;
+  bool _allowMotion = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (_route != route) {
+      _detachRoute();
+      _route = route;
+      route?.animation?.addStatusListener(_syncMotion);
+      route?.secondaryAnimation?.addStatusListener(_syncMotion);
+    }
+    final idle = context
+        .dependOnInheritedWidgetOfExactType<_AtmosphereMotion>();
+    _allowMotion =
+        idle?.enabled != false &&
+        !context.echoReduceMotion &&
+        !MediaQuery.highContrastOf(context) &&
+        TickerMode.valuesOf(context).enabled;
     _syncMotion();
   }
 
@@ -209,21 +266,28 @@ class _PlayerAtmosphereState extends State<PlayerAtmosphere>
     if (oldWidget.moving != widget.moving) _syncMotion();
   }
 
-  void _syncMotion() {
+  void _detachRoute() {
+    _route?.animation?.removeStatusListener(_syncMotion);
+    _route?.secondaryAnimation?.removeStatusListener(_syncMotion);
+  }
+
+  void _syncMotion([AnimationStatus? status]) {
     final animate =
         widget.moving &&
-        !context.echoReduceMotion &&
-        !MediaQuery.highContrastOf(context) &&
-        TickerMode.valuesOf(context).enabled;
+        _allowMotion &&
+        _route?.isCurrent != false &&
+        _route?.animation?.isCompleted != false &&
+        _route?.secondaryAnimation?.isDismissed != false;
     if (animate && !_phase.isAnimating) {
       _phase.repeat();
-    } else if (!animate) {
+    } else if (!animate && _phase.isAnimating) {
       _phase.stop();
     }
   }
 
   @override
   void dispose() {
+    _detachRoute();
     _phase.dispose();
     super.dispose();
   }
@@ -239,14 +303,17 @@ class _PlayerAtmosphereState extends State<PlayerAtmosphere>
         gradient: RadialGradient(
           center: const Alignment(0, -.2),
           radius: 1.34,
-          colors: [edge.withValues(alpha: 0), edge.withValues(alpha: .24)],
+          colors: [
+            edge.withValues(alpha: 0),
+            edge.withValues(alpha: .24 * widget.intensity),
+          ],
           stops: const [.36, 1],
         ),
       ),
       child: RepaintBoundary(
         child: CustomPaint(
           key: const ValueKey('player-atmosphere'),
-          painter: _CoverLightPainter(colors, _phase),
+          painter: _CoverLightPainter(colors, _phase, widget.intensity),
           child: const SizedBox.expand(),
         ),
       ),
@@ -255,10 +322,12 @@ class _PlayerAtmosphereState extends State<PlayerAtmosphere>
 }
 
 class _CoverLightPainter extends CustomPainter {
-  _CoverLightPainter(this.colors, this.phase) : super(repaint: phase);
+  _CoverLightPainter(this.colors, this.phase, this.intensity)
+    : super(repaint: phase);
 
   final EchoMediaVisuals colors;
   final Animation<double> phase;
+  final double intensity;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -272,8 +341,8 @@ class _CoverLightPainter extends CustomPainter {
       paint.shader = RadialGradient(
         radius: .5,
         colors: [
-          hue.withValues(alpha: opacity),
-          hue.withValues(alpha: opacity * .52),
+          hue.withValues(alpha: opacity * intensity),
+          hue.withValues(alpha: opacity * .52 * intensity),
           hue.withValues(alpha: 0),
         ],
         stops: const [0, .48, 1],
@@ -291,7 +360,9 @@ class _CoverLightPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CoverLightPainter oldDelegate) =>
-      oldDelegate.colors != colors || oldDelegate.phase != phase;
+      oldDelegate.colors != colors ||
+      oldDelegate.phase != phase ||
+      oldDelegate.intensity != intensity;
 }
 
 /// Interpolates the MiniPlayer background into the player stage on the route's
@@ -337,14 +408,21 @@ Widget playerBackgroundFlightShuttleBuilder(
         final end = toBackdrop.mode == EchoPlayerBackdropMode.stage
             ? 1.0
             : toBackdrop.expansion;
+        final t = (begin + (end - begin) * progress).clamp(0.0, 1.0);
         return _stageChrome(
           push ? to : from,
           RepaintBoundary(
-            child: _ExpandingGlass(
+            child: ClipRRect(
               key: const ValueKey<String>('player-background-flight'),
-              artwork: artwork,
-              frame: EchoMediaVisuals.lerp(from, to, progress),
-              progress: (begin + (end - begin) * progress).clamp(0.0, 1.0),
+              borderRadius: BorderRadius.circular(
+                30 * (1 - Curves.easeIn.transform(t)),
+              ),
+              child: _StageBackground(
+                artwork: artwork,
+                frame: EchoMediaVisuals.lerp(from, to, progress),
+                progress: t,
+                moving: false,
+              ),
             ),
           ),
         );

@@ -87,6 +87,7 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
         return EchoProviderSettingRow(
           key: ValueKey(config.id),
           index: index,
+          isLast: index == currentConfigs.length - 1,
           title: _getProviderName(config.sourceId),
           description: _buildProviderSubtitle(config),
           enabled: config.enabled,
@@ -241,7 +242,7 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
                     hintText:
                         'https://example.com/cover?artist={artist}&album={album}',
                     helperText: '可用变量：{artist}、{album}、{mbid}。点击“清空”可移除已保存的地址。',
-                    leadingIcon: AppIcons.cloud,
+                    leadingIcon: AppIcons.cloudOutline,
                     keyboardType: TextInputType.url,
                     autocorrect: false,
                     enableSuggestions: false,

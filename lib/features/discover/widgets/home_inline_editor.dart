@@ -316,25 +316,19 @@ class HomeDisplayChoices extends StatelessWidget {
       selected: selected,
       onPressed: onTap,
       borderRadius: context.echoRadii.pill,
-      child: Center(
-        widthFactor: 1,
-        heightFactor: 1,
-        child: Container(
-          decoration: BoxDecoration(
-            color: selected
-                ? colors.accent.withValues(alpha: .14)
-                : colors.raised,
-            borderRadius: context.echoRadii.pill,
-          ),
-          padding: EdgeInsets.symmetric(
-            horizontal: context.echoSpacing.sm,
-            vertical: context.echoSpacing.xs,
-          ),
-          child: Text(
-            label,
-            style: context.echoTypography.label.copyWith(
-              color: selected ? colors.accent : colors.ink,
-            ),
+      feedbackAlignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: selected ? colors.selectionFill : colors.raised,
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.sm,
+          vertical: context.echoSpacing.xs,
+        ),
+        child: Text(
+          label,
+          style: context.echoTypography.label.copyWith(
+            color: selected ? colors.accent : colors.ink,
           ),
         ),
       ),

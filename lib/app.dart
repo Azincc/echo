@@ -80,8 +80,8 @@ class App extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(updateLifecycleProvider);
     final router = ref.watch(routerProvider);
-    final themeSettings = ref.watch(themeSettingsProvider);
-    final appearance = themeSettings.appearance;
+    final settings = ref.watch(themeSettingsProvider);
+    final appearance = settings.appearance;
 
     return MaterialApp.router(
       scrollBehavior: const MaterialScrollBehavior().copyWith(
@@ -89,21 +89,14 @@ class App extends ConsumerWidget {
         scrollbars: false,
       ),
       title: 'echoes',
-      theme: AppTheme.light(
-        seedColor: themeSettings.seedColor,
-        palette: appearance.palette,
-        cornerStyle: appearance.cornerStyle,
-        density: appearance.density,
-        appearance: appearance.appearance,
-      ),
+      theme: AppTheme.light(density: settings.density, appearance: appearance),
       darkTheme: AppTheme.dark(
-        seedColor: themeSettings.seedColor,
-        palette: appearance.palette,
-        cornerStyle: appearance.cornerStyle,
-        density: appearance.density,
-        appearance: appearance.appearance,
+        oled: settings.oled,
+        density: settings.density,
+        appearance: appearance,
       ),
-      themeMode: themeSettings.mode,
+      themeMode: settings.mode,
+      themeAnimationDuration: Duration.zero,
       routerConfig: router,
       scaffoldMessengerKey: rootScaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
@@ -122,7 +115,7 @@ class App extends ConsumerWidget {
         final desktopTextScale = _isDesktopScaledPlatform()
             ? _resolveDesktopTextScale(mediaQueryData)
             : 1.0;
-        final combinedTextScale = appearance.textScale * desktopTextScale;
+        final combinedTextScale = settings.textScale * desktopTextScale;
         if (combinedTextScale != 1.0) {
           content = MediaQuery(
             data: mediaQueryData.copyWith(

@@ -236,7 +236,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                       bottom: sheetContext.echoSpacing.xs,
                     ),
                     child: EchoActionRow(
-                      icon: AppIcons.download,
+                      icon: AppIcons.downloadOutline,
                       title: asset.name,
                       subtitle:
                           '${(asset.size / (1024 * 1024)).toStringAsFixed(1)} MB',
@@ -258,7 +258,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                   if (!development)
                     EchoButton.primary(
                       label: '去官网下载',
-                      leadingIcon: AppIcons.download,
+                      leadingIcon: AppIcons.downloadOutline,
                       onPressed: () =>
                           _openUrl(UpdateChecker.officialDownloadsUrl),
                     ),
@@ -329,7 +329,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     final library = authState.currentLibrary;
     final librariesAsync = ref.watch(librariesProvider);
     final activeAddress = ref.watch(activeAddressProvider);
-    final themeSettings = ref.watch(themeSettingsProvider);
+    final themeMode = ref.watch(themeSettingsProvider.select((s) => s.mode));
     final homeLayout = ref.watch(homeLayoutProvider);
     final qualitySettings = ref.watch(audioQualitySettingsProvider);
     final crossfadeMs = ref.watch(crossfadeDurationMsProvider);
@@ -347,12 +347,12 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
         : qualitySettings.wifiQuality.displayName;
 
     return EchoScaffold(
-      topBar: EchoTopBar.back(context: context, title: '设置'),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 840),
-          child: ListView(
+          child: EchoPageList(
+            header: EchoTopBar.back(context: context, title: '设置'),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: EdgeInsets.fromLTRB(
               context.echoPageHorizontalPadding,
@@ -430,12 +430,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                 grouped: true,
                 children: <Widget>[
                   EchoSettingRow(
-                    icon: AppIcons.palette,
-                    title: '主题设置',
-                    value: _themeModeText(themeSettings.mode),
-                    valueLeading: _ThemeColorDot(
-                      color: themeSettings.seedColor,
-                    ),
+                    icon: AppIcons.appearance,
+                    title: '外观与触觉',
+                    value: _themeModeText(themeMode),
                     onPressed: () => _pushPage(const ThemeSettingsPage()),
                   ),
                   EchoSettingRow(
@@ -800,7 +797,8 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     context: sheetContext,
                     builder: (_) => ActionIconTheme(
                       data: ActionIconThemeData(
-                        backButtonIconBuilder: (_) => const Icon(AppIcons.back),
+                        backButtonIconBuilder: (_) =>
+                            const EchoIcon(AppIcons.back, size: 24),
                       ),
                       child: LicensePage(
                         applicationName: 'Echoes',
@@ -830,24 +828,6 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     ThemeMode.light => '浅色',
     ThemeMode.dark => '深色',
   };
-}
-
-class _ThemeColorDot extends StatelessWidget {
-  const _ThemeColorDot({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: context.echoColors.controlBoundary),
-      ),
-      child: const SizedBox.square(dimension: 12),
-    );
-  }
 }
 
 class _ServerCard extends StatelessWidget {

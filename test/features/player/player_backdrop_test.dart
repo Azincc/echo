@@ -1,8 +1,17 @@
+import 'dart:ui' as ui;
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:echoes/core/design/echo_design.dart';
+import 'package:echoes/core/utils/cover_ref_security.dart';
 import 'package:echoes/features/player/widgets/player_hero_helpers.dart';
 import 'package:echoes/features/player/widgets/player_palette_transition.dart';
+import 'package:echoes/widgets/cover_art_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassAdaptiveScope, GlassQuality;
 import 'package:palette_generator/palette_generator.dart';
 
 void main() {
@@ -14,6 +23,167 @@ void main() {
     ]),
     brightness: Brightness.light,
   );
+
+  testWidgets('pull reuses one 64px texture from the foreground frame', (
+    tester,
+  ) async {
+    const url = 'https://example.test/player-cover';
+    final artwork = toTrustedCoverUrlRef(url);
+    const key = CachedNetworkImageProvider(url);
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(Colors.teal, BlendMode.src);
+    final picture = recorder.endRecording();
+    final frame = ImageInfo(image: picture.toImageSync(180, 120));
+    picture.dispose();
+    imageCache.putIfAbsent(
+      key,
+      () => OneFrameImageStreamCompleter(SynchronousFuture(frame)),
+    );
+    addTearDown(() => imageCache.evict(key));
+    final progress = ValueNotifier(.23);
+    addTearDown(progress.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: GlassAdaptiveScope(
+            minQuality: GlassQuality.standard,
+            maxQuality: GlassQuality.standard,
+            initialQuality: GlassQuality.standard,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ValueListenableBuilder(
+                  valueListenable: progress,
+                  builder: (_, t, _) => EchoPlayerBackdrop(
+                    visuals: visuals,
+                    mode: EchoPlayerBackdropMode.mini,
+                    expansion: t,
+                    artwork: artwork,
+                  ),
+                ),
+                CoverArtImage(coverArtId: artwork, heroTag: playerCoverHeroTag),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    ui.Image texture() => tester
+        .widget<RawImage>(
+          find.descendant(
+            of: find.byType(EchoPlayerBackdrop),
+            matching: find.byType(RawImage),
+          ),
+        )
+        .image!;
+    final cached = texture();
+    expect((cached.width, cached.height), (64, 64));
+    expect(find.byType(CoverArtImage), findsOneWidget);
+    expect(find.byType(EchoGlassSurface), findsNothing);
+    expect(find.byType(ImageFiltered), findsNothing);
+    progress.value = .81;
+    await tester.pump();
+    expect(texture(), same(cached));
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(cached.debugDisposed, isTrue);
+  });
+
+  testWidgets('atmosphere ticks only when the stage is idle and uncovered', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlayerAtmosphereScope(
+          enabled: true,
+          child: PlayerAtmosphere(visuals: visuals, moving: true),
+        ),
+      ),
+    );
+    final stage = find.byKey(const ValueKey('player-atmosphere'));
+    final painter = tester.widget<CustomPaint>(stage).painter!;
+    var ticks = 0;
+    void count() => ticks++;
+    painter.addListener(count);
+    const step = Duration(milliseconds: 32);
+    await tester.pump(step);
+    expect(ticks, greaterThan(0));
+    final gesture = await tester.startGesture(tester.getCenter(stage));
+    await tester.pump();
+    final held = ticks;
+    await tester.pump(step);
+    expect(ticks, held);
+    await gesture.cancel();
+    await tester.pump();
+    await tester.pump(step);
+    expect(ticks, greaterThan(held));
+    final context = tester.element(stage);
+    final navigator = Navigator.of(context);
+    final sheet = showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => const SizedBox(height: 240),
+    );
+    await tester.pump();
+    final covered = ticks;
+    await tester.pump(const Duration(seconds: 1));
+    expect(ticks, covered);
+    navigator.pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await sheet;
+    expect(ticks, greaterThan(covered));
+    painter.removeListener(count);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('only the backdrop animates until high contrast is enabled', (
+    tester,
+  ) async {
+    final next = EchoMediaVisuals.fallback(
+      brightness: Brightness.light,
+      seed: const Color(0xff20668f),
+    );
+    final foregroundBuilds = <EchoColors>[];
+    const childKey = Key('player-controls');
+    final controls = Builder(
+      key: childKey,
+      builder: (context) {
+        foregroundBuilds.add(context.echoColors);
+        return const SizedBox.shrink();
+      },
+    );
+    Widget player(EchoMediaVisuals target, {bool highContrast = false}) =>
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(highContrast: highContrast),
+            child: PlayerPaletteTransition(
+              visuals: target,
+              role: EchoMediaSurfaceRole.stage,
+              child: controls,
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(player(visuals));
+    final displayed = PlayerPaletteTransition.paletteOf(
+      tester.element(find.byKey(childKey)),
+    )!;
+    await tester.pumpWidget(player(next));
+    expect(foregroundBuilds.last.surface, next.stageBase);
+    await tester.pump(const Duration(milliseconds: 40));
+    final frame = displayed.value;
+    expect(frame, isNot(visuals));
+    expect(frame, isNot(next));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(displayed.value, isNot(frame));
+    expect(foregroundBuilds, hasLength(2));
+
+    await tester.pumpWidget(player(next, highContrast: true));
+    expect(displayed.value, next);
+    expect(foregroundBuilds.last.muted, next.foreground);
+    await tester.pumpWidget(player(visuals, highContrast: true));
+    expect(displayed.value, visuals);
+  });
 
   testWidgets('mini and stage expose the intended backdrop materials', (
     tester,

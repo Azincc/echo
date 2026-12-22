@@ -73,56 +73,38 @@ class _MediaDetailScaffoldState extends State<MediaDetailScaffold> {
               final title = reveal ? widget.name! : widget.category;
               final motion = context.echoMotion;
               final duration = motion.resolve(context, motion.feedback);
-              return Stack(
-                children: [
-                  EchoTopBar.back(
-                    context: context,
-                    title: title,
-                    titleWidget: Semantics(
-                      label: title,
-                      excludeSemantics: true,
-                      child: AnimatedSwitcher(
-                        duration: duration,
-                        layoutBuilder: (current, previous) => Stack(
-                          alignment: AlignmentDirectional.centerStart,
-                          children: [...previous, ?current],
-                        ),
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween(
-                              begin: const Offset(0, 0.12),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
-                          ),
-                        ),
-                        child: Text(
-                          title,
-                          key: ValueKey(title),
-                          style: context.echoTypography.headline,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+              return EchoTopBar.back(
+                context: context,
+                title: title,
+                titleWidget: Semantics(
+                  label: title,
+                  excludeSemantics: true,
+                  child: AnimatedSwitcher(
+                    duration: duration,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: AlignmentDirectional.centerStart,
+                      children: [...previous, ?current],
+                    ),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: const Offset(0, 0.12),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
                       ),
                     ),
-                    actions: widget.actions,
-                  ),
-                  PositionedDirectional(
-                    start: 0,
-                    end: 0,
-                    bottom: 0,
-                    child: AnimatedOpacity(
-                      opacity: reveal ? 1 : 0,
-                      duration: duration,
-                      child: Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: context.echoColors.divider,
-                      ),
+                    child: Text(
+                      title,
+                      key: ValueKey(title),
+                      style: context.echoTypography.headline,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ],
+                ),
+                actions: widget.actions,
               );
             },
           ),

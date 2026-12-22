@@ -32,17 +32,26 @@ class _PlayerPaletteTransitionState extends State<PlayerPaletteTransition>
     ..addListener(_sample);
   late EchoMediaVisuals _begin = widget.visuals;
   late Curve _curve;
+  Brightness? _brightness;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final motion = context.echoMotion;
     _curve = motion.sceneCurve;
-    _controller.duration = motion.resolve(context, motion.scene);
-    if (_controller.duration == Duration.zero) {
-      _controller.stop();
-      _displayed.value = widget.visuals;
+    _controller.duration = MediaQuery.highContrastOf(context)
+        ? Duration.zero
+        : motion.resolve(context, motion.scene);
+    final brightness = Theme.of(context).brightness;
+    if (_brightness != brightness || _controller.duration == Duration.zero) {
+      _settle();
     }
+    _brightness = brightness;
+  }
+
+  void _settle() {
+    _controller.stop();
+    _displayed.value = widget.visuals;
   }
 
   void _sample() {
@@ -56,13 +65,17 @@ class _PlayerPaletteTransitionState extends State<PlayerPaletteTransition>
   @override
   void didUpdateWidget(PlayerPaletteTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.visuals == oldWidget.visuals) return;
-    _begin = _displayed.value;
-    if (_controller.duration == Duration.zero) {
-      _displayed.value = widget.visuals;
-    } else {
-      _controller.forward(from: 0);
+    if (widget.visuals == oldWidget.visuals && widget.role == oldWidget.role) {
+      return;
     }
+    if (widget.role == EchoMediaSurfaceRole.panel ||
+        widget.role != oldWidget.role ||
+        _controller.duration == Duration.zero) {
+      _settle();
+      return;
+    }
+    _begin = _displayed.value;
+    _controller.forward(from: 0);
   }
 
   @override
@@ -76,14 +89,12 @@ class _PlayerPaletteTransitionState extends State<PlayerPaletteTransition>
   Widget build(BuildContext context) {
     return _PlayerPalette(
       displayed: _displayed,
-      child: ValueListenableBuilder<EchoMediaVisuals>(
-        valueListenable: _displayed,
+      // Only the backdrop and Hero flights sample intermediate colours.
+      // Text, controls and sheets resolve their tokens once per palette.
+      child: EchoMediaColorScope(
+        visuals: widget.visuals,
+        role: widget.role,
         child: widget.child,
-        builder: (context, visuals, child) => EchoMediaColorScope(
-          visuals: visuals,
-          role: widget.role,
-          child: child!,
-        ),
       ),
     );
   }

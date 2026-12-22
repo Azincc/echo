@@ -44,7 +44,6 @@ class LibraryListeningStatsBar extends ConsumerWidget {
     final spacing = context.echoSpacing;
     return EchoCanvasGroup(
       child: EchoPressable(
-        scaleOnPress: true,
         borderRadius: context.echoRadii.scene,
         semanticLabel:
             '听歌统计，本周聆听 ${weeklyTime == null ? '暂无数据' : time}，本机最近听过 ${recentCount == null ? '暂无数据' : recent}',
@@ -209,7 +208,6 @@ class _DownloadRow extends StatelessWidget {
         return EchoPressable(
           semanticLabel: label,
           onPressed: onPressed,
-          scaleOnPress: true,
           borderRadius: context.echoRadii.surface,
           child: Padding(
             padding: EdgeInsets.all(spacing.sm),

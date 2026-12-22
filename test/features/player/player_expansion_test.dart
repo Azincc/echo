@@ -15,8 +15,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassButtonGroup, GlassButton;
 
 import 'test_player_notifier.dart';
+
+import '../../helpers/standard_glass_host.dart';
 
 void main() {
   final track = find.byKey(const Key('mini-player-track'));
@@ -55,7 +59,7 @@ void main() {
           theme: AppTheme.light(),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
-            child: EchoGlassHost(child: child!),
+            child: StandardGlassHost(child: child!),
           ),
           home: EchoAppShell(
             body: ListView.builder(
@@ -88,6 +92,28 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('the utility capsule shares one spring across four actions', (
+    tester,
+  ) async {
+    await pumpPlayer(tester);
+    await tester.tap(track);
+    await tester.pumpAndSettle();
+    final group = find.byType(GlassButtonGroup);
+    expect(group, findsOneWidget);
+    expect(
+      find.descendant(of: group, matching: find.byType(GlassButton)),
+      findsOneWidget,
+    );
+    for (final label in ['显示歌词', '播放队列', '睡眠定时器']) {
+      final target = find.bySemanticsLabel(label);
+      expect(tester.getSize(target).shortestSide, greaterThanOrEqualTo(48));
+    }
+    await tester.tap(find.bySemanticsLabel('播放队列'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.bySemanticsLabel('关闭播放队列'), findsOneWidget);
+  });
 
   testWidgets('dock keeps the live player during scroll and maps branch ids', (
     tester,
@@ -195,6 +221,24 @@ void main() {
     expect(tester.getSize(mini).height, tester.getSize(dock).height);
     expect(find.text('我的').hitTestable(), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('switching to fixed chrome preserves the active scrollable', (
+    tester,
+  ) async {
+    await pumpPlayer(tester);
+    final scrollable = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    );
+    final state = tester.state<ScrollableState>(scrollable);
+    final mini = tester.state(find.byType(MiniPlayer));
+    state.position.jumpTo(384);
+    await pumpPlayer(tester, reduced: true);
+    expect(dock, findsNothing);
+    expect(tester.state<ScrollableState>(scrollable), same(state));
+    expect(tester.state(find.byType(MiniPlayer)), same(mini));
+    expect(state.position.pixels, 384);
   });
 
   testWidgets('a diagonal skip never replaces the mini player with a preview', (
@@ -325,10 +369,8 @@ void main() {
         if (panel.bottom >
             tester.view.physicalSize.height - tester.view.padding.bottom) {
           final utility = find.byKey(const Key('full_player_utility_bar'));
-          final fade = tester
-              .element(utility)
-              .findAncestorWidgetOfExactType<Opacity>()!;
-          expect(fade.opacity, 0);
+          expect(Visibility.of(tester.element(utility)), isFalse);
+          expect(utility.hitTestable(), findsNothing);
         }
       }
     }
@@ -357,10 +399,12 @@ void main() {
     'half pull, route handoff and immediate back share the same geometry',
     (tester) async {
       await pumpPlayer(tester);
+      final body = tester.getRect(find.byType(ListView));
       final start = tester.getRect(track);
       final drag = await tester.startGesture(start.center);
       await drag.moveBy(Offset(0, -start.top / 2));
       await tester.pump();
+      expect(tester.getRect(find.byType(ListView)), body);
       final surface = find.byKey(const ValueKey('player-background-flight'));
       final transport = find.byKey(
         const ValueKey('full_player_transport_controls'),

@@ -145,6 +145,7 @@ class _LocalMusicState extends ConsumerState<LocalMusic> {
                         controller: _search,
                         label: '搜索已下载音乐',
                         hintText: '歌曲、歌手或专辑',
+                        isSearch: true,
                         leadingIcon: AppIcons.search,
                         textInputAction: TextInputAction.search,
                         onChanged: (_) => setState(() {}),

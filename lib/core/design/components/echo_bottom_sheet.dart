@@ -252,7 +252,7 @@ class EchoActionRow extends StatelessWidget {
         : colors.onDisabled;
     final detailColor = enabled ? colors.muted : colors.onDisabled;
     final background = selected
-        ? accent.withValues(alpha: 0.1)
+        ? colors.selectionFill
         : enabled
         ? Colors.transparent
         : colors.raised.withValues(alpha: 0.55);

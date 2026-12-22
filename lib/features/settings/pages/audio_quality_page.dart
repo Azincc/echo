@@ -19,12 +19,12 @@ class AudioQualityPage extends ConsumerWidget {
     final notifier = ref.read(audioQualitySettingsProvider.notifier);
 
     return EchoScaffold(
-      topBar: EchoTopBar.back(context: context, title: '音质设置'),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
+          child: EchoPageList(
+            header: EchoTopBar.back(context: context, title: '音质设置'),
             padding: EdgeInsets.fromLTRB(
               context.echoPageHorizontalPadding,
               context.echoSpacing.sm,
@@ -33,8 +33,7 @@ class AudioQualityPage extends ConsumerWidget {
             ),
             children: <Widget>[
               EchoSurface(
-                level: EchoSurfaceLevel.raised,
-                borderColor: context.echoColors.controlBoundary,
+                level: EchoSurfaceLevel.surface,
                 padding: EdgeInsets.all(context.echoSpacing.md),
                 child: LayoutBuilder(
                   builder: (context, constraints) {

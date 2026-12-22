@@ -18,6 +18,7 @@ import '../../../providers/player_provider.dart';
 import '../../../providers/playlist_provider.dart';
 import '../../../providers/home_pins_provider.dart';
 import '../../../widgets/echo_artwork.dart';
+import '../../../widgets/echo_media_actions.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../discover/pages/search_page.dart';
@@ -247,6 +248,13 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
                                 : songs.length,
                             titleKey: titleKey,
                             heroTag: widget.heroTag,
+                            onDownload:
+                                hasActiveLibrary &&
+                                    songs.isNotEmpty &&
+                                    !selectionMode &&
+                                    !_isRemovingSongs
+                                ? () => _downloadPlaylist(playlist.name, songs)
+                                : null,
                             onPlay: songs.isEmpty
                                 ? null
                                 : () => ref
@@ -1025,6 +1033,7 @@ class _PlaylistIdentityHeader extends StatelessWidget {
     required this.heroTag,
     required this.titleKey,
     required this.onPlay,
+    required this.onDownload,
   });
 
   final Playlist playlist;
@@ -1033,6 +1042,7 @@ class _PlaylistIdentityHeader extends StatelessWidget {
   final Object? heroTag;
   final Key titleKey;
   final VoidCallback? onPlay;
+  final VoidCallback? onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -1042,7 +1052,10 @@ class _PlaylistIdentityHeader extends StatelessWidget {
     return MediaDetailHeaderSurface(
       coverArtId: coverArtId,
       child: Padding(
-        padding: EdgeInsets.all(context.echoSpacing.lg),
+        padding: EdgeInsets.symmetric(
+          vertical: context.echoSpacing.lg,
+          horizontal: context.echoPageHorizontalPadding,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 680;
@@ -1103,10 +1116,17 @@ class _PlaylistIdentityHeader extends StatelessWidget {
                   ],
                 ),
                 SizedBox(height: context.echoSpacing.lg),
-                EchoButton.primary(
-                  label: '播放全部',
-                  leadingIcon: AppIcons.play,
-                  onPressed: onPlay,
+                EchoMediaActions(
+                  playLabel: '播放全部',
+                  onPlay: onPlay,
+                  secondaryActions: [
+                    if (onDownload != null)
+                      EchoMediaAction(
+                        icon: AppIcons.downloadOutline,
+                        label: '保存歌单到本机',
+                        onPressed: onDownload,
+                      ),
+                  ],
                 ),
               ],
             );

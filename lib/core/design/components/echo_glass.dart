@@ -5,9 +5,9 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../echo_context.dart';
 import '../echo_haptics.dart';
+import '../tokens/echo_colors.dart';
 import 'echo_icon.dart';
 import 'echo_pressable.dart';
-import '../tokens/echo_appearance.dart';
 
 /// One application-level quality budget. Never put a separate performance
 /// monitor in every playback surface or behind each item in a scroll view.
@@ -22,32 +22,23 @@ class EchoGlassHost extends StatefulWidget {
 
 class _EchoGlassHostState extends State<EchoGlassHost> {
   bool _failed = false;
-  GlassWarmUpMode? _requested;
-  Future<void>? _warming;
+  bool _started = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_failed || EchoGlass.useSolid(context)) return;
-    // Auto preloads the lightweight programs too. A light start can upgrade
-    // later, but toggling back must never queue another initialization.
-    final mode =
-        ImageFilter.isShaderFilterSupported &&
-            context.echoAppearance.glassMode == EchoGlassMode.adaptive
-        ? GlassWarmUpMode.auto
-        : GlassWarmUpMode.never;
-    if (_requested == mode || _requested == GlassWarmUpMode.auto) return;
-    _requested = mode;
-    _warming = _warm(mode, _warming);
+    if (_started || EchoGlass.useSolid(context)) return;
+    _started = true;
+    _warm();
   }
 
-  Future<void> _warm(GlassWarmUpMode mode, Future<void>? previous) async {
-    if (previous != null) await previous;
-    if (!mounted || _failed) return;
+  Future<void> _warm() async {
     try {
       await LiquidGlassWidgets.initialize(
         enablePerformanceMonitor: false,
-        warmUpMode: mode,
+        warmUpMode: ImageFilter.isShaderFilterSupported
+            ? GlassWarmUpMode.auto
+            : GlassWarmUpMode.never,
       );
     } catch (error) {
       debugPrint('Glass shaders unavailable. Using solid surfaces. $error');
@@ -72,7 +63,7 @@ class _EchoGlassHostState extends State<EchoGlassHost> {
 /// (e.g. a stand-alone route) always has an opaque, readable alternative.
 abstract final class EchoGlass {
   static bool useSolid(BuildContext context) =>
-      context.echoAppearance.glassMode == EchoGlassMode.solid ||
+      !context.echoAppearance.glassEnabled ||
       MediaQuery.highContrastOf(context) ||
       context.echoReduceMotion;
 
@@ -83,11 +74,12 @@ abstract final class EchoGlass {
         GlassAccessibilityData.of(context).reduceTransparency) {
       return null;
     }
-    if (budget.effectiveQuality == GlassQuality.minimal ||
-        context.echoAppearance.glassMode == EchoGlassMode.light) {
-      return GlassQuality.minimal;
-    }
-    return budget.effectiveQuality;
+    // The library's minimal renderer still blurs every backdrop. Stop
+    // before building it, including for switches, segments and the dock.
+    if (budget.effectiveQuality == GlassQuality.minimal) return null;
+    return ImageFilter.isShaderFilterSupported
+        ? budget.effectiveQuality
+        : GlassQuality.standard;
   }
 
   /// Canvas groups never request a shader. Navigation, transport and
@@ -98,8 +90,17 @@ abstract final class EchoGlass {
   }) {
     final dark = base.computeLuminance() < .35;
     final sheet = kind == EchoGlassKind.sheet;
+    // Keep a hint of the artwork in controls. The colour directly underneath
+    // the lens supplies the rest, especially over a two-tone player stage.
+    final tint = sheet || base == Colors.black
+        ? base
+        : Color.lerp(
+            dark ? EchoColors.nightSurface : EchoColors.daySurface,
+            base,
+            .22,
+          )!;
     return LiquidGlassSettings(
-      glassColor: base.withValues(
+      glassColor: tint.withValues(
         alpha: sheet ? (dark ? .58 : .61) : (dark ? .44 : .58),
       ),
       blur: sheet ? 30 : 16,
@@ -142,8 +143,140 @@ abstract final class EchoGlass {
 
 enum EchoGlassKind { control, sheet }
 
-/// One optical layer. An opaque fill is used exclusively for the solid
-/// fallback. The rim is a stroke, so it cannot obscure the sampled backdrop.
+/// One band of adjacent, non-overlapping controls. Never span routes,
+/// overlapping sheets, or a scrollable and its floating dock with one group.
+class EchoGlassCluster extends StatelessWidget {
+  const EchoGlassCluster({super.key, required this.child, this.enabled = true});
+
+  final Widget child;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    final quality = EchoGlass.qualityOf(context);
+    if (quality == null || _glassParent(context) != null) return child;
+    final settings = EchoGlass.material(context.echoColors.surface);
+    if (quality == GlassQuality.premium) {
+      // The public layer installs LiquidGlassBlendGroup. Child controls with
+      // useOwnLayer=false become LiquidGlass.grouped on Impeller.
+      return GlassBackdropGroup(
+        joinEnclosing: true,
+        child: AdaptiveLiquidGlassLayer(
+          quality: quality,
+          settings: settings,
+          blendAmount: 5,
+          clipExpansion: const EdgeInsets.all(10),
+          child: child,
+        ),
+      );
+    }
+    // The lightweight renderer doesn't participate in GlassBackdropGroup.
+    // Supply one Flutter backdrop key and suppress its per-button blur.
+    return BackdropGroup(
+      child: InheritedLiquidGlass(
+        settings: settings,
+        quality: quality,
+        isBlurProvidedByAncestor: true,
+        child: child,
+      ),
+    );
+  }
+}
+
+InheritedLiquidGlass? _glassParent(BuildContext context) =>
+    context.dependOnInheritedWidgetOfExactType<InheritedLiquidGlass>();
+
+// Standard clusters supply their own blur. Sheet descendants already have
+// a blurred backdrop, and premium clusters do their sampling in the layer.
+bool _needsSharedBlur(InheritedLiquidGlass? parent) =>
+    parent != null &&
+    !parent.avoidsRefraction &&
+    parent.isBlurProvidedByAncestor &&
+    parent.quality == GlassQuality.standard;
+
+Widget _sharedBlur(InheritedLiquidGlass parent, Widget child) {
+  final blur = parent.settings.blur;
+  return BackdropFilter.grouped(
+    filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+    child: child,
+  );
+}
+
+/// An inert control retains the same lens and backdrop key as its neighbours.
+Widget _staticGlass({
+  required InheritedLiquidGlass? parent,
+  required LiquidShape shape,
+  required GlassQuality quality,
+  required LiquidGlassSettings settings,
+  required Widget child,
+  bool allowElevation = true,
+}) {
+  final surface = AdaptiveGlass(
+    shape: shape,
+    quality: quality,
+    settings: settings,
+    useOwnLayer: parent == null,
+    allowElevation: allowElevation,
+    child: child,
+  );
+  if (!_needsSharedBlur(parent)) return surface;
+  return ClipPath(
+    clipper: ShapeBorderClipper(shape: shape),
+    child: _sharedBlur(parent!, surface),
+  );
+}
+
+/// Keep the grouped filter, lens and content inside the same LiquidStretch.
+/// A transparent GlassButton supplies the moving clip and interactions when
+/// we draw the standard lens ourselves. Premium keeps its native grouped lens.
+Widget _glassButton({
+  required InheritedLiquidGlass? parent,
+  required LiquidShape shape,
+  required GlassQuality quality,
+  required LiquidGlassSettings settings,
+  required VoidCallback onTap,
+  required Widget child,
+  double? diameter,
+  bool embedded = false,
+  bool autofocus = false,
+}) {
+  final shell = diameter == null;
+  final shared = !embedded && _needsSharedBlur(parent);
+  return GlassButton.custom(
+    onTap: onTap,
+    excludeFromSemantics: true,
+    canRequestFocus: !shell,
+    autofocus: autofocus,
+    shape: shape,
+    width: diameter,
+    height: diameter,
+    quality: quality,
+    settings: settings,
+    style: embedded || shared
+        ? GlassButtonStyle.transparent
+        : GlassButtonStyle.filled,
+    useOwnLayer: !embedded && parent == null,
+    interactionScale: shell ? 1.025 : 1.055,
+    stretch: shell ? .16 : .36,
+    child: shared
+        ? _sharedBlur(
+            parent!,
+            AdaptiveGlass(
+              shape: shape,
+              quality: quality,
+              settings: settings,
+              useOwnLayer: false,
+              isInteractive: true,
+              child: child,
+            ),
+          )
+        : child,
+  );
+}
+
+/// A group shell owns the spring and specular highlight. Its descendants
+/// retain their individual semantic actions, keyboard targets and haptics.
 class EchoGlassSurface extends StatelessWidget {
   const EchoGlassSurface({
     super.key,
@@ -152,6 +285,7 @@ class EchoGlassSurface extends StatelessWidget {
     this.child = const SizedBox.expand(),
     this.kind = EchoGlassKind.control,
     this.clip = false,
+    this.interactive = false,
   });
 
   final Color color;
@@ -159,11 +293,17 @@ class EchoGlassSurface extends StatelessWidget {
   final Widget child;
   final EchoGlassKind kind;
   final bool clip;
+  final bool interactive;
+
+  static void _groupTap() {}
 
   @override
   Widget build(BuildContext context) {
     final quality = EchoGlass.qualityOf(context);
     final corners = BorderRadius.circular(radius);
+    final content = clip
+        ? ClipRRect(borderRadius: corners, child: child)
+        : child;
     if (quality == null) {
       return DecoratedBox(
         decoration: BoxDecoration(
@@ -173,38 +313,64 @@ class EchoGlassSurface extends StatelessWidget {
               ? Border.all(color: context.echoColors.controlBoundary)
               : null,
         ),
-        child: clip ? ClipRRect(borderRadius: corners, child: child) : child,
+        child: content,
       );
     }
 
-    final dark = color.computeLuminance() < .35;
     final sheet = kind == EchoGlassKind.sheet;
-    final tier = sheet && quality == GlassQuality.premium
-        ? GlassQuality.standard
-        : quality;
+    final parent = sheet ? null : _glassParent(context);
+    final shape = LiquidRoundedRectangle(borderRadius: radius);
+    final settings = EchoGlass.material(color, kind: kind);
+    final face = DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: EchoGlass.rim(color, radius),
+      child: sheet
+          ? InheritedLiquidGlass(
+              settings: settings,
+              quality: quality,
+              isBlurProvidedByAncestor: true,
+              avoidsRefraction: true,
+              child: content,
+            )
+          : content,
+    );
+
+    // Like GlassButtonGroup.icons, a mixed group uses a single stretch
+    // controller. It must not add another focus or screen-reader stop.
+    if (interactive && !sheet && !MediaQuery.accessibleNavigationOf(context)) {
+      return _glassButton(
+        parent: parent,
+        onTap: _groupTap,
+        shape: shape,
+        quality: quality,
+        settings: settings,
+        child: EchoSharedPressFeedback(child: face),
+      );
+    }
+    final surface = _staticGlass(
+      parent: parent,
+      shape: shape,
+      quality: sheet ? GlassQuality.standard : quality,
+      settings: settings,
+      allowElevation: false,
+      child: face,
+    );
+    if (parent != null) return surface;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: corners,
         boxShadow: [
           BoxShadow(
-            color: const Color(0xff061623).withValues(alpha: dark ? .20 : .085),
+            color: const Color(
+              0xff061623,
+            ).withValues(alpha: color.computeLuminance() < .35 ? .20 : .085),
             blurRadius: 16,
             offset: const Offset(0, 4),
             spreadRadius: -4,
           ),
         ],
       ),
-      child: AdaptiveGlass(
-        shape: LiquidRoundedRectangle(borderRadius: radius),
-        quality: tier,
-        settings: EchoGlass.material(color, kind: kind),
-        allowElevation: false,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: EchoGlass.rim(color, radius),
-          child: clip ? ClipRRect(borderRadius: corners, child: child) : child,
-        ),
-      ),
+      child: surface,
     );
   }
 }
@@ -218,9 +384,11 @@ class EchoGlassOrb extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.size = 48,
+    this.embedded = false,
     this.iconSize = 22,
     this.foreground,
     this.fill,
+    this.emphasized = false,
     this.selected = false,
     this.autofocus = false,
     this.iconBuilder,
@@ -231,9 +399,11 @@ class EchoGlassOrb extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onPressed;
   final double size;
+  final bool embedded;
   final double iconSize;
   final Color? foreground;
   final Color? fill;
+  final bool emphasized;
   final bool selected;
   final bool autofocus;
   final Widget Function(Icon icon)? iconBuilder;
@@ -243,62 +413,96 @@ class EchoGlassOrb extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final quality = EchoGlass.qualityOf(context);
-    final base = fill ?? colors.surface;
-    final ink = foreground ?? (selected ? colors.accent : colors.ink);
+    final base = embedded ? fill ?? Colors.transparent : fill ?? colors.surface;
+    final action = onPressed;
+    final ink =
+        foreground ??
+        (action == null
+            ? colors.onDisabled
+            : selected
+            ? colors.accent
+            : colors.ink);
     final glyph = EchoIcon(icon, size: iconSize, color: ink);
     final content = iconBuilder?.call(glyph) ?? glyph;
-    final action = onPressed;
     void invoke() {
       if (action == null) return;
       if (haptic != null) EchoHaptics.play(context, haptic!);
       action();
     }
 
-    if (quality == null ||
-        action == null ||
-        MediaQuery.accessibleNavigationOf(context)) {
+    if (quality == null || MediaQuery.accessibleNavigationOf(context)) {
       return EchoPressable(
         semanticLabel: label,
         selected: selected,
         onPressed: action == null ? null : invoke,
         autofocus: autofocus,
         scaleOnPress: true,
-        borderRadius: context.echoRadii.pill,
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: base),
-          alignment: Alignment.center,
-          child: content,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: base),
+        child: SizedBox.square(
+          dimension: size,
+          child: Center(child: content),
         ),
+      );
+    }
+    final parent = _glassParent(context);
+    final settings = EchoGlass.material(base);
+    const shape = LiquidOval();
+    Widget face = Center(child: content);
+    // A premium blend group has one material. Paint the primary key's tint
+    // inside its lens so it survives grouping without an extra backdrop.
+    if (embedded || emphasized) {
+      face = DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: emphasized
+              ? colors.ink.withValues(
+                  alpha: Theme.of(context).brightness == Brightness.dark
+                      ? .14
+                      : .09,
+                )
+              : base,
+        ),
+        child: face,
+      );
+    }
+    if (!embedded) {
+      face = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: EchoGlass.rim(base, size / 2),
+        child: face,
+      );
+    }
+    if (action != null) {
+      face = _glassButton(
+        parent: parent,
+        shape: shape,
+        diameter: size,
+        embedded: embedded,
+        quality: quality,
+        settings: settings,
+        autofocus: autofocus,
+        onTap: invoke,
+        child: face,
+      );
+    } else if (!embedded) {
+      face = _staticGlass(
+        parent: parent,
+        shape: shape,
+        quality: quality,
+        settings: settings,
+        child: face,
       );
     }
     return Semantics(
       container: true,
       label: label,
       button: true,
+      enabled: action != null,
+      focusable: action != null,
       selected: selected,
       excludeSemantics: true,
-      onTap: invoke,
-      child: SizedBox.square(
-        dimension: size,
-        child: GlassButton.custom(
-          onTap: invoke,
-          autofocus: autofocus,
-          width: size,
-          height: size,
-          quality: quality,
-          useOwnLayer: true,
-          interactionScale: 1.055,
-          stretch: .36,
-          settings: EchoGlass.material(base),
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: EchoGlass.rim(base, size / 2),
-            child: Center(child: content),
-          ),
-        ),
-      ),
+      onTap: action == null ? null : invoke,
+      child: SizedBox.square(dimension: size, child: face),
     );
   }
 }

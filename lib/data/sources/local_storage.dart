@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../core/design/tokens/echo_colors.dart';
 import '../../core/utils/logger.dart';
 import '../models/appearance_settings.dart';
 import '../models/server_config.dart';
@@ -15,8 +14,6 @@ class LocalStorage {
   static const String _keyAudioQualitySettings = 'audio_quality_settings';
   static const String _keyPlaybackMode = 'playback_mode';
   static const String _keyPlaybackSession = 'playback_session_v1';
-  static const String _keyThemeMode = 'theme_mode';
-  static const String _keyThemeSeedColor = 'theme_seed_color';
   static const String _keyAppearanceSettings = 'appearance_settings_v1';
   static const String _keyMobileCacheSavedBytesByLibrary =
       'mobile_cache_saved_bytes_by_library_v1';
@@ -235,75 +232,29 @@ class LocalStorage {
     await prefs.remove(_progressKey(libraryId));
   }
 
-  /// 读取主题模式（system / light / dark）
-  static Future<String> getThemeModeSetting() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.get(_keyThemeMode);
-    final mode = raw is String ? raw : 'system';
-    switch (mode) {
-      case 'light':
-      case 'dark':
-      case 'system':
-        Logger.debugWithTag(_logTag, 'theme mode loaded: $mode');
-        return mode;
-      default:
-        Logger.warnWithTag(_logTag, 'invalid theme mode in storage: $mode');
-        return 'system';
-    }
-  }
-
-  /// 保存主题模式（system / light / dark）
-  static Future<void> setThemeModeSetting(String mode) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyThemeMode, mode);
-    Logger.infoWithTag(_logTag, 'theme mode saved: $mode');
-  }
-
-  /// 读取主题主色（ARGB int）
-  static Future<int> getThemeSeedColorValue() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.get(_keyThemeSeedColor);
-    final color = raw is int ? raw : EchoColors.defaultAccent.toARGB32();
-    Logger.debugWithTag(
-      _logTag,
-      'theme seed color loaded: 0x${color.toRadixString(16)}',
-    );
-    return color;
-  }
-
-  /// 保存主题主色（ARGB int）
-  static Future<void> setThemeSeedColorValue(int color) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_keyThemeSeedColor, color);
-    Logger.infoWithTag(
-      _logTag,
-      'theme seed color saved: 0x${color.toRadixString(16)}',
-    );
-  }
-
-  /// 读取外观个性化设置（圆角、密度、配色方案、文字缩放等）
+  /// The mode used to live in a separate key. Prefer the unified record
+  /// after the first save, even when the old key is still present.
   static Future<AppearanceSettings> getAppearanceSettings() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.get(_keyAppearanceSettings);
-    if (raw is! String || raw.isEmpty) {
-      Logger.debugWithTag(_logTag, 'appearance settings not found');
-      return const AppearanceSettings();
+    final data = <String, dynamic>{'mode': prefs.get('theme_mode')};
+    if (raw is String && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) data.addAll(decoded);
+      } on FormatException catch (error) {
+        Logger.warnWithTag(
+          _logTag,
+          'failed to parse appearance settings',
+          error,
+        );
+      }
     }
-
-    try {
-      final map = jsonDecode(raw) as Map<String, dynamic>;
-      Logger.debugWithTag(_logTag, 'appearance settings loaded');
-      return AppearanceSettings.fromJson(map);
-    } catch (e) {
-      Logger.warnWithTag(_logTag, 'failed to parse appearance settings', e);
-      return const AppearanceSettings();
-    }
+    return AppearanceSettings.fromJson(data);
   }
 
   /// 保存外观个性化设置
-  static Future<void> setAppearanceSettings(
-    AppearanceSettings settings,
-  ) async {
+  static Future<void> setAppearanceSettings(AppearanceSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _keyAppearanceSettings,

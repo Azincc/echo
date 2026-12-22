@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../echo_context.dart';
+import 'echo_glass.dart';
 
 class EchoPageHeader extends StatelessWidget {
   const EchoPageHeader({
@@ -63,44 +64,47 @@ class EchoPageHeader extends StatelessWidget {
             context.echoPageHorizontalPadding,
             spacing.sm,
           ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                if (leading != null) ...<Widget>[
-                  leading!,
-                  SizedBox(width: spacing.sm),
+      child: EchoGlassCluster(
+        enabled: trailing != null || leading != null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  if (leading != null) ...<Widget>[
+                    leading!,
+                    SizedBox(width: spacing.sm),
+                  ],
+                  Expanded(
+                    child: inline
+                        ? Row(
+                            children: [
+                              titleBlock,
+                              SizedBox(width: spacing.sm),
+                              Flexible(child: primaryAction!),
+                            ],
+                          )
+                        : titleBlock,
+                  ),
+                  if (trailing != null) ...<Widget>[
+                    SizedBox(width: spacing.xs),
+                    trailing!,
+                  ],
                 ],
-                Expanded(
-                  child: inline
-                      ? Row(
-                          children: [
-                            titleBlock,
-                            SizedBox(width: spacing.sm),
-                            Flexible(child: primaryAction!),
-                          ],
-                        )
-                      : titleBlock,
-                ),
-                if (trailing != null) ...<Widget>[
-                  SizedBox(width: spacing.xs),
-                  trailing!,
-                ],
-              ],
+              ),
             ),
-          ),
-          if (primaryAction != null && !inline) ...<Widget>[
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: primaryAction!,
-            ),
+            if (primaryAction != null && !inline) ...<Widget>[
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: primaryAction!,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

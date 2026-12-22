@@ -4,6 +4,57 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('changing a media surface only rebuilds its colour consumers', (
+    tester,
+  ) async {
+    final role = ValueNotifier(EchoMediaSurfaceRole.stage);
+    addTearDown(role.dispose);
+    final visuals = EchoMediaVisuals.fallback(brightness: Brightness.light);
+    final surfaces = <Color>[];
+    final labels = <TextStyle>[];
+    final themes = <ThemeData>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ValueListenableBuilder<EchoMediaSurfaceRole>(
+          valueListenable: role,
+          builder: (_, role, child) =>
+              EchoMediaColorScope(visuals: visuals, role: role, child: child!),
+          child: Column(
+            children: [
+              Builder(
+                builder: (context) {
+                  surfaces.add(context.echoColors.surface);
+                  return const SizedBox.shrink();
+                },
+              ),
+              Builder(
+                builder: (context) {
+                  labels.add(context.echoTypography.label);
+                  return const SizedBox.shrink();
+                },
+              ),
+              Builder(
+                builder: (context) {
+                  themes.add(Theme.of(context));
+                  return const SizedBox.shrink();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    role.value = EchoMediaSurfaceRole.panel;
+    await tester.pump();
+    expect(surfaces, [visuals.stageBase, visuals.panelSurface]);
+    expect(labels.single.color, visuals.foreground);
+    expect(
+      themes.single.extension<EchoColors>()?.surface,
+      EchoColors.daySurface,
+    );
+  });
+
   testWidgets(
     'media scopes map light and dark artwork into accessible local tokens',
     (tester) async {

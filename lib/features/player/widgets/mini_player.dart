@@ -399,6 +399,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
           final condensed = slim && bounds.maxWidth < 274;
           final onCover = slim && bounds.maxWidth < 223;
           final playback = EchoIconButton(
+            embedded: true,
             icon: _playerState.pauseControlVisible
                 ? AppIcons.pause
                 : AppIcons.play,
@@ -585,6 +586,7 @@ class _MiniPlayerViewState extends State<MiniPlayerView>
                             EchoIconButton(
                               icon: AppIcons.more,
                               label: '更多播放操作',
+                              embedded: true,
                               foregroundColor: context.echoColors.ink,
                               onPressed: widget.onOpenActions,
                             ),

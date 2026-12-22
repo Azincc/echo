@@ -193,7 +193,7 @@ class _SongOptionsSheet extends ConsumerWidget {
           ),
         previewDownloadAction(),
         _SongOptionRow(
-          icon: AppIcons.cloud,
+          icon: AppIcons.cloudOutline,
           title: previewSource == null || previewSource.isEmpty
               ? '远程试听'
               : '远程试听 · $previewSource',
@@ -656,7 +656,7 @@ class _SongOptionRow extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected
-              ? accent.withValues(alpha: 0.1)
+              ? colors.selectionFill
               : enabled
               ? Colors.transparent
               : colors.raised.withValues(alpha: 0.55),

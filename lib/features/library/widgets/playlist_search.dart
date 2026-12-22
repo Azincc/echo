@@ -42,6 +42,7 @@ class _PlaylistSearchState extends State<_PlaylistSearch> {
 
   @override
   Widget build(BuildContext context) {
+    final spacing = context.echoSpacing;
     final terms = _query.toLowerCase().split(RegExp(r'\s+'));
     final indexes = [
       for (var i = 0; i < _names.length; i++)
@@ -51,30 +52,40 @@ class _PlaylistSearchState extends State<_PlaylistSearch> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: EchoBottomSheet(
         title: '歌单内搜索',
+        padding: EdgeInsetsDirectional.fromSTEB(
+          spacing.md - spacing.xs,
+          spacing.xs,
+          spacing.md,
+          spacing.md,
+        ),
         compactHeader: true,
         constrainToAvailableHeight: true,
         child: SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.65,
           child: Column(
             children: [
-              EchoTextField(
-                controller: _controller,
-                autofocus: true,
-                label: '搜索歌曲、歌手或专辑',
-                leadingIcon: AppIcons.search,
-                onChanged: (value) => setState(() => _query = value.trim()),
-                textInputAction: TextInputAction.search,
-                onSubmitted: (_) => FocusScope.of(context).unfocus(),
-                trailing: _query.isEmpty
-                    ? null
-                    : EchoIconButton(
-                        icon: AppIcons.close,
-                        label: '清空歌单搜索',
-                        onPressed: () {
-                          _controller.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
+              Padding(
+                padding: EdgeInsetsDirectional.only(start: spacing.xs),
+                child: EchoTextField(
+                  controller: _controller,
+                  autofocus: true,
+                  label: '搜索歌曲、歌手或专辑',
+                  isSearch: true,
+                  leadingIcon: AppIcons.search,
+                  onChanged: (value) => setState(() => _query = value.trim()),
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => FocusScope.of(context).unfocus(),
+                  trailing: _query.isEmpty
+                      ? null
+                      : EchoIconButton(
+                          icon: AppIcons.close,
+                          label: '清空歌单搜索',
+                          onPressed: () {
+                            _controller.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
+                ),
               ),
               Expanded(
                 child: indexes.isEmpty
@@ -98,8 +109,10 @@ class _PlaylistSearchState extends State<_PlaylistSearch> {
                                   song: song,
                                   index: index,
                                   variant: SongListItemVariant.standard,
-                                  contentPadding: EdgeInsets.symmetric(
-                                    vertical: context.echoSpacing.xs,
+                                  contentPadding: EdgeInsetsDirectional.only(
+                                    start: spacing.xs,
+                                    top: spacing.xs,
+                                    bottom: spacing.xs,
                                   ),
                                   onTap: () => Navigator.pop(context, (
                                     index: index,

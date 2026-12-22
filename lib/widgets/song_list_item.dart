@@ -80,85 +80,107 @@ class EchoSongRow extends StatelessWidget {
           ].join('，')
         : _buildSemanticLabel(context, artistText);
     final metrics = context.echoInteraction;
+    final spacing = context.echoSpacing;
     final padding =
-        contentPadding ??
+        contentPadding?.resolve(Directionality.of(context)) ??
         EdgeInsets.symmetric(
-          horizontal: context.echoSpacing.md,
+          horizontal: spacing.md,
           vertical: (metrics.songRowHeight - metrics.minimumTouchTarget) / 2,
         );
-    final contentHeight = (metrics.songRowHeight - padding.vertical).clamp(
-      metrics.minimumTouchTarget,
+    // Keep the content aligned to the page gutter, but put the last few
+    // pixels of that gutter inside the row's shared feedback surface.
+    final inset = padding
+        .clamp(EdgeInsets.zero, EdgeInsets.all(spacing.xs))
+        .resolve(Directionality.of(context));
+    final margin = padding - inset;
+    final height = (metrics.songRowHeight - margin.vertical).clamp(
+      metrics.minimumTouchTarget + inset.vertical,
       double.infinity,
     );
     final leading = _buildLeading(context);
-    final mainContent = Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        if (leading != null) ...<Widget>[
-          leading,
-          SizedBox(width: context.echoSpacing.sm),
-        ],
-        Expanded(child: _buildDetails(context, artistText)),
-      ],
+    final Widget? trailing;
+    if (selectionMode && selectionAction != null) {
+      trailing = EchoIconButton(
+        icon: selected ? AppIcons.checkCircle : AppIcons.radio,
+        label: selected ? '取消选择 ${song.title}' : '选择 ${song.title}',
+        selected: selected,
+        onPressed: selectionAction,
+      );
+    } else if (moreAction != null) {
+      trailing = EchoIconButton(
+        icon: AppIcons.more,
+        label: moreSemanticLabel ?? '${song.title}，更多操作',
+        onPressed: moreAction,
+      );
+    } else {
+      trailing = null;
+    }
+
+    final decoration = BoxDecoration(
+      color: selectionMode && selected
+          ? context.echoColors.selectionFill
+          : isCurrent && !selectionMode
+          ? context.echoColors.ink.withValues(
+              alpha: prominentCurrent ? .15 : .085,
+            )
+          : Colors.transparent,
+      borderRadius: context.echoRadii.control,
     );
-    final hasMainAction = mainAction != null || mainLongPress != null;
-    final main = hasMainAction
+    final content = Padding(
+      padding: inset,
+      child: Row(
+        children: [
+          if (leading != null) ...[leading, SizedBox(width: spacing.sm)],
+          Expanded(child: _buildDetails(context, artistText)),
+          if (trailing != null)
+            SizedBox(width: spacing.xs + metrics.minimumTouchTarget),
+        ],
+      ),
+    );
+    final selectedState = selectionMode ? selected : (isCurrent ? true : null);
+    final main = mainAction != null || mainLongPress != null
         ? EchoPressable(
             semanticLabel: semanticLabel,
-            selected: selectionMode ? selected : (isCurrent ? true : null),
+            selected: selectedState,
             onPressed: mainAction,
             onLongPress: mainLongPress,
-            minimumSize: Size(0, contentHeight),
-            scaleOnPress: true,
-            borderRadius: context.echoRadii.control,
-            child: mainContent,
+            minimumSize: Size(0, height),
+            decoration: decoration,
+            child: content,
           )
         : Semantics(
             container: true,
-            selected: selectionMode ? selected : (isCurrent ? true : null),
+            selected: selectedState,
             label: semanticLabel,
-            child: ExcludeSemantics(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: contentHeight),
-                child: mainContent,
-              ),
+            excludeSemantics: true,
+            child: Container(
+              constraints: BoxConstraints(minHeight: height),
+              decoration: decoration,
+              child: content,
             ),
           );
 
-    return Container(
-      margin: padding,
-      decoration: BoxDecoration(
-        color: selectionMode && selected
-            ? context.echoColors.accent.withValues(alpha: 0.1)
-            : isCurrent && !selectionMode
-            ? context.echoColors.accent.withValues(
-                alpha: prominentCurrent ? .15 : .085,
-              )
-            : Colors.transparent,
-        borderRadius: context.echoRadii.control,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          Expanded(child: main),
-          if (selectionMode && selectionAction != null) ...<Widget>[
-            SizedBox(width: context.echoSpacing.xs),
-            EchoIconButton(
-              icon: selected ? AppIcons.checkCircle : AppIcons.radio,
-              label: selected ? '取消选择 ${song.title}' : '选择 ${song.title}',
-              selected: selected,
-              onPressed: selectionAction,
+    return Padding(
+      padding: margin,
+      child: trailing == null
+          ? main
+          : Stack(
+              fit: StackFit.passthrough,
+              children: [
+                main,
+                // A sibling wins hit testing before the row. Pressing the
+                // menu must not light up or activate the song underneath.
+                Positioned.fill(
+                  child: Padding(
+                    padding: inset,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: trailing,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ] else if (moreAction != null) ...<Widget>[
-            SizedBox(width: context.echoSpacing.xs),
-            EchoIconButton(
-              icon: AppIcons.more,
-              label: moreSemanticLabel ?? '${song.title}，更多操作',
-              onPressed: moreAction,
-            ),
-          ],
-        ],
-      ),
     );
   }
 

@@ -26,6 +26,19 @@ enum EchoPressableSemanticsMode {
   explicitChildren,
 }
 
+/// The surrounding glass already tracks the pointer and stretches as one.
+/// Individual actions keep their focus, hover, accessibility and haptics.
+class EchoSharedPressFeedback extends InheritedWidget {
+  const EchoSharedPressFeedback({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EchoSharedPressFeedback>() !=
+      null;
+
+  @override
+  bool updateShouldNotify(EchoSharedPressFeedback oldWidget) => false;
+}
+
 /// Echo's shared interaction target.
 ///
 /// Pointer, keyboard and assistive actions share one target. A long-press-only
@@ -40,6 +53,7 @@ class EchoPressable extends StatelessWidget {
     this.minimumSize = const Size.square(48),
     this.feedbackAlignment,
     this.borderRadius,
+    this.decoration,
     this.selected,
     this.toggled,
     this.semanticsMode = EchoPressableSemanticsMode.singleNode,
@@ -63,6 +77,10 @@ class EchoPressable extends StatelessWidget {
   /// hover, focus and press feedback cover the whole target.
   final AlignmentGeometry? feedbackAlignment;
   final BorderRadius? borderRadius;
+
+  /// Put an opaque control's fill here so feedback changes its background
+  /// without painting over the artwork, label or glyph inside [child].
+  final BoxDecoration? decoration;
   final bool? selected;
   final bool? toggled;
   final EchoPressableSemanticsMode semanticsMode;
@@ -97,7 +115,15 @@ class EchoPressable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final interactive = onPressed != null || onLongPress != null;
-    final radius = borderRadius ?? context.echoRadii.control;
+    final shape = decoration?.shape ?? BoxShape.rectangle;
+    final radius = shape == BoxShape.circle
+        ? null
+        : borderRadius ?? decoration?.borderRadius ?? context.echoRadii.control;
+    final base =
+        decoration?.copyWith(borderRadius: radius) ??
+        BoxDecoration(borderRadius: radius);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final (pressAlpha, hoverAlpha) = dark ? (.10, .06) : (.06, .04);
     final motion = context.echoMotion;
     final colors = context.echoColors;
     final interaction = context.echoInteraction;
@@ -105,7 +131,8 @@ class EchoPressable extends StatelessWidget {
         semanticsMode == EchoPressableSemanticsMode.explicitChildren;
     final exposesControlRole = !hasExplicitChildren || interactive;
     final visuallyEnabled = interactive || hasExplicitChildren;
-    final animatePress = scaleOnPress && !context.echoReduceMotion;
+    final shared = EchoSharedPressFeedback.of(context);
+    final animatePress = !shared && scaleOnPress && !context.echoReduceMotion;
 
     final alignment = feedbackAlignment;
     final surface = alignment == null ? _sizeTarget(child) : child;
@@ -149,27 +176,35 @@ class EchoPressable extends StatelessWidget {
                 ? null
                 : () => _invoke(context, onLongPress!),
             builder: (showFocusHighlight, pressed, hovered) {
-              final focusColor = showFocusHighlight
-                  ? colors.accent
-                  : Colors.transparent;
+              var background = base;
+              final showPress = pressed && !shared;
+              if (showPress || hovered) {
+                final tint = colors.ink.withValues(
+                  alpha: showPress ? pressAlpha : hoverAlpha,
+                );
+                final fill = base.color;
+                background = base.copyWith(
+                  color: fill == null || fill.a == 0
+                      ? tint
+                      : Color.alphaBlend(tint, fill),
+                );
+              }
 
+              // Keep both paint positions stable as the gesture changes.
+              // Only keyboard focus needs to appear above the content.
               Widget feedback = DecoratedBox(
                 position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  color: colors.accent.withValues(
-                    alpha: pressed
-                        ? 0.14
-                        : hovered
-                        ? 0.08
-                        : 0,
-                  ),
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: focusColor,
-                    width: interaction.focusRingWidth,
-                  ),
-                ),
-                child: surface,
+                decoration: showFocusHighlight
+                    ? BoxDecoration(
+                        shape: shape,
+                        borderRadius: radius,
+                        border: Border.all(
+                          color: colors.accent,
+                          width: interaction.focusRingWidth,
+                        ),
+                      )
+                    : const BoxDecoration(),
+                child: DecoratedBox(decoration: background, child: surface),
               );
               if (animatePress) {
                 feedback = AnimatedScale(
@@ -299,7 +334,16 @@ class _EchoPressableTargetState extends State<_EchoPressableTarget> {
 
   void _releaseTouch(PointerEvent event) {
     final origin = _pressOrigin;
-    if (origin == null || origin.pointer != event.pointer) return;
+    if (origin != null && origin.pointer != event.pointer) return;
+    // Pushing a sheet can cancel an accepted long press without sending
+    // onLongPressEnd, including on rows that do not animate their scale.
+    if (event is PointerCancelEvent) {
+      _release?.cancel();
+      _pressOrigin = null;
+      _showPress(false);
+      return;
+    }
+    if (origin == null) return;
     if (event is PointerMoveEvent &&
         (event.position - origin.position).distance < kTouchSlop) {
       return;
@@ -368,7 +412,7 @@ class _EchoPressableTargetState extends State<_EchoPressableTarget> {
             onPointerDown: enabled && widget.animatePress ? _touch : null,
             onPointerMove: widget.animatePress ? _releaseTouch : null,
             onPointerUp: widget.animatePress ? _releaseTouch : null,
-            onPointerCancel: widget.animatePress ? _releaseTouch : null,
+            onPointerCancel: enabled ? _releaseTouch : null,
             child: widget.builder(
               _hasPrimaryFocus &&
                   _highlightMode == FocusHighlightMode.traditional,

@@ -3,6 +3,8 @@ import 'dart:ui' show Tristate;
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/song.dart';
+import 'package:echoes/features/discover/widgets/discover_media_widgets.dart';
+import 'package:echoes/widgets/echo_artwork.dart';
 import 'package:echoes/widgets/song_list_item.dart';
 import 'package:echoes/widgets/playing_indicator.dart';
 import 'package:flutter/material.dart';
@@ -80,6 +82,64 @@ void main() {
       expect((playCount, moreCount), (1, 1));
     },
   );
+
+  testWidgets('row feedback wraps the artwork and the independent menu', (
+    tester,
+  ) async {
+    var plays = 0;
+    var menus = 0;
+    final track = Song(id: 'test', title: 'Lilypad', artist: 'Amos Roddy');
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 395,
+              child: DiscoverSongTile(
+                song: track,
+                onPressed: () => plays++,
+                onOpenActions: () => menus++,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final tile = tester.getRect(find.byType(DiscoverSongTile));
+    final art = tester.getRect(find.byType(EchoArtwork));
+    final more = find.bySemanticsLabel('Lilypad 操作');
+    final menu = tester.getRect(more);
+    final ink = tester.element(more).echoColors.ink;
+    final pressed = _rowFill(ink.withValues(alpha: .06));
+    expect(tile.height, 72);
+    expect(art.size, const Size.square(48));
+    expect(menu.size, const Size.square(48));
+
+    final hold = await tester.startGesture(art.center);
+    await tester.pump(const Duration(milliseconds: 150));
+    final fill = tester.getRect(pressed);
+    expect(fill, Rect.fromLTWH(tile.left, tile.top + 4, tile.width, 64));
+    expect(art.left - fill.left, 8);
+    expect(art.top - fill.top, 8);
+    expect(fill.right - menu.right, 8);
+    expect(fill.center.dy, menu.center.dy);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getRect(pressed), fill);
+    await hold.up();
+    await tester.pump();
+    expect(pressed, findsNothing);
+    expect((plays, menus), (0, 1));
+
+    final click = await tester.startGesture(menu.center);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(pressed, findsNothing);
+    await click.up();
+    await tester.pumpAndSettle();
+    expect((plays, menus), (0, 2));
+    await tester.tapAt(art.center);
+    expect((plays, menus), (1, 2));
+  });
 
   testWidgets(
     'minimal rows follow the selected density and show playback state',
@@ -219,6 +279,15 @@ void main() {
       Tristate.isTrue,
     );
     expect(find.bySemanticsLabel('${song.title}，更多操作'), findsNothing);
+    final colors = tester.element(row).echoColors;
+    final fill = tester.getRect(_rowFill(colors.ink.withValues(alpha: .10)));
+    final bounds = tester.getRect(find.byType(EchoSongRow));
+    expect(fill, const EdgeInsets.symmetric(horizontal: 8).deflateRect(bounds));
+    expect(fill.contains(tester.getCenter(toggle)), isTrue);
+    expect(
+      tester.widget<Icon>(find.byIcon(AppIcons.checkCircle)).color,
+      colors.accent,
+    );
 
     await tester.tap(row);
     await tester.tap(toggle);
@@ -249,3 +318,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+Finder _rowFill(Color color) => find.ancestor(
+  of: find.byType(EchoArtwork),
+  matching: find.byWidgetPredicate(
+    (widget) =>
+        widget is DecoratedBox &&
+        widget.position == DecorationPosition.background &&
+        widget.decoration is BoxDecoration &&
+        (widget.decoration as BoxDecoration).color == color,
+  ),
+);

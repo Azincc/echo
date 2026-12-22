@@ -34,41 +34,39 @@ class LibraryPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return EchoScaffold(
-      topBar: SafeArea(
-        bottom: false,
-        child: const EchoPageHeader(title: '我的', trailing: AppSettingsButton()),
-      ),
-      body: EchoRefreshView(
-        onRefresh: () async {
-          await Future.wait([
-            ref.refresh(playlistsProvider.future),
-            ref.refresh(starredProvider.future),
-            refreshLibraryListeningStats(ref),
-          ]);
-        },
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                context.echoSpacing.md,
-                context.echoSpacing.sm,
-                context.echoSpacing.md,
-                context.echoSpacing.xxl + context.echoShellBottomObstruction,
-              ),
-              children: [
-                const LibraryListeningStatsBar(),
-                SizedBox(height: context.echoSpacing.lg),
-                const LibraryFavoritesSection(),
-                SizedBox(height: context.echoSpacing.lg),
-                const LibraryDownloadsSection(),
-                SizedBox(height: context.echoSpacing.lg),
-                const LibraryPlaylistsSection(),
-                SizedBox(height: context.echoSpacing.xl),
-                const LibraryBrowseSection(),
-              ],
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: EchoPageList(
+            header: const SafeArea(
+              bottom: false,
+              child: EchoPageHeader(title: '我的', trailing: AppSettingsButton()),
             ),
+            onRefresh: () async {
+              await Future.wait([
+                ref.refresh(playlistsProvider.future),
+                ref.refresh(starredProvider.future),
+                refreshLibraryListeningStats(ref),
+              ]);
+            },
+            padding: EdgeInsets.fromLTRB(
+              context.echoSpacing.md,
+              context.echoSpacing.sm,
+              context.echoSpacing.md,
+              context.echoSpacing.xxl + context.echoShellBottomObstruction,
+            ),
+            children: [
+              const LibraryListeningStatsBar(),
+              SizedBox(height: context.echoSpacing.lg),
+              const LibraryFavoritesSection(),
+              SizedBox(height: context.echoSpacing.lg),
+              const LibraryDownloadsSection(),
+              SizedBox(height: context.echoSpacing.lg),
+              const LibraryPlaylistsSection(),
+              SizedBox(height: context.echoSpacing.xl),
+              const LibraryBrowseSection(),
+            ],
           ),
         ),
       ),
@@ -123,13 +121,13 @@ class _FavoriteShortcuts extends StatelessWidget {
       (
         title: '收藏歌曲',
         detail: '${starred.songs.length} 首',
-        icon: AppIcons.heart,
+        icon: AppIcons.heartOutline,
         tab: StarredTab.songs,
       ),
       (
         title: '收藏专辑',
         detail: '${starred.albums.length} 张',
-        icon: AppIcons.album,
+        icon: AppIcons.albumOutline,
         tab: StarredTab.albums,
       ),
       (
@@ -169,7 +167,6 @@ class _FavoriteShortcuts extends StatelessWidget {
                   child: EchoPressable(
                     semanticLabel: '${entry.title}，${entry.detail}',
                     onPressed: () => open(entry.tab),
-                    scaleOnPress: true,
                     borderRadius: context.echoRadii.scene,
                     child: Padding(
                       padding: EdgeInsets.symmetric(vertical: spacing.md),
@@ -521,27 +518,30 @@ class _LibraryPlaylistsSectionState
               inlineMinWidth: 300,
               trailing: playlistsAsync.valueOrNull?.isEmpty == true
                   ? null
-                  : Wrap(
-                      spacing: context.echoSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        EchoGlassOrb(
-                          icon: AppIcons.sort,
-                          label: '歌单排序，${_playlistSortOption.label}',
-                          onPressed: () => _showPlaylistSortSheet(context),
-                        ),
-                        EchoGlassSurface(
-                          color: context.echoColors.surface,
-                          radius: context.echoInteraction.buttonHeight / 2,
-                          clip: true,
-                          child: EchoButton.ghost(
-                            pill: true,
-                            leadingIcon: AppIcons.add,
-                            label: '新建歌单',
-                            onPressed: () => _createPlaylist(context, ref),
+                  : EchoGlassCluster(
+                      child: Wrap(
+                        spacing: context.echoSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          EchoGlassOrb(
+                            icon: AppIcons.sort,
+                            label: '歌单排序，${_playlistSortOption.label}',
+                            onPressed: () => _showPlaylistSortSheet(context),
                           ),
-                        ),
-                      ],
+                          EchoGlassSurface(
+                            interactive: true,
+                            color: context.echoColors.surface,
+                            radius: context.echoInteraction.buttonHeight / 2,
+                            clip: true,
+                            child: EchoButton.ghost(
+                              pill: true,
+                              leadingIcon: AppIcons.add,
+                              label: '新建歌单',
+                              onPressed: () => _createPlaylist(context, ref),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
             ),
             SizedBox(height: context.echoSpacing.xs),
@@ -768,7 +768,6 @@ class _PlaylistRow extends StatelessWidget {
             semanticLabel: label,
             onPressed: open,
             onLongPress: onMore,
-            scaleOnPress: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -803,7 +802,6 @@ class _PlaylistRow extends StatelessWidget {
           child: EchoPressable(
             semanticLabel: label,
             onPressed: open,
-            scaleOnPress: true,
             minimumSize: const Size(double.infinity, 72),
             child: Padding(
               padding: EdgeInsets.symmetric(

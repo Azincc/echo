@@ -20,8 +20,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show AdaptiveGlass, GlassButton, GlassButtonGroup;
 import 'package:marquee/marquee.dart';
 
+import '../../helpers/standard_glass_host.dart';
 import 'test_player_notifier.dart';
 
 class _EmptyLibraryRepository extends Fake implements LibraryRepository {
@@ -200,6 +203,127 @@ void main() {
     final add = tester.getRect(find.bySemanticsLabel('添加到歌单'));
     expect(add.left - heart.right, closeTo(4, .01));
   }
+
+  Future<void> pumpGlassPlayer(WidgetTester tester, PlayerState state) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      providerApp(
+        notifier: TestPlayerNotifier(state),
+        disableAnimations: false,
+        home: const StandardGlassHost(child: FullPlayerPage()),
+      ),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('glass utility buttons each name one tappable keyboard target', (
+    tester,
+  ) async {
+    final track = Song(id: 'one', title: 'Lilypad');
+    await pumpGlassPlayer(
+      tester,
+      PlayerState(currentSong: track, queue: [track]),
+    );
+    const labels = ['列表循环，点击切换到单曲循环', '显示歌词', '播放队列', '睡眠定时器'];
+    final group = tester.widget<GlassButtonGroup>(
+      find.byType(GlassButtonGroup),
+    );
+    expect(group.items!.map((item) => item.label), labels);
+    for (final label in labels) {
+      final node = find.semantics.byLabel(label).evaluate().single;
+      final data = node.getSemanticsData();
+      expect(data.flagsCollection.isButton, isTrue, reason: label);
+      expect(data.hasAction(SemanticsAction.tap), isTrue, reason: label);
+      expect(data.hasAction(SemanticsAction.focus), isTrue, reason: label);
+    }
+    expect(
+      find.semantics.byPredicate(
+        (node) =>
+            node.label.isEmpty &&
+            node.getSemanticsData().flagsCollection.isButton,
+      ),
+      findsNothing,
+    );
+    tester.semantics.tap(find.semantics.byLabel(labels.first));
+    await tester.pump();
+    final repeatOne = find.semantics.byLabel('单曲循环，点击切换到随机播放');
+    tester.semantics.performAction(repeatOne, SemanticsAction.focus);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.semantics.byLabel('随机播放，点击切换到列表循环'), findsOne);
+  });
+
+  testWidgets(
+    'disabled skip lenses stay grouped and only play has a local tint',
+    (tester) async {
+      // During restoration a track can be known before its queue is available.
+      await pumpGlassPlayer(
+        tester,
+        PlayerState(
+          currentSong: Song(id: 'one', title: 'Lilypad'),
+        ),
+      );
+      final controls = find.byType(PlaybackControls);
+      final lenses = find.descendant(
+        of: controls,
+        matching: find.byType(AdaptiveGlass),
+      );
+      expect(lenses, findsNWidgets(3));
+      for (final lens in tester.widgetList<AdaptiveGlass>(lenses)) {
+        expect(lens.useOwnLayer, isFalse);
+      }
+      for (final label in ['上一首', '下一首']) {
+        final data = find.semantics
+            .byLabel(label)
+            .evaluate()
+            .single
+            .getSemanticsData();
+        expect(data.flagsCollection.isEnabled, Tristate.isFalse);
+        expect(data.hasAction(SemanticsAction.tap), isFalse);
+        expect(data.hasAction(SemanticsAction.focus), isFalse);
+      }
+      final button = find.descendant(
+        of: controls,
+        matching: find.byType(GlassButton),
+      );
+      expect(button, findsOneWidget);
+      final tint = find.descendant(
+        of: controls,
+        matching: find.byWidgetPredicate((w) {
+          if (w is! DecoratedBox || w.decoration is! BoxDecoration) {
+            return false;
+          }
+          final d = w.decoration as BoxDecoration;
+          return d.shape == BoxShape.circle && (d.color?.a ?? 0) > 0;
+        }),
+      );
+      expect(tint, findsOneWidget);
+      expect(find.ancestor(of: tint, matching: button), findsOneWidget);
+      expect(tester.getSize(tint), tester.getSize(button));
+    },
+  );
+
+  testWidgets('the empty player still has a glass close action', (
+    tester,
+  ) async {
+    await pumpGlassPlayer(tester, PlayerState());
+    final close = find.bySemanticsLabel('关闭播放器');
+    expect(
+      find.descendant(of: close, matching: find.byType(GlassButton)),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .getSemantics(close)
+          .getSemanticsData()
+          .hasAction(SemanticsAction.tap),
+      isTrue,
+    );
+  });
 
   testWidgets('full player keeps Hero contract and works at 200% text', (
     tester,

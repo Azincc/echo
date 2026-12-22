@@ -172,18 +172,19 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.ancestor(of: find.text('Current line'), matching: visibleBlur),
-      findsNothing,
-    );
-    expect(
-      find.ancestor(of: find.text('Opening line'), matching: visibleBlur),
-      findsOneWidget,
-    );
+    expect(visibleBlur, findsNothing);
+    double alpha(int i) => tester
+        .widget<AnimatedDefaultTextStyle>(
+          find.byKey(ValueKey('lyrics-primary-style-$i')),
+        )
+        .style
+        .color!
+        .a;
+    expect(alpha(0), lessThan(alpha(1)));
   });
 
   testWidgets(
-    'lyric blur stays bounded and stops immediately during browsing',
+    'lyrics use color depth without row filters and clear it while browsing',
     (tester) async {
       final longLyrics = StructuredLyrics(
         synced: true,
@@ -212,13 +213,22 @@ void main() {
       await display(GlassQuality.minimal);
       expect(filters, findsNothing);
       await display(GlassQuality.standard);
-      expect(filters, findsNWidgets(4));
+      expect(filters, findsNothing);
+      double lineAlpha() => tester
+          .widget<AnimatedDefaultTextStyle>(
+            find.byKey(const ValueKey('lyrics-primary-style-102')),
+          )
+          .style
+          .color!
+          .a;
+      final dimmed = lineAlpha();
       final drag = await tester.startGesture(
         tester.getCenter(find.byType(ScrollablePositionedList)),
       );
       await drag.moveBy(const Offset(0, -60));
       await tester.pump();
       expect(filters, findsNothing);
+      expect(lineAlpha(), greaterThan(dimmed));
       await drag.cancel();
       await tester.pumpWidget(const SizedBox.shrink());
     },

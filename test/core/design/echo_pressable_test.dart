@@ -1,15 +1,17 @@
-import 'dart:ui' show PointerDeviceKind, SemanticsAction, Tristate;
+import 'dart:ui'
+    show ImageByteFormat, PointerDeviceKind, SemanticsAction, Tristate;
 
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  Widget app(Widget child) {
+  Widget app(Widget child, {bool dark = false}) {
     return MaterialApp(
-      theme: AppTheme.light(),
+      theme: dark ? AppTheme.dark() : AppTheme.light(),
       home: Scaffold(body: Center(child: child)),
     );
   }
@@ -165,44 +167,160 @@ void main() {
     });
   });
 
-  testWidgets('hover and press paint Echo feedback and release clears it', (
+  for (final dark in [false, true]) {
+    testWidgets('neutral hover and press respect dark mode ($dark)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        app(
+          EchoPressable(
+            scaleOnPress: true,
+            onPressed: () {},
+            child: const Text('播放'),
+          ),
+          dark: dark,
+        ),
+      );
+      final target = find.byType(EchoPressable);
+      final ink = tester.element(target).echoColors.ink;
+      final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await pointer.addPointer(location: Offset.zero);
+      addTearDown(pointer.removePointer);
+      final center = tester.getCenter(target);
+      await pointer.moveTo(center);
+      await tester.pump();
+      final hover = ink.withValues(alpha: dark ? .06 : .04);
+      expect(_background(tester, target), hover);
+      await pointer.down(center);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(
+        _background(tester, target),
+        ink.withValues(alpha: dark ? .10 : .06),
+      );
+      expect(
+        tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
+        tester.element(target).echoInteraction.pressedScale,
+      );
+      await pointer.up();
+      await tester.pump();
+      expect(_background(tester, target), hover);
+      await pointer.moveTo(Offset.zero);
+      await tester.pump();
+      expect(_background(tester, target).a, 0);
+      expect(tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale, 1);
+    });
+  }
+
+  testWidgets('long press shades the row behind opaque artwork', (
     tester,
   ) async {
+    const artwork = Color(0xFFEC5240);
+    const key = Key('artwork-row');
+    var actions = 0;
     await tester.pumpWidget(
       app(
-        EchoPressable(
-          scaleOnPress: true,
-          onPressed: () {},
-          child: const Text('播放'),
+        RepaintBoundary(
+          key: key,
+          child: ColoredBox(
+            color: Colors.white,
+            child: EchoPressable(
+              onLongPress: () => actions++,
+              scaleOnPress: true,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ColoredBox(
+                    color: artwork,
+                    child: SizedBox.square(dimension: 48),
+                  ),
+                  SizedBox.square(dimension: 48),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
     final target = find.byType(EchoPressable);
-    Color overlay() {
-      final box = tester.widget<DecoratedBox>(_feedbackDecoration(target));
-      return (box.decoration as BoxDecoration).color!;
-    }
-
-    final accent = tester.element(target).echoColors.accent;
-    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await pointer.addPointer(location: Offset.zero);
-    addTearDown(pointer.removePointer);
-    final center = tester.getCenter(target);
-    await pointer.moveTo(center);
+    final press = await tester.startGesture(tester.getCenter(target));
     await tester.pump();
-    expect(overlay(), accent.withValues(alpha: 0.08));
-    await pointer.down(center);
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(overlay(), accent.withValues(alpha: 0.14));
-    expect(
-      tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
-      tester.element(target).echoInteraction.pressedScale,
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(actions, 1);
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(key),
     );
-    await pointer.up();
-    await pointer.moveTo(Offset.zero);
+    final samples = await tester.runAsync(() async {
+      final frame = await boundary.toImage();
+      try {
+        final bytes = (await frame.toByteData(
+          format: ImageByteFormat.rawRgba,
+        ))!;
+        Color at(int x) {
+          final i = (frame.width * 24 + x) * 4;
+          return Color.fromARGB(
+            bytes.getUint8(i + 3),
+            bytes.getUint8(i),
+            bytes.getUint8(i + 1),
+            bytes.getUint8(i + 2),
+          );
+        }
+
+        return (at(24), at(72));
+      } finally {
+        frame.dispose();
+      }
+    });
+    expect(samples!.$1, artwork);
+    final ink = tester.element(target).echoColors.ink;
+    expect(_background(tester, target), ink.withValues(alpha: .06));
+    expect(samples.$2, isNot(Colors.white));
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(_background(tester, target).a, 0);
+  });
+
+  testWidgets('opening a sheet can cancel an accepted long press', (
+    tester,
+  ) async {
+    var actions = 0;
+    await tester.pumpWidget(
+      app(
+        EchoPressable(
+          onPressed: () {},
+          onLongPress: () => actions++,
+          child: const Text('专辑'),
+        ),
+      ),
+    );
+    final target = find.byType(EchoPressable);
+    final gesture = await tester.startGesture(tester.getCenter(target));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(actions, 1);
+    expect(_background(tester, target).a, .06);
+    await gesture.cancel();
     await tester.pump();
-    expect(overlay().a, 0);
-    expect(tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale, 1);
+    expect(_background(tester, target).a, 0);
+  });
+
+  testWidgets('solid buttons blend feedback into their own fill', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(EchoButton.primary(label: '保存', onPressed: () {})),
+    );
+    final target = find.byType(EchoPressable);
+    final colors = tester.element(target).echoColors;
+    expect(_background(tester, target), colors.accent);
+    final pointer = await tester.startGesture(tester.getCenter(target));
+    await tester.pump();
+    expect(
+      _background(tester, target),
+      Color.alphaBlend(colors.ink.withValues(alpha: .06), colors.accent),
+    );
+    expect(tester.widget<Text>(find.text('保存')).style?.color, colors.onAccent);
+    await pointer.cancel();
+    await tester.pumpAndSettle();
+    expect(_background(tester, target), colors.accent);
   });
 
   group('EchoPressable focus feedback', () {
@@ -379,16 +497,25 @@ FocusNode _pressableFocusNode(WidgetTester tester, Finder pressable) {
 Color _focusBorderColor(WidgetTester tester, Finder pressable) {
   final container = tester.widget<DecoratedBox>(_feedbackDecoration(pressable));
   final decoration = container.decoration as BoxDecoration;
-  return (decoration.border! as Border).top.color;
+  expect(decoration.color, isNull);
+  return (decoration.border as Border?)?.top.color ?? Colors.transparent;
 }
 
-Finder _feedbackDecoration(Finder pressable) => find
+Color _background(WidgetTester tester, Finder pressable) {
+  final box = tester.widget<DecoratedBox>(
+    _feedbackDecoration(pressable, DecorationPosition.background),
+  );
+  return (box.decoration as BoxDecoration).color ?? Colors.transparent;
+}
+
+Finder _feedbackDecoration(
+  Finder pressable, [
+  DecorationPosition position = DecorationPosition.foreground,
+]) => find
     .descendant(
       of: pressable,
       matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is DecoratedBox &&
-            widget.position == DecorationPosition.foreground,
+        (widget) => widget is DecoratedBox && widget.position == position,
       ),
     )
     .first;

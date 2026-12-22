@@ -125,9 +125,9 @@ class EchoMediaVisuals {
   final Color miniSurface;
   final Color panelSurface;
 
-  /// Samples a palette change while keeping labels and controls readable on
-  /// every stop of the player gradient. Text polarity follows the painted
-  /// background; interpolating light and dark inks would make both grey.
+  /// Same-appearance palettes already share a bounded lightness range and
+  /// ink. A cover change needs only the colour mixes, with no contrast search
+  /// in the frame loop. Mixed-appearance Hero flights still resolve polarity.
   static EchoMediaVisuals lerp(
     EchoMediaVisuals a,
     EchoMediaVisuals b,
@@ -137,9 +137,20 @@ class EchoMediaVisuals {
     if (t >= 1) return b;
     Color mix(Color from, Color to) => Color.lerp(from, to, t)!;
     final base = mix(a.stageBase, b.stageBase);
-    final ink = a.foreground == b.foreground
-        ? a.foreground
-        : _foregroundFor(base);
+    if (a.foreground == b.foreground) {
+      return EchoMediaVisuals._(
+        stageBase: base,
+        stageGlow: mix(a.stageGlow, b.stageGlow),
+        stageReflection: mix(a.stageReflection, b.stageReflection),
+        stageBottom: mix(a.stageBottom, b.stageBottom),
+        miniSurface: mix(a.miniSurface, b.miniSurface),
+        panelSurface: mix(a.panelSurface, b.panelSurface),
+        foreground: b.foreground,
+        mutedForeground: mix(a.mutedForeground, b.mutedForeground),
+        controlAccent: mix(a.controlAccent, b.controlAccent),
+      );
+    }
+    final ink = _foregroundFor(base);
     Color surface(Color from, Color to) => _readableSurface(mix(from, to), ink);
     final surfaces = [
       _readableSurface(base, ink),

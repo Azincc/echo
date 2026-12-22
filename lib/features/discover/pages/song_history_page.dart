@@ -39,12 +39,14 @@ class SongHistoryPage extends ConsumerWidget {
               icon: AppIcons.history,
             );
           }
+          final gutter =
+              context.echoPageHorizontalPadding - context.echoSpacing.xs;
           return ListView.builder(
             key: ValueKey(libraryId),
             padding: EdgeInsets.fromLTRB(
-              context.echoPageHorizontalPadding,
+              gutter,
               context.echoSpacing.xs,
-              context.echoPageHorizontalPadding,
+              gutter,
               context.echoSpacing.xxl + context.echoShellBottomObstruction,
             ),
             itemCount: songs.length,

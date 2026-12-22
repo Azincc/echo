@@ -1,18 +1,17 @@
+import 'package:flutter/material.dart' show ThemeMode;
+
 import '../../core/design/tokens/echo_appearance.dart';
 
-/// 外观个性化设置（持久化到 SharedPreferences）
-///
-/// 只描述用户的选择，不包含解析后的 token。token 由 `AppTheme` 依据这些
-/// 枚举生成。新字段缺失时沿用默认值，保留已经保存的选项。
+/// 外观和交互设置。旧版配色与玻璃档位只在读取时转换。
 class AppearanceSettings {
   const AppearanceSettings({
-    this.cornerStyle = EchoCornerStyle.standard,
+    this.mode = ThemeMode.system,
+    this.oled = false,
+    this.glassEnabled = true,
+    this.hapticLevel = EchoHapticLevel.standard,
     this.density = EchoDensity.standard,
-    this.palette = EchoPaletteId.neutral,
     this.textScale = 1.0,
     this.songRowStyle = EchoSongRowStyle.standard,
-    this.glassMode = EchoGlassMode.adaptive,
-    this.hapticLevel = EchoHapticLevel.standard,
   });
 
   /// 应用内文字缩放下限与上限（独立于系统字体缩放）。
@@ -24,134 +23,100 @@ class AppearanceSettings {
       ? value.clamp(minTextScale, maxTextScale)
       : 1.0;
 
-  final EchoCornerStyle cornerStyle;
+  final ThemeMode mode;
+  final bool oled;
+  final bool glassEnabled;
+  final EchoHapticLevel hapticLevel;
   final EchoDensity density;
-  final EchoPaletteId palette;
   final double textScale;
   final EchoSongRowStyle songRowStyle;
-  final EchoGlassMode glassMode;
-  final EchoHapticLevel hapticLevel;
 
-  /// 是否全部保持出厂默认。
-  bool get isDefault =>
-      cornerStyle == EchoCornerStyle.standard &&
-      density == EchoDensity.standard &&
-      palette == EchoPaletteId.neutral &&
-      textScale == 1.0 &&
-      songRowStyle == EchoSongRowStyle.standard &&
-      glassMode == EchoGlassMode.adaptive &&
-      hapticLevel == EchoHapticLevel.standard;
-
-  /// 需要挂到主题上的内容偏好。
   EchoAppearance get appearance => EchoAppearance(
     songRowStyle: songRowStyle,
-    glassMode: palette == EchoPaletteId.contrast
-        ? EchoGlassMode.solid
-        : glassMode,
+    glassEnabled: glassEnabled,
     hapticLevel: hapticLevel,
   );
 
   AppearanceSettings copyWith({
-    EchoCornerStyle? cornerStyle,
+    ThemeMode? mode,
+    bool? oled,
+    bool? glassEnabled,
+    EchoHapticLevel? hapticLevel,
     EchoDensity? density,
-    EchoPaletteId? palette,
     double? textScale,
     EchoSongRowStyle? songRowStyle,
-    EchoGlassMode? glassMode,
-    EchoHapticLevel? hapticLevel,
   }) {
     return AppearanceSettings(
-      cornerStyle: cornerStyle ?? this.cornerStyle,
+      mode: mode ?? this.mode,
+      oled: oled ?? this.oled,
+      glassEnabled: glassEnabled ?? this.glassEnabled,
+      hapticLevel: hapticLevel ?? this.hapticLevel,
       density: density ?? this.density,
-      palette: palette ?? this.palette,
       textScale: textScale ?? this.textScale,
       songRowStyle: songRowStyle ?? this.songRowStyle,
-      glassMode: glassMode ?? this.glassMode,
-      hapticLevel: hapticLevel ?? this.hapticLevel,
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return <String, dynamic>{
-      'cornerStyle': cornerStyle.name,
-      'density': density.name,
-      'palette': palette.name,
-      'textScale': textScale,
-      'songRowStyle': songRowStyle.name,
-      'glassMode': glassMode.name,
-      'hapticLevel': hapticLevel.name,
-    };
-  }
+  Map<String, dynamic> toJson() => {
+    'mode': mode.name,
+    'oled': oled,
+    'glassEnabled': glassEnabled,
+    'hapticLevel': hapticLevel.name,
+    'density': density.name,
+    'textScale': textScale,
+    'songRowStyle': songRowStyle.name,
+  };
 
-  /// 读取持久化数据；任何无法识别的值都回退到默认值。
   factory AppearanceSettings.fromJson(Map<String, dynamic> json) {
-    final rawScale = json['textScale'];
-    final parsedScale = rawScale is num
-        ? rawScale.toDouble()
-        : double.tryParse('${rawScale ?? ''}');
+    T choice<T extends Enum>(String key, List<T> values, T fallback) => values
+        .firstWhere((value) => value.name == json[key], orElse: () => fallback);
+
+    final oled = json['oled'];
+    final glass = json['glassEnabled'];
+    final legacyPalette = json['palette'];
     return AppearanceSettings(
-      cornerStyle: _enumByName(
-        EchoCornerStyle.values,
-        json['cornerStyle'],
-        EchoCornerStyle.standard,
-      ),
-      density: _enumByName(
-        EchoDensity.values,
-        json['density'],
-        EchoDensity.standard,
-      ),
-      palette: _enumByName(
-        EchoPaletteId.values,
-        json['palette'],
-        EchoPaletteId.neutral,
-      ),
-      textScale: normalizeTextScale(parsedScale),
-      glassMode: _enumByName(
-        EchoGlassMode.values,
-        json['glassMode'],
-        EchoGlassMode.adaptive,
-      ),
-      hapticLevel: _enumByName(
+      mode: choice('mode', ThemeMode.values, ThemeMode.system),
+      oled: oled is bool ? oled : legacyPalette == 'amoled',
+      // The old high-contrast palette always disabled transparency.
+      glassEnabled: glass is bool
+          ? glass
+          : legacyPalette != 'contrast' && json['glassMode'] != 'solid',
+      hapticLevel: choice(
+        'hapticLevel',
         EchoHapticLevel.values,
-        json['hapticLevel'],
         EchoHapticLevel.standard,
       ),
-      songRowStyle: _enumByName(
+      density: choice('density', EchoDensity.values, EchoDensity.standard),
+      textScale: normalizeTextScale(
+        double.tryParse(json['textScale'].toString()),
+      ),
+      songRowStyle: choice(
+        'songRowStyle',
         EchoSongRowStyle.values,
-        json['songRowStyle'],
         EchoSongRowStyle.standard,
       ),
     );
   }
 
-  static T _enumByName<T>(List<T> values, Object? raw, T fallback) {
-    if (raw is! String) return fallback;
-    for (final value in values) {
-      if (value is Enum && value.name == raw) return value;
-    }
-    return fallback;
-  }
-
   @override
-  bool operator ==(Object other) {
-    return other is AppearanceSettings &&
-        other.cornerStyle == cornerStyle &&
-        other.density == density &&
-        other.palette == palette &&
-        other.textScale == textScale &&
-        other.songRowStyle == songRowStyle &&
-        other.glassMode == glassMode &&
-        other.hapticLevel == hapticLevel;
-  }
+  bool operator ==(Object other) =>
+      other is AppearanceSettings &&
+      other.mode == mode &&
+      other.oled == oled &&
+      other.glassEnabled == glassEnabled &&
+      other.hapticLevel == hapticLevel &&
+      other.density == density &&
+      other.textScale == textScale &&
+      other.songRowStyle == songRowStyle;
 
   @override
   int get hashCode => Object.hash(
-    cornerStyle,
+    mode,
+    oled,
+    glassEnabled,
+    hapticLevel,
     density,
-    palette,
     textScale,
     songRowStyle,
-    glassMode,
-    hapticLevel,
   );
 }

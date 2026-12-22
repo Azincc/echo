@@ -39,78 +39,120 @@ void main() {
   });
 
   test(
-    'appearance persistence handles every preference and legacy invalid scales',
+    'legacy mode, OLED and reduced transparency survive an upgrade',
     () async {
-      const selected = AppearanceSettings(
-        cornerStyle: EchoCornerStyle.soft,
-        density: EchoDensity.compact,
-        palette: EchoPaletteId.warm,
-        textScale: 1.2,
-        songRowStyle: EchoSongRowStyle.detailed,
-        glassMode: EchoGlassMode.solid,
-        hapticLevel: EchoHapticLevel.off,
-      );
-      final legacy = AppearanceSettings.fromJson({'palette': 'contrast'});
-      expect(legacy.glassMode, EchoGlassMode.adaptive);
-      expect(legacy.appearance.glassMode, EchoGlassMode.solid);
-      expect(legacy.appearance.hapticLevel, EchoHapticLevel.standard);
-      expect(
-        legacy.copyWith(palette: EchoPaletteId.cool).appearance.glassMode,
-        EchoGlassMode.adaptive,
-      );
-      await LocalStorage.setAppearanceSettings(selected);
-      expect(await LocalStorage.getAppearanceSettings(), selected);
-      expect(
-        await LocalStorage.getThemeSeedColorValue(),
-        EchoColors.defaultAccent.toARGB32(),
-      );
-      for (final raw in ['NaN', 'Infinity', '-Infinity', null]) {
-        expect(AppearanceSettings.fromJson({'textScale': raw}).textScale, 1.0);
-      }
-      expect(
-        AppearanceSettings.fromJson({'textScale': 3}).textScale,
-        AppearanceSettings.maxTextScale,
-      );
       SharedPreferences.setMockInitialValues({
-        'theme_mode': 2,
-        'theme_seed_color': 'invalid',
-        'appearance_settings_v1': false,
+        'theme_mode': 'dark',
+        'theme_seed_color': 0xFF884488,
+        'appearance_settings_v1':
+            '{"palette":"amoled","cornerStyle":"soft","glassMode":"solid",'
+            '"textScale":1.2,"songRowStyle":"detailed","hapticLevel":"off"}',
       });
-      expect(await LocalStorage.getThemeModeSetting(), 'system');
+      final settings = await LocalStorage.getAppearanceSettings();
       expect(
-        await LocalStorage.getThemeSeedColorValue(),
-        EchoColors.defaultAccent.toARGB32(),
+        settings,
+        const AppearanceSettings(
+          mode: ThemeMode.dark,
+          oled: true,
+          glassEnabled: false,
+          textScale: 1.2,
+          songRowStyle: EchoSongRowStyle.detailed,
+          hapticLevel: EchoHapticLevel.off,
+        ),
+      );
+      expect(settings.appearance.glassEnabled, isFalse);
+      expect(
+        AppearanceSettings.fromJson({'palette': 'contrast'}).glassEnabled,
+        isFalse,
       );
       expect(
-        await LocalStorage.getAppearanceSettings(),
-        const AppearanceSettings(),
+        AppearanceSettings.fromJson({'glassMode': 'light'}).glassEnabled,
+        isTrue,
       );
+
+      final updated = settings.copyWith(
+        mode: ThemeMode.light,
+        glassEnabled: true,
+      );
+      await LocalStorage.setAppearanceSettings(updated);
+      expect(await LocalStorage.getAppearanceSettings(), updated);
+      expect(updated.toJson().keys, isNot(contains('palette')));
+      expect(updated.toJson().keys, isNot(contains('cornerStyle')));
+      expect(updated.toJson().keys, isNot(contains('glassMode')));
     },
   );
 
+  test('invalid legacy settings and scales fall back safely', () async {
+    for (final raw in ['NaN', 'Infinity', '-Infinity', null]) {
+      expect(AppearanceSettings.fromJson({'textScale': raw}).textScale, 1.0);
+    }
+    expect(
+      AppearanceSettings.fromJson({'textScale': 3}).textScale,
+      AppearanceSettings.maxTextScale,
+    );
+    SharedPreferences.setMockInitialValues({
+      'theme_mode': 2,
+      'appearance_settings_v1': false,
+    });
+    expect(
+      await LocalStorage.getAppearanceSettings(),
+      const AppearanceSettings(),
+    );
+  });
+
   test('editing during initial load retains other saved preferences', () async {
     await LocalStorage.setAppearanceSettings(
-      const AppearanceSettings(palette: EchoPaletteId.cool),
+      const AppearanceSettings(mode: ThemeMode.dark, textScale: 1.1),
     );
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final notifier = container.read(themeSettingsProvider.notifier);
     await Future.wait([
       notifier.setDensity(EchoDensity.compact),
-      notifier.setCornerStyle(EchoCornerStyle.soft),
-      notifier.setGlassMode(EchoGlassMode.light),
+      notifier.setOled(true),
+      notifier.setGlassEnabled(false),
       notifier.setHapticLevel(EchoHapticLevel.strong),
     ]);
 
     const expected = AppearanceSettings(
-      palette: EchoPaletteId.cool,
+      mode: ThemeMode.dark,
+      textScale: 1.1,
       density: EchoDensity.compact,
-      cornerStyle: EchoCornerStyle.soft,
-      glassMode: EchoGlassMode.light,
+      oled: true,
+      glassEnabled: false,
       hapticLevel: EchoHapticLevel.strong,
     );
-    expect(container.read(themeSettingsProvider).appearance, expected);
+    expect(container.read(themeSettingsProvider), expected);
     expect(await LocalStorage.getAppearanceSettings(), expected);
+    await notifier.resetAppearance();
+    expect(
+      await LocalStorage.getAppearanceSettings(),
+      const AppearanceSettings(mode: ThemeMode.dark),
+    );
+  });
+
+  testWidgets('OLED and glass have independent switches', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ThemeSettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in ['深色', '纯黑背景', '液态玻璃']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    expect(
+      await LocalStorage.getAppearanceSettings(),
+      const AppearanceSettings(
+        mode: ThemeMode.dark,
+        oled: true,
+        glassEnabled: false,
+      ),
+    );
   });
 
   testWidgets(

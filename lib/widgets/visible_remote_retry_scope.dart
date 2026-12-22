@@ -112,7 +112,8 @@ class _VisibleRemoteRetryScopeState
 
   bool _isPageVisible() {
     final route = ModalRoute.of(context);
-    if (!TickerMode.of(context) || (route != null && !route.isCurrent)) {
+    if (!TickerMode.valuesOf(context).enabled ||
+        (route != null && !route.isCurrent)) {
       return false;
     }
     final branchIndex = widget.branchIndex;

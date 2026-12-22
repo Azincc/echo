@@ -198,8 +198,21 @@ void main() {
         ],
       );
       expect(find.text('首页还没有栏目'), findsOneWidget);
-      expect(find.bySemanticsLabel('设置'), findsOneWidget);
-      expect(find.bySemanticsLabel('搜索音乐库'), findsOneWidget);
+      final header = find.byType(EchoHeaderActions);
+      expect(
+        find.descendant(of: header, matching: find.byType(EchoGlassSurface)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: header, matching: find.byType(EchoGlassOrb)),
+        findsNothing,
+      );
+      for (final label in ['搜索音乐库', '编辑首页', '设置']) {
+        expect(
+          find.descendant(of: header, matching: find.bySemanticsLabel(label)),
+          findsOneWidget,
+        );
+      }
       await tester
           .widget<EchoRefreshView>(find.byType(EchoRefreshView))
           .onRefresh();
@@ -381,7 +394,7 @@ void main() {
       lessThan(tester.getTopLeft(find.text('随心听')).dy),
     );
 
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+    await tester.drag(find.byType(EchoPageList), const Offset(0, -1200));
     await tester.pumpAndSettle();
 
     expect(find.byType(DiscoverAlbumRail), findsOneWidget);
@@ -497,7 +510,7 @@ void main() {
     );
 
     for (var index = 0; index < 5; index += 1) {
-      await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+      await tester.drag(find.byType(EchoPageList), const Offset(0, -500));
       await tester.pump();
     }
 

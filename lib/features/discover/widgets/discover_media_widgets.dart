@@ -29,9 +29,10 @@ class DiscoverSongTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: context.echoInteraction.expandedSongRowHeight,
+    final metrics = context.echoInteraction;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: (metrics.expandedSongRowHeight - metrics.songRowHeight) / 2,
       ),
       child: EchoSongRow(
         song: song,
@@ -39,7 +40,10 @@ class DiscoverSongTile extends StatelessWidget {
             ? EchoSongRowVariant.standard
             : EchoSongRowVariant.topRank,
         rank: number,
-        contentPadding: EdgeInsets.symmetric(vertical: context.echoSpacing.xxs),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.xs,
+          vertical: context.echoSpacing.xxs,
+        ),
         onPressed: onPressed,
         onLongPress: onLongPress ?? onOpenActions,
         onMorePressed: onOpenActions,
@@ -299,7 +303,6 @@ class DiscoverRecentAlbumCard extends StatelessWidget {
             onPressed: onPressed,
             onLongPress: onLongPress,
             minimumSize: Size(width, height),
-            scaleOnPress: true,
             borderRadius: context.echoRadii.surface,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -655,6 +658,7 @@ class DiscoverSongLoading extends StatelessWidget {
                   ),
                   child: Padding(
                     padding: EdgeInsets.symmetric(
+                      horizontal: context.echoSpacing.xs,
                       vertical: context.echoSpacing.xxs,
                     ),
                     child: Row(

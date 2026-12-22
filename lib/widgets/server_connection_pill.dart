@@ -122,6 +122,7 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
       }),
     );
     final colors = context.echoColors;
+    final solid = EchoGlass.qualityOf(context) == null;
     final name = library.name ?? '未选择音乐库';
     final label = route == null ? name : '$name · $route';
     return Align(
@@ -129,6 +130,7 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
       widthFactor: 1,
       child: EchoPressable(
         borderRadius: context.echoRadii.pill,
+        decoration: solid ? BoxDecoration(color: colors.surface) : null,
         feedbackAlignment: AlignmentDirectional.centerStart,
         scaleOnPress: true,
         enableHaptics: true,
@@ -136,7 +138,7 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
         onPressed: _openMenu,
         child: EchoGlassSurface(
           key: _capsuleKey,
-          color: colors.surface,
+          color: solid ? Colors.transparent : colors.surface,
           radius: 20,
           child: Padding(
             padding: EdgeInsets.symmetric(
@@ -278,11 +280,12 @@ class _ConnectionMenuState extends ConsumerState<_ConnectionMenu> {
     final manual = routes.any((a) => a.isLocked);
     final fallback = ref.watch(autoFallbackProvider);
     final spacing = context.echoSpacing;
-    return EchoSurface(
+    return EchoGlassSurface(
       key: const ValueKey('server-connection-menu'),
-      level: EchoSurfaceLevel.floating,
-      borderColor: context.echoColors.divider,
-      clipBehavior: Clip.antiAlias,
+      color: context.echoColors.surface,
+      radius: context.echoRadii.scene.topLeft.x,
+      kind: EchoGlassKind.sheet,
+      clip: true,
       child: Material(
         type: MaterialType.transparency,
         child: Semantics(
@@ -366,13 +369,7 @@ class _ConnectionMenuState extends ConsumerState<_ConnectionMenu> {
                         .read(autoFallbackProvider.notifier)
                         .setEnabled(!fallback),
                   ),
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: spacing.xs,
-                    vertical: spacing.xxs,
-                  ),
-                  child: const EchoDivider(),
-                ),
+                SizedBox(height: spacing.sm),
                 _MenuHeading(
                   title: '音乐库',
                   action: EchoButton.ghost(
@@ -523,7 +520,7 @@ class _MenuRow extends StatelessWidget {
               alignment: Alignment.center,
               decoration: checked
                   ? BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.10),
+                      color: colors.selectionFill,
                       borderRadius: context.echoRadii.control,
                     )
                   : null,

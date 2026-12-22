@@ -22,6 +22,7 @@ class EchoIconButton extends StatelessWidget {
     this.iconBuilder,
     this.enableHaptics = false,
     this.glass = false,
+    this.embedded = false,
     this.autofocus = false,
   });
 
@@ -35,6 +36,9 @@ class EchoIconButton extends StatelessWidget {
   final Widget Function(Icon icon)? iconBuilder;
   final bool enableHaptics;
   final bool glass;
+
+  /// Add stretch and glow without sampling another backdrop.
+  final bool embedded;
   final bool autofocus;
 
   @override
@@ -44,18 +48,20 @@ class EchoIconButton extends StatelessWidget {
     final foreground = enabled
         ? foregroundColor ?? (selected ? colors.accent : colors.ink)
         : colors.onDisabled;
+    final group = context
+        .dependOnInheritedWidgetOfExactType<_HeaderIconStyle>();
     final background =
         backgroundColor ??
         (selected
-            ? colors.accent.withValues(alpha: 0.14)
-            : enabled
+            ? colors.selectionFill
+            : enabled || group != null
             ? Colors.transparent
             : colors.raised.withValues(alpha: 0.7));
 
-    final group = context
-        .dependOnInheritedWidgetOfExactType<_HeaderIconStyle>();
-    if (group?.standalone ?? glass) {
+    if (group?.standalone ??
+        (glass || (embedded && EchoGlass.qualityOf(context) != null))) {
       return EchoGlassOrb(
+        embedded: embedded && group == null,
         label: label,
         icon: icon,
         iconSize: iconSize,
@@ -63,7 +69,9 @@ class EchoIconButton extends StatelessWidget {
         onPressed: onPressed,
         autofocus: autofocus,
         foreground: foreground,
-        fill: backgroundColor,
+        fill: embedded && group == null && selected
+            ? background
+            : backgroundColor,
         iconBuilder: iconBuilder,
         haptic: enableHaptics ? EchoHaptic.control : null,
       );
@@ -79,20 +87,17 @@ class EchoIconButton extends StatelessWidget {
       enableHaptics: enableHaptics,
       scaleOnPress: true,
       autofocus: autofocus,
+      decoration: BoxDecoration(
+        color: background,
+        boxShadow:
+            backgroundColor != null &&
+                backgroundColor == EchoGlass.selectionFill(context)
+            ? EchoGlass.selectionShadow(context)
+            : null,
+      ),
       child: SizedBox.square(
         dimension: context.echoInteraction.minimumTouchTarget,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: radius,
-            boxShadow:
-                backgroundColor != null &&
-                    backgroundColor == EchoGlass.selectionFill(context)
-                ? EchoGlass.selectionShadow(context)
-                : null,
-          ),
-          child: Center(child: iconBuilder?.call(glyph) ?? glyph),
-        ),
+        child: Center(child: iconBuilder?.call(glyph) ?? glyph),
       ),
     );
   }
@@ -115,6 +120,7 @@ class EchoHeaderActions extends StatelessWidget {
       child: standalone
           ? actions.single
           : EchoGlassSurface(
+              interactive: true,
               color: context.echoColors.surface,
               radius: context.echoInteraction.minimumTouchTarget / 2,
               clip: true,

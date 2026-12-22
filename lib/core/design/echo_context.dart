@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'media/echo_media_color_scope.dart';
 import 'tokens/echo_appearance.dart';
 import 'tokens/echo_breakpoints.dart';
 import 'tokens/echo_colors.dart';
@@ -12,6 +13,8 @@ import 'tokens/echo_typography.dart';
 /// Typed access to Echo's semantic design vocabulary.
 extension EchoDesignContext on BuildContext {
   EchoColors get echoColors {
+    final mediaColors = EchoMediaColorScope.maybeColorsOf(this);
+    if (mediaColors != null) return mediaColors;
     final theme = Theme.of(this);
     return theme.extension<EchoColors>() ??
         (theme.brightness == Brightness.dark
@@ -20,7 +23,8 @@ extension EchoDesignContext on BuildContext {
   }
 
   EchoTypography get echoTypography {
-    return Theme.of(this).extension<EchoTypography>() ??
+    return EchoMediaColorScope.maybeTypographyOf(this) ??
+        Theme.of(this).extension<EchoTypography>() ??
         EchoTypography.standard(echoColors);
   }
 

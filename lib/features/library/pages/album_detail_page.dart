@@ -11,6 +11,7 @@ import '../../../providers/download_provider.dart';
 import '../../../providers/music_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/song_history_provider.dart';
+import '../../../widgets/echo_media_actions.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../player/widgets/song_options_sheet.dart';
@@ -329,6 +330,22 @@ class _AlbumIdentityHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final actions = EchoMediaActions(
+      playLabel: '播放全部',
+      onPlay: onPlay,
+      secondaryActions: [
+        EchoMediaAction.favorite(
+          label: album.starred ? '取消收藏专辑' : '收藏专辑',
+          selected: album.starred,
+          onPressed: onToggleStarred,
+        ),
+        EchoMediaAction(
+          icon: AppIcons.downloadOutline,
+          label: '保存专辑到本机',
+          onPressed: onDownload,
+        ),
+      ],
+    );
     return MediaDetailHeaderSurface(
       coverArtId: album.coverArt,
       child: LayoutBuilder(
@@ -365,12 +382,7 @@ class _AlbumIdentityHeader extends StatelessWidget {
                     songCount: songCount,
                     titleKey: titleKey,
                     compact: true,
-                    actions: _AlbumActions(
-                      album: album,
-                      onPlay: onPlay,
-                      onToggleStarred: onToggleStarred,
-                      onDownload: onDownload,
-                    ),
+                    actions: actions,
                   ),
                 ],
               ),
@@ -395,12 +407,7 @@ class _AlbumIdentityHeader extends StatelessWidget {
             album: album,
             songCount: songCount,
             titleKey: titleKey,
-            actions: _AlbumActions(
-              album: album,
-              onPlay: onPlay,
-              onToggleStarred: onToggleStarred,
-              onDownload: onDownload,
-            ),
+            actions: actions,
           );
 
           return Padding(
@@ -513,48 +520,6 @@ class _AlbumInformation extends StatelessWidget {
           ),
           actions!,
         ],
-      ],
-    );
-  }
-}
-
-class _AlbumActions extends StatelessWidget {
-  const _AlbumActions({
-    required this.album,
-    required this.onPlay,
-    required this.onToggleStarred,
-    required this.onDownload,
-  });
-
-  final Album album;
-  final VoidCallback? onPlay;
-  final VoidCallback? onToggleStarred;
-  final VoidCallback? onDownload;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: context.echoSpacing.xs,
-      runSpacing: context.echoSpacing.xs,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: <Widget>[
-        EchoButton.primary(
-          label: '播放全部',
-          leadingIcon: AppIcons.play,
-          onPressed: onPlay,
-        ),
-        EchoIconButton(
-          icon: album.starred ? AppIcons.heart : AppIcons.heartOutline,
-          iconBuilder: EchoAnimatedIconSwitcher.favorite,
-          label: album.starred ? '取消收藏专辑' : '收藏专辑',
-          selected: album.starred,
-          onPressed: onToggleStarred,
-        ),
-        EchoIconButton(
-          icon: AppIcons.downloadOutline,
-          label: '保存专辑到本机',
-          onPressed: onDownload,
-        ),
       ],
     );
   }

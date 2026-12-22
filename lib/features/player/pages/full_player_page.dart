@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassButtonGroup, GlassButtonGroupItem;
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/song.dart';
@@ -43,6 +45,11 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
        );
 
   static const _interactiveAt = .92;
+
+  // Keep the atmosphere paused until the last sheet has finished leaving.
+  @override
+  bool canTransitionTo(TransitionRoute<dynamic> nextRoute) =>
+      nextRoute is PopupRoute || super.canTransitionTo(nextRoute);
 
   final double initialExpansion;
   final PlayerDepthController? depth;
@@ -654,30 +661,47 @@ class _StageControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final gap = PlayerStage.controlGap(compact);
-    double reveal(double threshold) => Curves.easeOut.transform(
-      ((visibleHeight - threshold + 6) / 22).clamp(0.0, 1.0),
-    );
+    // PlayerStage already fades this entire panel. Slide each row into its
+    // slot as it clears the bottom edge, without another opacity layer over
+    // the glass. At rest the spring can travel beyond the row bounds.
+    Widget reveal(double threshold, Widget child) {
+      final progress = Curves.easeOut.transform(
+        ((visibleHeight - threshold + 6) / 22).clamp(0.0, 1.0),
+      );
+      return Visibility(
+        visible: progress > 0,
+        maintainSize: true,
+        maintainState: true,
+        maintainAnimation: true,
+        child: ClipRect(
+          clipBehavior: progress == 1 ? Clip.none : Clip.hardEdge,
+          child: FractionalTranslation(
+            translation: Offset(0, 1 - progress),
+            child: child,
+          ),
+        ),
+      );
+    }
+
     return Column(
       key: const ValueKey<String>('full_player_control_panel'),
       children: <Widget>[
-        Opacity(opacity: reveal(32), child: const ProgressBar()),
+        reveal(32, const ProgressBar()),
         SizedBox(height: gap),
-        Opacity(
-          opacity: reveal(
-            PlayerStage.progressHeight +
-                gap +
-                PlayerStage.transportHeight(compact),
-          ),
-          child: PlaybackControls(
+        reveal(
+          PlayerStage.progressHeight +
+              gap +
+              PlayerStage.transportHeight(compact),
+          PlaybackControls(
             key: const ValueKey<String>('full_player_transport_controls'),
             compact: compact,
             onSkip: onSkip,
           ),
         ),
         SizedBox(height: gap),
-        Opacity(
-          opacity: reveal(PlayerStage.controlHeight(compact) - 3),
-          child: _PlayerUtilityBar(
+        reveal(
+          PlayerStage.controlHeight(compact) - 3,
+          _PlayerUtilityBar(
             key: const ValueKey<String>('full_player_utility_bar'),
             showLyrics: showLyrics,
             onOpenSleepTimer: onOpenSleepTimer,
@@ -709,27 +733,29 @@ class _PlayerTopBar extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.xs),
       child: SizedBox(
         height: 56,
-        child: Row(
-          children: <Widget>[
-            _PlayerIconButton(
-              floating: true,
-              icon: AppIcons.chevronDown,
-              label: '收起播放器',
-              onPressed: onClose,
-            ),
-            Expanded(
-              child: SleepTimerPlayerStatus(
-                onPressed: onOpenSleepTimer,
-                inactive: const _PlayerQueueTitle(),
+        child: EchoGlassCluster(
+          child: Row(
+            children: <Widget>[
+              _PlayerIconButton(
+                floating: true,
+                icon: AppIcons.chevronDown,
+                label: '收起播放器',
+                onPressed: onClose,
               ),
-            ),
-            _PlayerIconButton(
-              floating: true,
-              icon: AppIcons.more,
-              label: '${song.title} 操作',
-              onPressed: onOpenActions,
-            ),
-          ],
+              Expanded(
+                child: SleepTimerPlayerStatus(
+                  onPressed: onOpenSleepTimer,
+                  inactive: const _PlayerQueueTitle(),
+                ),
+              ),
+              _PlayerIconButton(
+                floating: true,
+                icon: AppIcons.more,
+                label: '${song.title} 操作',
+                onPressed: onOpenActions,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -798,7 +824,7 @@ class _PlayerQueueTitle extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (back != null) ...[
-                    Icon(
+                    EchoIcon(
                       AppIcons.back,
                       size: 16,
                       color: context.echoColors.ink,
@@ -844,32 +870,37 @@ class _TrackActions extends ConsumerWidget {
     if (song.isPreview) {
       return _PlayerIconButton(
         icon: AppIcons.more,
+        floating: true,
         label: '试听操作',
         onPressed: onOpenActions,
       );
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: context.echoSpacing.xxs,
-      children: [
-        _PlayerIconButton(
-          icon: starred ? AppIcons.heart : AppIcons.heartOutline,
-          label: starred ? '取消红心' : '红心',
-          selected: starred,
-          iconSize: 25,
-          iconBuilder: EchoAnimatedIconSwitcher.favorite,
-          haptic: starred ? EchoHaptic.control : EchoHaptic.detent,
-          onPressed: () => ref.read(playerProvider.notifier).toggleFavorite(),
-        ),
-        _PlayerIconButton(
-          icon: AppIcons.playlistAdd,
-          label: '添加到歌单',
-          iconSize: 24,
-          onPressed: () => unawaited(
-            showAddToPlaylistSheet(context: context, songs: [song]),
+    return EchoGlassCluster(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: context.echoSpacing.xxs,
+        children: [
+          _PlayerIconButton(
+            floating: true,
+            icon: starred ? AppIcons.heart : AppIcons.heartOutline,
+            label: starred ? '取消红心' : '红心',
+            selected: starred,
+            iconSize: 25,
+            iconBuilder: EchoAnimatedIconSwitcher.favorite,
+            haptic: starred ? EchoHaptic.control : EchoHaptic.detent,
+            onPressed: () => ref.read(playerProvider.notifier).toggleFavorite(),
           ),
-        ),
-      ],
+          _PlayerIconButton(
+            floating: true,
+            icon: AppIcons.playlistAdd,
+            label: '添加到歌单',
+            iconSize: 24,
+            onPressed: () => unawaited(
+              showAddToPlaylistSheet(context: context, songs: [song]),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1222,14 +1253,8 @@ class _ProgressBarState extends ConsumerState<ProgressBar>
             left: 0,
             right: 0,
             height: context.echoInteraction.minimumTouchTarget,
-            child: AnimatedBuilder(
-              animation: _loadingOpacity,
-              builder: (context, child) => Opacity(
-                opacity: isLoading && !_reduceMotion
-                    ? _loadingOpacity.value
-                    : 1,
-                child: child,
-              ),
+            child: FadeTransition(
+              opacity: _loadingOpacity,
               child: EchoPlayerScrubber(
                 key: ValueKey<String?>(state.songId),
                 value: sliderValue,
@@ -1327,6 +1352,7 @@ class PlaybackControls extends ConsumerWidget {
     final buttons = <Widget>[
       _PlayerIconButton(
         dimension: compact ? 56 : 64,
+        floating: true,
         icon: AppIcons.previous,
         label: '上一首',
         haptic: EchoHaptic.detent,
@@ -1351,6 +1377,7 @@ class PlaybackControls extends ConsumerWidget {
       ),
       _PlayerIconButton(
         dimension: compact ? 56 : 64,
+        floating: true,
         icon: AppIcons.next,
         label: '下一首',
         haptic: EchoHaptic.detent,
@@ -1366,9 +1393,11 @@ class PlaybackControls extends ConsumerWidget {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 304),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: buttons,
+        child: EchoGlassCluster(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: buttons,
+          ),
         ),
       ),
     );
@@ -1416,46 +1445,104 @@ class _PlayerUtilityBar extends ConsumerWidget {
       PlaybackMode.repeatOne => '单曲循环，点击切换到随机播放',
     };
 
+    final buttons = <_PlayerIconButton>[
+      _PlayerIconButton(
+        icon: modeIcon,
+        label: modeLabel,
+        selected: mode != PlaybackMode.repeatAll,
+        onPressed: () {
+          ref.read(playerProvider.notifier).cyclePlaybackMode();
+        },
+      ),
+      _PlayerIconButton(
+        icon: showLyrics ? AppIcons.lyricsFilled : AppIcons.lyrics,
+        label: showLyrics ? '显示封面' : '显示歌词',
+        selected: showLyrics,
+        onPressed: onToggleLyrics,
+      ),
+      _PlayerIconButton(
+        icon: AppIcons.queue,
+        label: '播放队列',
+        onPressed: onOpenQueue,
+      ),
+      _PlayerIconButton(
+        icon: AppIcons.timer,
+        label: state.timer ? '睡眠定时器，已开启' : '睡眠定时器',
+        selected: state.timer,
+        onPressed: onOpenSleepTimer,
+      ),
+    ];
+    final colors = context.echoColors;
+    final quality = EchoGlass.qualityOf(context);
+
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 296),
-        child: EchoGlassSurface(
-          color: context.echoColors.surface,
-          radius: 30,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: <Widget>[
-                _PlayerIconButton(
-                  icon: modeIcon,
-                  label: modeLabel,
-                  selected: mode != PlaybackMode.repeatAll,
-                  onPressed: () {
-                    ref.read(playerProvider.notifier).cyclePlaybackMode();
-                  },
+        child: quality != null && !MediaQuery.accessibleNavigationOf(context)
+            ? LayoutBuilder(
+                builder: (context, bounds) {
+                  final slot = bounds.maxWidth / buttons.length;
+                  // One stretching pill, independent full-height hit targets.
+                  return GlassButtonGroup.icons(
+                    useOwnLayer: true,
+                    quality: quality,
+                    settings: EchoGlass.material(colors.surface),
+                    borderRadius: 28,
+                    itemPadding: EdgeInsets.zero,
+                    items: [
+                      for (final button in buttons)
+                        GlassButtonGroupItem(
+                          label: button.label,
+                          onTap: () {
+                            EchoHaptics.play(context, button.haptic);
+                            button.onPressed!();
+                          },
+                          icon: SizedBox(
+                            width: slot,
+                            height: 56,
+                            child: Center(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: button.selected
+                                      ? EchoGlass.selectionFill(context)
+                                      : Colors.transparent,
+                                  boxShadow: button.selected
+                                      ? EchoGlass.selectionShadow(context)
+                                      : null,
+                                ),
+                                child: SizedBox.square(
+                                  dimension: 42,
+                                  child: EchoIcon(
+                                    button.icon,
+                                    size: button.iconSize,
+                                    color: button.selected
+                                        ? colors.accent
+                                        : colors.ink,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              )
+            : EchoGlassSurface(
+                color: colors.surface,
+                radius: 28,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 4,
+                    horizontal: 6,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: buttons,
+                  ),
                 ),
-                _PlayerIconButton(
-                  icon: showLyrics ? AppIcons.lyricsFilled : AppIcons.lyrics,
-                  label: showLyrics ? '显示封面' : '显示歌词',
-                  selected: showLyrics,
-                  onPressed: onToggleLyrics,
-                ),
-                _PlayerIconButton(
-                  icon: AppIcons.queue,
-                  label: '播放队列',
-                  onPressed: onOpenQueue,
-                ),
-                _PlayerIconButton(
-                  icon: AppIcons.timer,
-                  label: '睡眠定时器',
-                  selected: state.timer,
-                  onPressed: onOpenSleepTimer,
-                ),
-              ],
-            ),
-          ),
-        ),
+              ),
       ),
     );
   }
@@ -1502,9 +1589,7 @@ class _PlayerIconButton extends StatelessWidget {
         iconSize: iconSize,
         size: dimension,
         foreground: foreground,
-        fill: emphasized
-            ? Color.lerp(colors.raised, colors.surface, .65)
-            : null,
+        emphasized: emphasized,
         selected: selected,
         onPressed: onPressed,
         haptic: haptic,
@@ -1527,24 +1612,21 @@ class _PlayerIconButton extends StatelessWidget {
       scaleOnPress: true,
       minimumSize: Size.square(dimension),
       borderRadius: context.echoRadii.pill,
+      decoration: BoxDecoration(
+        color: background,
+        boxShadow: emphasized
+            ? [
+                BoxShadow(
+                  color: colors.ink.withValues(alpha: .10),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ]
+            : null,
+      ),
       child: SizedBox.square(
         dimension: dimension,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: context.echoRadii.pill,
-            boxShadow: emphasized
-                ? [
-                    BoxShadow(
-                      color: colors.ink.withValues(alpha: .10),
-                      blurRadius: 18,
-                      offset: const Offset(0, 6),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Center(child: iconBuilder?.call(glyph) ?? glyph),
-        ),
+        child: Center(child: iconBuilder?.call(glyph) ?? glyph),
       ),
     );
   }

@@ -1,7 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
+import '../design/tokens/echo_colors.dart';
 import '../utils/logger.dart';
-import '../theme/color_scheme.dart';
 
 const echoPlaybackSystemActions = <MediaAction>{MediaAction.seek};
 
@@ -242,7 +242,7 @@ Future<EchoAudioHandler> initAudioService() async {
       androidNotificationChannelName: 'echoes Music Playback',
       androidNotificationChannelDescription: 'echoes music player controls',
       // Android 通知进度条/强调元素使用的底色，避免浅色主题下不可见。
-      notificationColor: AppColorScheme.defaultSeedColor,
+      notificationColor: EchoColors.echoAccent,
       androidNotificationOngoing: false, // 允许用户手动关闭通知
       androidNotificationIcon: 'drawable/ic_notification',
       androidShowNotificationBadge: true,

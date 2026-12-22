@@ -125,7 +125,7 @@ class EchoSettingRow extends StatelessWidget {
               ),
               decoration: BoxDecoration(
                 color: selected && highlightSelected
-                    ? accent.withValues(alpha: 0.1)
+                    ? colors.selectionFill
                     : Colors.transparent,
                 borderRadius: context.echoRadii.control,
               ),
@@ -307,6 +307,7 @@ class EchoProviderSettingRow extends StatelessWidget {
     required this.onChanged,
     this.onConfigure,
     this.configureLabel = '配置',
+    this.isLast = false,
   });
 
   final int index;
@@ -316,144 +317,143 @@ class EchoProviderSettingRow extends StatelessWidget {
   final ValueChanged<bool> onChanged;
   final VoidCallback? onConfigure;
   final String configureLabel;
+  final bool isLast;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final spacing = context.echoSpacing;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: spacing.xs),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: context.echoRadii.control,
-          border: Border.all(color: colors.divider),
+    // Adjacent providers read as a single canvas group. Each row stays
+    // independently keyed for ReorderableListView and its drag proxy.
+    final corner = context.echoRadii.scene.topLeft;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.vertical(
+          top: index == 0 ? corner : Radius.zero,
+          bottom: isLast ? corner : Radius.zero,
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: spacing.xs,
-            vertical: spacing.xs,
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final dragHandle = MouseRegion(
-                cursor: SystemMouseCursors.grab,
-                child: ReorderableDragStartListener(
-                  index: index,
-                  child: Semantics(
-                    button: true,
-                    label: '按住并拖动$title，调整优先顺序',
-                    child: SizedBox.square(
-                      dimension: context.echoInteraction.minimumTouchTarget,
-                      child: Center(
-                        child: Icon(
-                          AppIcons.dragHandle,
-                          size: 20,
-                          color: colors.muted,
-                        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(spacing.xs),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final dragHandle = MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              child: ReorderableDragStartListener(
+                index: index,
+                child: Semantics(
+                  button: true,
+                  label: '按住并拖动$title，调整优先顺序',
+                  child: SizedBox.square(
+                    dimension: context.echoInteraction.minimumTouchTarget,
+                    child: Center(
+                      child: Icon(
+                        AppIcons.dragHandle,
+                        size: 20,
+                        color: colors.muted,
                       ),
                     ),
                   ),
                 ),
-              );
-              final details = Padding(
-                padding: EdgeInsets.symmetric(vertical: spacing.xxs),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(title, style: context.echoTypography.title),
-                    if (description.trim().isNotEmpty) ...<Widget>[
-                      SizedBox(height: spacing.xxs),
-                      Text(
-                        description,
-                        style: context.echoTypography.metadata.copyWith(
-                          color: colors.muted,
-                        ),
+              ),
+            );
+            final details = Padding(
+              padding: EdgeInsets.symmetric(vertical: spacing.xxs),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(title, style: context.echoTypography.title),
+                  if (description.trim().isNotEmpty) ...<Widget>[
+                    SizedBox(height: spacing.xxs),
+                    Text(
+                      description,
+                      style: context.echoTypography.metadata.copyWith(
+                        color: colors.muted,
                       ),
-                    ],
+                    ),
                   ],
-                ),
-              );
-              final configureButton = onConfigure == null
-                  ? null
-                  : EchoIconButton(
-                      icon: AppIcons.tune,
-                      label: '$configureLabel$title',
-                      onPressed: onConfigure,
-                    );
-              void change(bool next) {
-                if (next == enabled) return;
-                EchoHaptics.play(context, EchoHaptic.control);
-                onChanged(next);
-              }
+                ],
+              ),
+            );
+            final configureButton = onConfigure == null
+                ? null
+                : EchoIconButton(
+                    icon: AppIcons.tune,
+                    label: '$configureLabel$title',
+                    onPressed: onConfigure,
+                  );
+            void change(bool next) {
+              if (next == enabled) return;
+              EchoHaptics.play(context, EchoHaptic.control);
+              onChanged(next);
+            }
 
-              final toggle = EchoPressable(
-                semanticLabel: '${enabled ? '停用' : '启用'}$title',
-                selected: enabled,
-                toggled: enabled,
-                onPressed: () => change(!enabled),
-                minimumSize: const Size(60, 48),
-                borderRadius: context.echoRadii.pill,
-                child: Center(
-                  child: EchoToggleIndicator(value: enabled, onChanged: change),
-                ),
-              );
-              final textScale = MediaQuery.textScalerOf(context).scale(1);
-              final stackActions =
-                  constraints.maxWidth < 300 || textScale >= 1.4;
+            final toggle = EchoPressable(
+              semanticLabel: '${enabled ? '停用' : '启用'}$title',
+              selected: enabled,
+              toggled: enabled,
+              onPressed: () => change(!enabled),
+              minimumSize: const Size(60, 48),
+              borderRadius: context.echoRadii.pill,
+              child: Center(
+                child: EchoToggleIndicator(value: enabled, onChanged: change),
+              ),
+            );
+            final textScale = MediaQuery.textScalerOf(context).scale(1);
+            final stackActions = constraints.maxWidth < 300 || textScale >= 1.4;
 
-              if (stackActions) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            if (stackActions) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      dragHandle,
+                      SizedBox(width: spacing.xs),
+                      Expanded(child: details),
+                    ],
+                  ),
+                  SizedBox(height: spacing.xs),
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start:
+                          context.echoInteraction.minimumTouchTarget +
+                          spacing.xs,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
                       children: <Widget>[
-                        dragHandle,
-                        SizedBox(width: spacing.xs),
-                        Expanded(child: details),
+                        if (configureButton != null) ...<Widget>[
+                          configureButton,
+                          SizedBox(width: spacing.xs),
+                        ],
+                        toggle,
                       ],
                     ),
-                    SizedBox(height: spacing.xs),
-                    Padding(
-                      padding: EdgeInsetsDirectional.only(
-                        start:
-                            context.echoInteraction.minimumTouchTarget +
-                            spacing.xs,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: <Widget>[
-                          if (configureButton != null) ...<Widget>[
-                            configureButton,
-                            SizedBox(width: spacing.xs),
-                          ],
-                          toggle,
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              }
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: <Widget>[
-                  dragHandle,
-                  SizedBox(width: spacing.xs),
-                  Expanded(child: details),
-                  if (configureButton != null) ...<Widget>[
-                    SizedBox(width: spacing.xxs),
-                    configureButton,
-                  ],
-                  SizedBox(width: spacing.xxs),
-                  toggle,
+                  ),
                 ],
               );
-            },
-          ),
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                dragHandle,
+                SizedBox(width: spacing.xs),
+                Expanded(child: details),
+                if (configureButton != null) ...<Widget>[
+                  SizedBox(width: spacing.xxs),
+                  configureButton,
+                ],
+                SizedBox(width: spacing.xxs),
+                toggle,
+              ],
+            );
+          },
         ),
       ),
     );
@@ -599,19 +599,22 @@ class EchoToggleIndicator extends StatelessWidget {
     final colors = context.echoColors;
     final motion = context.echoMotion;
     final quality = EchoGlass.qualityOf(context);
-    if (quality != null && onChanged != null) {
+    if (quality != null) {
       // The enclosing row owns the full 48dp target, keyboard and semantics.
       return ExcludeFocus(
         child: ExcludeSemantics(
-          child: GlassSwitch(
-            value: value,
-            onChanged: onChanged!,
-            activeColor: colors.accent,
-            inactiveColor: colors.controlBoundary.withValues(alpha: .55),
-            width: 54,
-            height: 30,
-            quality: quality,
-            enableHaptics: false,
+          child: IgnorePointer(
+            ignoring: onChanged == null,
+            child: GlassSwitch(
+              value: value,
+              onChanged: onChanged ?? (_) {},
+              activeColor: colors.accent,
+              inactiveColor: colors.ink.withValues(alpha: .22),
+              width: 52,
+              height: 30,
+              quality: quality,
+              enableHaptics: false,
+            ),
           ),
         ),
       );
@@ -624,11 +627,16 @@ class EchoToggleIndicator extends StatelessWidget {
       height: 30,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: value ? colors.accent : colors.raised,
+        color: value
+            ? colors.accent
+            : Color.alphaBlend(
+                colors.ink.withValues(alpha: .20),
+                colors.raised,
+              ),
         borderRadius: context.echoRadii.pill,
-        border: Border.all(
-          color: value ? colors.accent : colors.controlBoundary,
-        ),
+        border: MediaQuery.highContrastOf(context)
+            ? Border.all(color: colors.controlBoundary)
+            : null,
       ),
       child: AnimatedAlign(
         duration: motion.resolve(context, motion.state),
@@ -638,65 +646,19 @@ class EchoToggleIndicator extends StatelessWidget {
             : AlignmentDirectional.centerStart,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: value ? colors.onAccent : colors.muted,
+            color: value ? colors.onAccent : Colors.white,
             shape: BoxShape.circle,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x2906101B),
+                blurRadius: 4,
+                offset: Offset(0, 1),
+              ),
+            ],
           ),
-          child: const SizedBox.square(dimension: 22),
+          child: const SizedBox.square(dimension: 24),
         ),
       ),
     );
-  }
-}
-
-class EchoSpinningIcon extends StatefulWidget {
-  const EchoSpinningIcon({
-    super.key,
-    this.icon = AppIcons.refresh,
-    this.size = 20,
-    this.color,
-  });
-
-  final IconData icon;
-  final double size;
-  final Color? color;
-
-  @override
-  State<EchoSpinningIcon> createState() => _EchoSpinningIconState();
-}
-
-class _EchoSpinningIconState extends State<EchoSpinningIcon>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (context.echoReduceMotion) {
-      _controller
-        ..stop()
-        ..value = 0;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final glyph = Icon(
-      widget.icon,
-      size: widget.size,
-      color: widget.color ?? context.echoColors.accent,
-    );
-    if (context.echoReduceMotion) return glyph;
-    return RotationTransition(turns: _controller, child: glyph);
   }
 }

@@ -15,7 +15,8 @@ class EchoSegments extends StatefulWidget {
     required this.selected,
     required this.onSelected,
     this.semanticLabels,
-  }) : assert(labels.length > 1),
+  }) : assert(labels.length > 0),
+       assert(selected >= 0 && selected < labels.length),
        assert(semanticLabels == null || semanticLabels.length == labels.length);
 
   final List<String> labels;
@@ -76,7 +77,7 @@ class _EchoSegmentsState extends State<EchoSegments> {
     final height = context.echoInteraction.minimumTouchTarget;
     final radius = height / 2;
     final names = widget.semanticLabels ?? labels;
-    if (quality != null) {
+    if (quality != null && labels.length > 1) {
       return EchoGlassSurface(
         color: colors.surface,
         radius: radius,
@@ -121,7 +122,7 @@ class _EchoSegmentsState extends State<EchoSegments> {
               ),
               curve: context.echoMotion.easeOut,
               alignment: AlignmentDirectional(
-                2 * selected / (labels.length - 1) - 1,
+                labels.length == 1 ? 0 : 2 * selected / (labels.length - 1) - 1,
                 0,
               ),
               child: FractionallySizedBox(
@@ -146,12 +147,17 @@ class _EchoSegmentsState extends State<EchoSegments> {
                     selected: selected == i,
                     onPressed: () => _select(i),
                     borderRadius: context.echoRadii.pill,
-                    child: Center(
-                      heightFactor: 1,
-                      child: Text(
-                        labels[i],
-                        textAlign: TextAlign.center,
-                        style: selected == i ? active : idle,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        vertical: context.echoSpacing.xxs,
+                      ),
+                      child: Center(
+                        heightFactor: 1,
+                        child: Text(
+                          labels[i],
+                          textAlign: TextAlign.center,
+                          style: selected == i ? active : idle,
+                        ),
                       ),
                     ),
                   ),

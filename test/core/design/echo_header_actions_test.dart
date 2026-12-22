@@ -3,12 +3,14 @@ import 'package:echoes/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassButton;
+    show GlassButton, GlassAdaptiveScope, GlassQuality, AdaptiveGlass;
+
+import '../../helpers/standard_glass_host.dart';
 
 void main() {
   Widget app(Widget child) => MaterialApp(
     theme: AppTheme.light(),
-    builder: (_, content) => EchoGlassHost(child: content!),
+    builder: (_, content) => StandardGlassHost(child: content!),
     home: Scaffold(body: child),
   );
 
@@ -97,14 +99,140 @@ void main() {
     final capsule = find.byType(EchoGlassSurface);
     expect(capsule, findsOneWidget);
     expect(find.byType(EchoGlassOrb), findsOneWidget);
-    expect(
-      find.descendant(of: capsule, matching: find.byType(GlassButton)),
-      findsNothing,
+    final shell = find.descendant(
+      of: capsule,
+      matching: find.byType(GlassButton),
     );
+    expect(shell, findsOneWidget);
+    expect(tester.widget<GlassButton>(shell).useOwnLayer, isFalse);
+    expect(tester.widget<GlassButton>(shell).canRequestFocus, isFalse);
+    expect(
+      find.descendant(of: capsule, matching: find.byType(AnimatedScale)),
+      findsNothing,
+      reason: 'The capsule already owns the press animation',
+    );
+    expect(find.byType(BackdropGroup), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNWidgets(2));
+    final keys = tester
+        .elementList(find.byType(BackdropFilter))
+        .map((element) => BackdropGroup.of(element)?.backdropKey)
+        .toSet();
+    expect(keys.single, isNotNull);
     final left = tester.getRect(find.bySemanticsLabel('固定'));
     final right = tester.getRect(find.bySemanticsLabel('更多'));
-    expect(right.left - left.right, greaterThanOrEqualTo(4));
-    expect(left.size, const Size.square(48));
-    expect(right.size, left.size);
+    expect(right.left - left.right, closeTo(4, .001));
+    for (final label in ['固定', '更多']) {
+      expect(
+        tester.getSize(find.bySemanticsLabel(label)),
+        const Size.square(48),
+      );
+    }
+    await tester.tap(find.bySemanticsLabel('固定'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the shared standard lens travels with the stretched icon', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(
+        Center(
+          child: EchoGlassCluster(
+            child: EchoGlassOrb(
+              icon: AppIcons.search,
+              label: '搜索',
+              onPressed: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final blur = find.byType(BackdropFilter);
+    final glyph = find.byType(EchoIcon);
+    final origin = tester.getCenter(glyph);
+    expect(tester.getSize(blur), const Size.square(48));
+    final gesture = await tester.startGesture(origin);
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveBy(const Offset(18, 7));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect((tester.getCenter(glyph) - origin).distance, greaterThan(.1));
+    expect(
+      tester.getCenter(blur),
+      offsetMoreOrLessEquals(tester.getCenter(glyph)),
+    );
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(blur), offsetMoreOrLessEquals(origin, epsilon: .1));
+  });
+
+  testWidgets('minimum budget paints no live filters or glass buttons', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: GlassAdaptiveScope(
+          minQuality: GlassQuality.minimal,
+          maxQuality: GlassQuality.minimal,
+          initialQuality: GlassQuality.minimal,
+          child: Builder(
+            builder: (context) => Scaffold(
+              body: Column(
+                children: [
+                  EchoTopBar.back(
+                    context: context,
+                    title: '歌单',
+                    actions: [
+                      EchoIconButton(
+                        icon: AppIcons.more,
+                        label: '更多',
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                  EchoButton.primary(label: '保存', onPressed: () {}),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(AdaptiveGlass), findsNothing);
+    expect(find.byType(GlassButton), findsNothing);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.bySemanticsLabel('保存'), findsOneWidget);
+  });
+
+  testWidgets('canvas actions keep liquid feedback without live blur', (
+    tester,
+  ) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      app(
+        Column(
+          children: [
+            EchoButton.primary(
+              label: '保存',
+              expand: true,
+              onPressed: () => taps++,
+            ),
+            EchoButton.secondary(label: '加入歌单', onPressed: () => taps++),
+            EchoButton.destructive(label: '移除', onPressed: () => taps++),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(GlassButton), findsNWidgets(3));
+    expect(find.byType(BackdropFilter), findsNothing);
+    for (final name in ['保存', '加入歌单', '移除']) {
+      final action = find.bySemanticsLabel(name);
+      expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+      await tester.tap(action);
+    }
+    expect(taps, 3);
   });
 }

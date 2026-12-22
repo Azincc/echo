@@ -47,6 +47,12 @@ class EchoAppShell extends StatefulWidget {
 
 class _EchoAppShellState extends State<EchoAppShell> {
   final _depth = PlayerDepthController();
+  // The edge mask may be inserted or removed as the adaptive quality changes.
+  // Reparent the existing branch, including its navigator and scroll position.
+  final _contentKey = GlobalKey();
+  // Keep the active full-player route and its measured return target alive
+  // when the mini player moves between the floating and fixed slots.
+  final _compactPlayerKey = GlobalKey();
 
   bool _needsBaseline = true;
   final _minimize = GlassTabBarMinimizeController(
@@ -114,6 +120,7 @@ class _EchoAppShellState extends State<EchoAppShell> {
     final showNavigation = widget.showNavigation;
     final showMiniPlayer = widget.showMiniPlayer;
     final compactPlayer = PlayerDepthScope(
+      key: _compactPlayerKey,
       controller: _depth,
       child: widget.miniPlayer,
     );
@@ -167,14 +174,7 @@ class _EchoAppShellState extends State<EchoAppShell> {
               }
               return false;
             },
-            child: ValueListenableBuilder<double>(
-              valueListenable: _depth,
-              child: widget.body,
-              builder: (context, t, child) => Transform.scale(
-                scale: context.echoReduceMotion ? 1 : 1 - .04 * t,
-                child: child,
-              ),
-            ),
+            child: RepaintBoundary(key: _contentKey, child: widget.body),
           ),
         ),
         EchoWindowClass.medium || EchoWindowClass.expanded => _WideShellBody(
@@ -223,29 +223,29 @@ class _EchoAppShellState extends State<EchoAppShell> {
             )
           : null,
     );
-    if (quality == null) return scaffold;
     return Stack(
       fit: StackFit.expand,
       children: [
         scaffold,
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: Material(
-            type: MaterialType.transparency,
-            child: EchoGlassDock(
-              playerDepth: _depth,
-              quality: quality,
-              onSearch: widget.onSearch,
-              destinations: widget.destinations,
-              selectedBranchIndex: widget.selectedBranchIndex,
-              onDestinationSelected: _select,
-              miniPlayer: showMiniPlayer ? compactPlayer : null,
-              minimize: _minimize,
+        if (quality != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Material(
+              type: MaterialType.transparency,
+              child: EchoGlassDock(
+                playerDepth: _depth,
+                quality: quality,
+                onSearch: widget.onSearch,
+                destinations: widget.destinations,
+                selectedBranchIndex: widget.selectedBranchIndex,
+                onDestinationSelected: _select,
+                miniPlayer: showMiniPlayer ? compactPlayer : null,
+                minimize: _minimize,
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -419,15 +419,9 @@ class _WideShellBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: <Widget>[
-        if (showNavigation && windowClass == EchoWindowClass.medium)
-          EchoMediumNavigationRail(
-            destinations: destinations,
-            selectedBranchIndex: selectedBranchIndex,
-            onDestinationSelected: onDestinationSelected,
-            onSearch: onSearch,
-          )
-        else if (showNavigation)
-          EchoExpandedNavigationSidebar(
+        if (showNavigation)
+          EchoWideNavigation(
+            layout: windowClass,
             destinations: destinations,
             selectedBranchIndex: selectedBranchIndex,
             onDestinationSelected: onDestinationSelected,

@@ -118,12 +118,7 @@ void main() {
       final colors = tester.element(pill).echoColors;
       final fill = find.descendant(
         of: pill,
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is DecoratedBox &&
-              widget.decoration is BoxDecoration &&
-              (widget.decoration as BoxDecoration).color == colors.raised,
-        ),
+        matching: find.byType(EchoGlassSurface),
       );
       network.add(NetworkType.wifi);
       await tester.pumpAndSettle();
@@ -201,7 +196,7 @@ void main() {
       final target = tester.getRect(find.byType(EchoPressable));
       final outline = tester.getRect(fill);
       expect(tester.getRect(feedback), outline);
-      expect(outline.top, target.top);
+      expect(outline.center.dy, closeTo(target.center.dy, .01));
       expect(outline.height, lessThan(target.height));
       expect(target.height, greaterThanOrEqualTo(48));
       // Tap the transparent part below the visible capsule.

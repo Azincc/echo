@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassSegmentedControl;
 
+import '../../helpers/standard_glass_host.dart';
+
 void main() {
   final pulses = <String>[];
 
@@ -61,7 +63,7 @@ void main() {
     Future<void> show(int selected) => tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
-        builder: (context, child) => EchoGlassHost(child: child!),
+        builder: (context, child) => StandardGlassHost(child: child!),
         home: Scaffold(
           body: EchoSegments(
             labels: ['专辑', '单曲'],
@@ -100,8 +102,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('专辑'));
     await tester.pumpAndSettle();
-    DefaultTabController.of(tester.element(find.byType(TabBar))).index = 0;
+    expect(find.byType(TabBar), findsNothing);
+    final segments = find.byType(EchoSegments);
+    expect(tester.widget<EchoSegments>(segments).selected, 1);
+    DefaultTabController.of(tester.element(segments)).index = 0;
     await tester.pumpAndSettle();
+    expect(tester.widget<EchoSegments>(segments).selected, 0);
     expect(pulses, ['HapticFeedbackType.selectionClick']);
   });
 
@@ -111,12 +117,8 @@ void main() {
     var changes = 0;
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light(
-          appearance: EchoAppearance.standard.copyWith(
-            glassMode: EchoGlassMode.light,
-          ),
-        ),
-        builder: (context, child) => EchoGlassHost(child: child!),
+        theme: AppTheme.light(),
+        builder: (context, child) => StandardGlassHost(child: child!),
         home: Scaffold(
           body: EchoToggleSettingRow(
             icon: AppIcons.settings,

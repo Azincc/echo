@@ -6,15 +6,18 @@ import 'package:flutter/material.dart';
 import '../../theme/app_icons.dart';
 import '../echo_context.dart';
 import '../echo_haptics.dart';
+import 'echo_glass.dart';
 
 class EchoRefreshView extends StatefulWidget {
   const EchoRefreshView({
     super.key,
     required this.onRefresh,
+    this.headerLink,
     required this.child,
   });
 
   final RefreshCallback onRefresh;
+  final LayerLink? headerLink;
   final Widget child;
 
   @override
@@ -223,22 +226,37 @@ class _EchoRefreshViewState extends State<EchoRefreshView>
             start: 0,
             end: 0,
             child: IgnorePointer(
-              child: Center(
-                child: SlideTransition(
-                  position: context.echoReduceMotion
-                      ? const AlwaysStoppedAnimation(Offset.zero)
-                      : _slide,
-                  child: FadeTransition(
-                    opacity: context.echoReduceMotion
-                        ? const AlwaysStoppedAnimation(1.0)
-                        : _opacity,
-                    child: _buildFeedback(context, phase),
+              child: _belowHeader(
+                Center(
+                  child: SlideTransition(
+                    position: context.echoReduceMotion
+                        ? const AlwaysStoppedAnimation(Offset.zero)
+                        : _slide,
+                    child: FadeTransition(
+                      opacity: context.echoReduceMotion
+                          ? const AlwaysStoppedAnimation(1.0)
+                          : _opacity,
+                      child: _buildFeedback(context, phase),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
       ],
+    );
+  }
+
+  Widget _belowHeader(Widget child) {
+    final link = widget.headerLink;
+    if (link == null) return child;
+    return CompositedTransformFollower(
+      link: link,
+      showWhenUnlinked: false,
+      targetAnchor: Alignment.bottomCenter,
+      followerAnchor: Alignment.topCenter,
+      offset: Offset(0, context.echoSpacing.sm),
+      child: child,
     );
   }
 
@@ -261,37 +279,33 @@ class _EchoRefreshViewState extends State<EchoRefreshView>
       _RefreshPhase.completed => Icon(AppIcons.check, size: 18, color: color),
       _RefreshPhase.failed => Icon(AppIcons.error, size: 18, color: color),
     };
-    final motion = context.echoMotion;
     return Semantics(
       liveRegion: emphasized,
       label: phase.label,
       excludeSemantics: true,
-      child: AnimatedContainer(
-        duration: motion.resolve(context, motion.feedback),
-        curve: motion.easeOut,
-        decoration: BoxDecoration(
-          color: emphasized
-              ? Color.alphaBlend(accent.withValues(alpha: 0.12), colors.surface)
-              : colors.surface,
-          borderRadius: context.echoRadii.pill,
-          border: Border.all(
-            color: emphasized ? accent : colors.controlBoundary,
+      child: EchoGlassSurface(
+        color: colors.surface,
+        radius: context.echoRadii.scene.topLeft.x,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: context.echoSpacing.sm,
+            vertical: context.echoSpacing.xs,
           ),
-        ),
-        padding: EdgeInsets.symmetric(
-          horizontal: context.echoSpacing.sm,
-          vertical: context.echoSpacing.xs,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            icon,
-            SizedBox(width: context.echoSpacing.xs),
-            Text(
-              phase.label,
-              style: context.echoTypography.label.copyWith(color: colors.ink),
-            ),
-          ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              icon,
+              SizedBox(width: context.echoSpacing.xs),
+              Flexible(
+                child: Text(
+                  phase.label,
+                  style: context.echoTypography.label.copyWith(
+                    color: colors.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

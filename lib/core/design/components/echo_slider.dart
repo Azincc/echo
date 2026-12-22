@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../echo_context.dart';
 import '../echo_haptics.dart';
 
-class EchoSlider extends StatelessWidget {
+class EchoSlider extends StatefulWidget {
   const EchoSlider({
     super.key,
     required this.value,
@@ -40,42 +40,61 @@ class EchoSlider extends StatelessWidget {
   final Color? inactiveColor;
   final Color? thumbColor;
 
-  double _progress(double candidate) =>
-      ((candidate - min) / (max - min)).clamp(0.0, 1.0).toDouble();
+  @override
+  State<EchoSlider> createState() => _EchoSliderState();
+}
+
+class _EchoSliderState extends State<EchoSlider> {
+  static const double _thumbWidth = 28;
+  bool _dragging = false;
+
+  @override
+  void didUpdateWidget(EchoSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onChanged == null) _dragging = false;
+  }
+
+  double _progress(double value) =>
+      ((value - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
+
+  void _commit(double value) {
+    if (widget.onChanged == null || _dragging) return;
+    EchoHaptics.play(context, EchoHaptic.selection);
+    widget.onChangeStart?.call(widget.value);
+    widget.onChanged!(value);
+    widget.onChangeEnd?.call(value);
+  }
+
+  void _cancel() {
+    if (!_dragging) return;
+    setState(() => _dragging = false);
+    widget.onChangeCancel?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final step = (max - min) / 20;
-    final progress = _progress(value);
-    final secondaryProgress = secondaryValue == null
-        ? 0.0
-        : _progress(secondaryValue!);
-    final enabled = onChanged != null;
-
-    final increased = (value + step).clamp(min, max);
-    final decreased = (value - step).clamp(min, max);
+    final step = (widget.max - widget.min) / 20;
+    final value = widget.value;
+    final enabled = widget.onChanged != null;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final increased = (value + step).clamp(widget.min, widget.max);
+    final decreased = (value - step).clamp(widget.min, widget.max);
     String format(double next) =>
-        semanticValueFormatter?.call(next) ?? next.toStringAsFixed(0);
-    void commit(double next) {
-      onChangeStart?.call(value);
-      onChanged!(next);
-      onChangeEnd?.call(next);
-    }
-
+        widget.semanticValueFormatter?.call(next) ?? next.toStringAsFixed(0);
     void increase() {
-      if (increased != value) commit(increased);
+      if (increased != value) _commit(increased);
     }
 
     void decrease() {
-      if (decreased != value) commit(decreased);
+      if (decreased != value) _commit(decreased);
     }
 
     final slider = Semantics(
       container: true,
       slider: true,
       enabled: enabled,
-      label: semanticLabel,
-      value: semanticValue ?? format(value),
+      label: widget.semanticLabel,
+      value: widget.semanticValue ?? format(value),
       increasedValue: enabled && increased != value ? format(increased) : null,
       decreasedValue: enabled && decreased != value ? format(decreased) : null,
       onIncrease: enabled && increased != value ? increase : null,
@@ -84,113 +103,58 @@ class EchoSlider extends StatelessWidget {
         canRequestFocus: enabled,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            const thumbSize = 22.0;
             final width = constraints.maxWidth;
-            final travel = (width - thumbSize)
-                .clamp(0.0, double.infinity)
-                .toDouble();
-            final thumbStart = travel * progress;
-            final colors = context.echoColors;
-            final focused = Focus.of(context).hasPrimaryFocus;
-            final resolvedActive = activeColor ?? colors.accent;
-            final resolvedSecondary =
-                secondaryColor ?? resolvedActive.withValues(alpha: 0.42);
-            final resolvedInactive = inactiveColor ?? colors.controlBoundary;
-            final resolvedThumb = thumbColor ?? colors.ink;
-
+            // Keep the thumb centre and value mapping fixed as the track grows.
+            final travel = (width - _thumbWidth).clamp(0.0, width);
             double valueAt(double dx) {
               if (travel == 0) return value;
-              final direction = Directionality.of(context);
-              final local = direction == TextDirection.rtl ? width - dx : dx;
-              final nextProgress = ((local - thumbSize / 2) / travel)
-                  .clamp(0.0, 1.0)
-                  .toDouble();
-              return min + (max - min) * nextProgress;
+              final local = rtl ? width - dx : dx;
+              final progress = ((local - _thumbWidth / 2) / travel).clamp(
+                0.0,
+                1.0,
+              );
+              return widget.min + (widget.max - widget.min) * progress;
             }
 
             return GestureDetector(
               excludeFromSemantics: true,
               behavior: HitTestBehavior.opaque,
               onTapUp: enabled
-                  ? (details) {
-                      EchoHaptics.play(context, EchoHaptic.selection);
-                      commit(valueAt(details.localPosition.dx));
-                    }
+                  ? (d) => _commit(valueAt(d.localPosition.dx))
                   : null,
               onHorizontalDragStart: enabled
-                  ? (details) {
+                  ? (d) {
+                      setState(() => _dragging = true);
                       EchoHaptics.play(context, EchoHaptic.selection);
-                      onChangeStart?.call(value);
-                      onChanged!(valueAt(details.localPosition.dx));
+                      widget.onChangeStart?.call(value);
+                      widget.onChanged!(valueAt(d.localPosition.dx));
                     }
                   : null,
               onHorizontalDragUpdate: enabled
-                  ? (details) => onChanged!(valueAt(details.localPosition.dx))
+                  ? (d) {
+                      if (!_dragging) return;
+                      widget.onChanged!(valueAt(d.localPosition.dx));
+                    }
                   : null,
               onHorizontalDragEnd: enabled
-                  ? (details) =>
-                        onChangeEnd?.call(valueAt(details.localPosition.dx))
+                  ? (d) {
+                      if (!_dragging) return;
+                      setState(() => _dragging = false);
+                      widget.onChangeEnd?.call(valueAt(d.localPosition.dx));
+                    }
                   : null,
-              onHorizontalDragCancel: enabled ? onChangeCancel : null,
-              child: SizedBox(
-                height: context.echoInteraction.minimumTouchTarget,
-                child: Stack(
-                  alignment: AlignmentDirectional.centerStart,
-                  children: <Widget>[
-                    PositionedDirectional(
-                      start: thumbSize / 2,
-                      end: thumbSize / 2,
-                      child: ClipRRect(
-                        borderRadius: context.echoRadii.pill,
-                        child: SizedBox(
-                          height: 4,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: <Widget>[
-                              ColoredBox(color: resolvedInactive),
-                              Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: FractionallySizedBox(
-                                  widthFactor: secondaryProgress,
-                                  heightFactor: 1,
-                                  child: ColoredBox(color: resolvedSecondary),
-                                ),
-                              ),
-                              Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: FractionallySizedBox(
-                                  widthFactor: progress,
-                                  heightFactor: 1,
-                                  child: ColoredBox(color: resolvedActive),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    PositionedDirectional(
-                      start: thumbStart,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: enabled ? resolvedThumb : colors.onDisabled,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: focused ? colors.accent : colors.surface,
-                            width: 3,
-                          ),
-                          boxShadow: <BoxShadow>[
-                            BoxShadow(
-                              color: colors.scrim.withValues(alpha: 0.22),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: const SizedBox.square(dimension: thumbSize),
-                      ),
-                    ),
-                  ],
+              onHorizontalDragCancel: enabled ? _cancel : null,
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerCancel: (_) => _cancel(),
+                child: SizedBox(
+                  height: context.echoInteraction.minimumTouchTarget,
+                  child: _track(
+                    context,
+                    enabled,
+                    travel,
+                    Focus.of(context).hasPrimaryFocus,
+                  ),
                 ),
               ),
             );
@@ -199,7 +163,6 @@ class EchoSlider extends StatelessWidget {
       ),
     );
     if (!enabled) return slider;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.arrowRight): rtl
@@ -212,6 +175,97 @@ class EchoSlider extends StatelessWidget {
         const SingleActivator(LogicalKeyboardKey.arrowDown): decrease,
       },
       child: slider,
+    );
+  }
+
+  Widget _track(
+    BuildContext context,
+    bool enabled,
+    double travel,
+    bool focused,
+  ) {
+    final colors = context.echoColors;
+    final motion = context.echoMotion;
+    final radius = context.echoRadii.pill;
+    final contrast = MediaQuery.highContrastOf(context);
+    final progress = _progress(widget.value);
+    final active = enabled
+        ? widget.activeColor ?? colors.accent
+        : colors.onDisabled;
+    final inactive =
+        widget.inactiveColor ??
+        (contrast ? colors.controlBoundary : colors.ink.withValues(alpha: .18));
+    final thumb = enabled ? widget.thumbColor ?? colors.ink : colors.onDisabled;
+    Widget fill(double fraction, Color color) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FractionallySizedBox(
+        widthFactor: fraction,
+        heightFactor: 1,
+        child: ColoredBox(color: color),
+      ),
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: _dragging ? 1 : 0),
+      duration: motion.resolve(context, motion.feedback),
+      curve: motion.easeOut,
+      builder: (context, amount, _) => Stack(
+        alignment: AlignmentDirectional.centerStart,
+        children: [
+          Center(
+            child: ClipRRect(
+              borderRadius: radius,
+              child: SizedBox(
+                key: const ValueKey('echo-slider-track'),
+                width: travel,
+                height: 5 + amount * 3,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(color: inactive),
+                    if (widget.secondaryValue case final buffered?)
+                      fill(
+                        _progress(buffered),
+                        widget.secondaryColor ?? active.withValues(alpha: .42),
+                      ),
+                    fill(progress, active),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          PositionedDirectional(
+            start: travel * progress,
+            width: _thumbWidth,
+            child: Center(
+              child: Container(
+                width: 24 + 4 * amount,
+                height: 18 + 4 * amount,
+                decoration: BoxDecoration(
+                  color: thumb,
+                  borderRadius: radius,
+                  border: focused || contrast
+                      ? Border.all(
+                          color: focused ? colors.accent : colors.surface,
+                          width: 2,
+                        )
+                      : null,
+                  boxShadow: enabled && !contrast
+                      ? [
+                          BoxShadow(
+                            color: colors.scrim.withValues(
+                              alpha: .16 + .08 * amount,
+                            ),
+                            blurRadius: 4 + 4 * amount,
+                            offset: Offset(0, 1 + amount),
+                          ),
+                        ]
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

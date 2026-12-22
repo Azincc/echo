@@ -36,7 +36,6 @@ class EchoAlbumTile extends StatelessWidget {
       onPressed: onPressed,
       onLongPress: onLongPress,
       minimumSize: const Size(96, 96),
-      scaleOnPress: true,
       borderRadius: context.echoRadii.control,
       child: Padding(
         padding: EdgeInsets.only(bottom: context.echoSpacing.xs),
@@ -139,7 +138,6 @@ class EchoAlbumRow extends StatelessWidget {
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,
       ),
-      borderRadius: BorderRadius.zero,
       child: Padding(
         padding:
             contentPadding ??
@@ -232,7 +230,6 @@ class EchoArtistRow extends StatelessWidget {
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,
       ),
-      borderRadius: BorderRadius.zero,
       child: Padding(
         padding:
             contentPadding ??

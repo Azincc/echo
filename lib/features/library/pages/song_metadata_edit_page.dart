@@ -1216,7 +1216,9 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
       final source = candidate.source.trim();
       addOption(
         candidate.metadata.coverUrl,
-        source.isEmpty ? '候选 ${index + 1}' : '${_metadataSourceLabel(source)}封面',
+        source.isEmpty
+            ? '候选 ${index + 1}'
+            : '${_metadataSourceLabel(source)}封面',
         index,
       );
     }
@@ -1596,36 +1598,31 @@ class _SearchDimensionToggle extends StatelessWidget {
         context.echoInteraction.minimumTouchTarget,
         context.echoInteraction.minimumTouchTarget,
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? colors.accent.withValues(alpha: 0.1)
-              : colors.surface,
-          borderRadius: context.echoRadii.control,
-          border: Border.all(
-            color: selected ? colors.accent : colors.controlBoundary,
-          ),
+      decoration: BoxDecoration(
+        color: selected ? colors.selectionFill : colors.surface,
+        border: Border.all(
+          color: selected ? colors.accent : colors.controlBoundary,
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: context.echoSpacing.sm,
-            vertical: context.echoSpacing.xs,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(icon, size: 18, color: foreground),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.sm,
+          vertical: context.echoSpacing.xs,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 18, color: foreground),
+            SizedBox(width: context.echoSpacing.xs),
+            Text(
+              label,
+              style: context.echoTypography.label.copyWith(color: foreground),
+            ),
+            if (selected) ...<Widget>[
               SizedBox(width: context.echoSpacing.xs),
-              Text(
-                label,
-                style: context.echoTypography.label.copyWith(color: foreground),
-              ),
-              if (selected) ...<Widget>[
-                SizedBox(width: context.echoSpacing.xs),
-                Icon(AppIcons.check, size: 18, color: colors.accent),
-              ],
+              Icon(AppIcons.check, size: 18, color: colors.accent),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -1893,92 +1890,87 @@ class _MetadataFieldChoiceRow extends StatelessWidget {
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? colors.accent.withValues(alpha: 0.1)
-              : colors.raised,
-          borderRadius: context.echoRadii.control,
-          border: Border.all(
-            color: selected ? colors.accent : colors.controlBoundary,
-          ),
+      decoration: BoxDecoration(
+        color: selected ? colors.selectionFill : colors.raised,
+        border: Border.all(
+          color: selected ? colors.accent : colors.controlBoundary,
         ),
-        child: Padding(
-          padding: EdgeInsets.all(context.echoSpacing.sm),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              SizedBox.square(
-                dimension: context.echoInteraction.minimumTouchTarget,
-                child: Center(
-                  child: Icon(
-                    selected ? AppIcons.checkCircle : AppIcons.radio,
-                    size: 22,
-                    color: selected ? colors.accent : colors.muted,
-                  ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(context.echoSpacing.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SizedBox.square(
+              dimension: context.echoInteraction.minimumTouchTarget,
+              child: Center(
+                child: Icon(
+                  selected ? AppIcons.checkCircle : AppIcons.radio,
+                  size: 22,
+                  color: selected ? colors.accent : colors.muted,
                 ),
               ),
-              SizedBox(width: context.echoSpacing.xs),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: context.echoSpacing.xs,
-                      runSpacing: context.echoSpacing.xxs,
-                      children: <Widget>[
-                        Text(option.label, style: context.echoTypography.title),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Icon(
-                              option.changed
-                                  ? AppIcons.tune
-                                  : AppIcons.checkCircleOutline,
-                              size: 16,
+            ),
+            SizedBox(width: context.echoSpacing.xs),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: context.echoSpacing.xs,
+                    runSpacing: context.echoSpacing.xxs,
+                    children: <Widget>[
+                      Text(option.label, style: context.echoTypography.title),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            option.changed
+                                ? AppIcons.tune
+                                : AppIcons.checkCircleOutline,
+                            size: 16,
+                            color: statusColor,
+                          ),
+                          SizedBox(width: context.echoSpacing.xxs),
+                          Text(
+                            option.changed ? '有差异' : '一致',
+                            style: context.echoTypography.metadata.copyWith(
                               color: statusColor,
                             ),
-                            SizedBox(width: context.echoSpacing.xxs),
-                            Text(
-                              option.changed ? '有差异' : '一致',
-                              style: context.echoTypography.metadata.copyWith(
-                                color: statusColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: context.echoSpacing.sm),
-                    Text(
-                      '当前值',
-                      style: context.echoTypography.label.copyWith(
-                        color: colors.muted,
+                          ),
+                        ],
                       ),
+                    ],
+                  ),
+                  SizedBox(height: context.echoSpacing.sm),
+                  Text(
+                    '当前值',
+                    style: context.echoTypography.label.copyWith(
+                      color: colors.muted,
                     ),
-                    SizedBox(height: context.echoSpacing.xxs),
-                    Text(
-                      _displayValue(option.currentValue),
-                      style: context.echoTypography.body,
+                  ),
+                  SizedBox(height: context.echoSpacing.xxs),
+                  Text(
+                    _displayValue(option.currentValue),
+                    style: context.echoTypography.body,
+                  ),
+                  SizedBox(height: context.echoSpacing.sm),
+                  Text(
+                    '候选值',
+                    style: context.echoTypography.label.copyWith(
+                      color: colors.accent,
                     ),
-                    SizedBox(height: context.echoSpacing.sm),
-                    Text(
-                      '候选值',
-                      style: context.echoTypography.label.copyWith(
-                        color: colors.accent,
-                      ),
-                    ),
-                    SizedBox(height: context.echoSpacing.xxs),
-                    Text(
-                      _displayValue(option.candidateValue),
-                      style: context.echoTypography.body,
-                    ),
-                  ],
-                ),
+                  ),
+                  SizedBox(height: context.echoSpacing.xxs),
+                  Text(
+                    _displayValue(option.candidateValue),
+                    style: context.echoTypography.body,
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -2024,71 +2016,66 @@ class _MetadataCandidateRow extends StatelessWidget {
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? colors.accent.withValues(alpha: 0.1)
-              : colors.surface,
-          borderRadius: context.echoRadii.control,
-          border: Border.all(
-            color: selected ? colors.accent : colors.controlBoundary,
-          ),
+      decoration: BoxDecoration(
+        color: selected ? colors.selectionFill : colors.surface,
+        border: Border.all(
+          color: selected ? colors.accent : colors.controlBoundary,
         ),
-        child: Padding(
-          padding: EdgeInsets.all(context.echoSpacing.xs),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              _NetworkCoverArt(
-                url: metadata.coverUrl,
-                size: context.echoInteraction.minimumTouchTarget,
-                semanticLabel: '$title 的候选封面',
-              ),
-              SizedBox(width: context.echoSpacing.sm),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(title, style: context.echoTypography.title),
-                    if (detail.isNotEmpty) ...<Widget>[
-                      SizedBox(height: context.echoSpacing.xxs),
-                      Text(
-                        detail,
-                        style: context.echoTypography.body.copyWith(
-                          color: colors.muted,
-                        ),
-                      ),
-                    ],
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(context.echoSpacing.xs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            _NetworkCoverArt(
+              url: metadata.coverUrl,
+              size: context.echoInteraction.minimumTouchTarget,
+              semanticLabel: '$title 的候选封面',
+            ),
+            SizedBox(width: context.echoSpacing.sm),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(title, style: context.echoTypography.title),
+                  if (detail.isNotEmpty) ...<Widget>[
                     SizedBox(height: context.echoSpacing.xxs),
                     Text(
-                      candidate.trackId.isEmpty
-                          ? '结果 $resultNumber · $availableFieldCount 个字段'
-                          : '结果 $resultNumber · ID ${candidate.trackId} · $availableFieldCount 个字段',
-                      style: context.echoTypography.metadata.copyWith(
+                      detail,
+                      style: context.echoTypography.body.copyWith(
                         color: colors.muted,
                       ),
                     ),
-                    if (selected) ...<Widget>[
-                      SizedBox(height: context.echoSpacing.xxs),
-                      Text(
-                        '最近已应用',
-                        style: context.echoTypography.metadata.copyWith(
-                          color: colors.accent,
-                        ),
-                      ),
-                    ],
                   ],
-                ),
+                  SizedBox(height: context.echoSpacing.xxs),
+                  Text(
+                    candidate.trackId.isEmpty
+                        ? '结果 $resultNumber · $availableFieldCount 个字段'
+                        : '结果 $resultNumber · ID ${candidate.trackId} · $availableFieldCount 个字段',
+                    style: context.echoTypography.metadata.copyWith(
+                      color: colors.muted,
+                    ),
+                  ),
+                  if (selected) ...<Widget>[
+                    SizedBox(height: context.echoSpacing.xxs),
+                    Text(
+                      '最近已应用',
+                      style: context.echoTypography.metadata.copyWith(
+                        color: colors.accent,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              SizedBox(width: context.echoSpacing.xs),
-              Icon(
-                selected ? AppIcons.checkCircle : AppIcons.tune,
-                size: 22,
-                color: selected ? colors.accent : colors.muted,
-              ),
-            ],
-          ),
+            ),
+            SizedBox(width: context.echoSpacing.xs),
+            Icon(
+              selected ? AppIcons.checkCircle : AppIcons.tune,
+              size: 22,
+              color: selected ? colors.accent : colors.muted,
+            ),
+          ],
         ),
       ),
     );
@@ -2132,63 +2119,58 @@ class _CoverCandidateTile extends StatelessWidget {
         selected: selected,
         onPressed: enabled ? onPressed : null,
         minimumSize: Size(width, width),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected
-                ? colors.accent.withValues(alpha: 0.1)
-                : colors.raised,
-            borderRadius: context.echoRadii.control,
-            border: Border.all(
-              color: selected ? colors.accent : colors.controlBoundary,
-            ),
+        decoration: BoxDecoration(
+          color: selected ? colors.selectionFill : colors.raised,
+          border: Border.all(
+            color: selected ? colors.accent : colors.controlBoundary,
           ),
-          child: Padding(
-            padding: EdgeInsets.all(context.echoSpacing.xxs),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Stack(
-                  children: <Widget>[
-                    _NetworkCoverArt(
-                      url: option.url,
-                      size: width - context.echoSpacing.xs,
-                      semanticLabel: '${option.label}封面候选',
-                    ),
-                    if (selected)
-                      PositionedDirectional(
-                        top: context.echoSpacing.xxs,
-                        end: context.echoSpacing.xxs,
-                        child: EchoSurface(
-                          level: EchoSurfaceLevel.floating,
-                          color: colors.accent,
-                          borderRadius: context.echoRadii.pill,
-                          padding: EdgeInsets.all(context.echoSpacing.xxs),
-                          child: Icon(
-                            AppIcons.check,
-                            size: 16,
-                            color: colors.onAccent,
-                          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.all(context.echoSpacing.xxs),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Stack(
+                children: <Widget>[
+                  _NetworkCoverArt(
+                    url: option.url,
+                    size: width - context.echoSpacing.xs,
+                    semanticLabel: '${option.label}封面候选',
+                  ),
+                  if (selected)
+                    PositionedDirectional(
+                      top: context.echoSpacing.xxs,
+                      end: context.echoSpacing.xxs,
+                      child: EchoSurface(
+                        level: EchoSurfaceLevel.floating,
+                        color: colors.accent,
+                        borderRadius: context.echoRadii.pill,
+                        padding: EdgeInsets.all(context.echoSpacing.xxs),
+                        child: Icon(
+                          AppIcons.check,
+                          size: 16,
+                          color: colors.onAccent,
                         ),
                       ),
-                  ],
-                ),
-                SizedBox(height: context.echoSpacing.xs),
-                Text(
-                  option.label,
-                  textAlign: TextAlign.center,
-                  style: context.echoTypography.label,
-                ),
-                if (selected)
-                  Text(
-                    '已选择',
-                    textAlign: TextAlign.center,
-                    style: context.echoTypography.metadata.copyWith(
-                      color: colors.accent,
                     ),
+                ],
+              ),
+              SizedBox(height: context.echoSpacing.xs),
+              Text(
+                option.label,
+                textAlign: TextAlign.center,
+                style: context.echoTypography.label,
+              ),
+              if (selected)
+                Text(
+                  '已选择',
+                  textAlign: TextAlign.center,
+                  style: context.echoTypography.metadata.copyWith(
+                    color: colors.accent,
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),

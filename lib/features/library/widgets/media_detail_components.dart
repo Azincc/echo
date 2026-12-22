@@ -224,7 +224,6 @@ class MediaDetailAlbumTile extends StatelessWidget {
 
     return EchoPressable(
       semanticLabel: '${album.name}，$metadata',
-      scaleOnPress: true,
       onPressed: onPressed,
       onLongPress: onLongPress,
       minimumSize: const Size(double.infinity, 64),

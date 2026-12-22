@@ -58,6 +58,14 @@ const _configuredEmbed = EmbedServiceConfig(
 );
 
 void main() {
+  // At large text sizes the pinned filters also scroll horizontally.
+  final resultsScrollable = find.descendant(
+    of: find.byKey(const ValueKey<String>('search_results_list')),
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is Scrollable && widget.axisDirection == AxisDirection.down,
+    ),
+  );
   final songs = <Song>[
     Song(
       id: 'song-1',
@@ -379,8 +387,16 @@ void main() {
     await tester.enterText(textField, '夜航');
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.text('准备搜索'), findsOneWidget);
-    expect(find.text('停止输入后将搜索“夜航”。'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search_draft')), findsOneWidget);
+    expect(find.bySemanticsLabel('正在搜索“夜航”'), findsNothing);
+    expect(
+      tester.widget<EchoTextField>(find.byType(EchoTextField)).helperText,
+      isNull,
+    );
+    expect(
+      find.ancestor(of: textField, matching: find.byType(EchoGlassSurface)),
+      findsOneWidget,
+    );
     expect(find.text(songs.first.title), findsNothing);
     expect(queries, <String>['晨光']);
 
@@ -470,6 +486,9 @@ void main() {
     expect(errorStatus.flagsCollection.isLiveRegion, isTrue);
 
     await tester.tap(find.text('重试'));
+    // Flush the invalidation and the asynchronous retry independently. The
+    // reduced-motion loading state does not keep a frame ticker running.
+    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(attempts, 2);
@@ -515,13 +534,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.bySemanticsLabel(RegExp('正在播放.*第二首.*歌手乙')), findsOneWidget);
-    final resultsList = find.byKey(
-      const ValueKey<String>('search_results_list'),
+    final filters = find.descendant(
+      of: find.byKey(const ValueKey<String>('search_results_list')),
+      matching: find.byType(EchoSegments),
     );
-    final resultsScrollable = find.descendant(
-      of: resultsList,
-      matching: find.byType(Scrollable),
-    );
+    final filtersTop = tester.getTopLeft(filters).dy;
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey<String>('search_section_albums')),
       220,
@@ -536,6 +553,7 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(EchoArtistRow), findsOneWidget);
+    expect(tester.getTopLeft(filters).dy, filtersTop);
     expect(
       find.byKey(const ValueKey<String>('search_section_artists')),
       findsOneWidget,
@@ -657,10 +675,7 @@ void main() {
             : result(resultSongs: [songs.first]),
       );
       await _submitQuery(tester, '原查询');
-      final scrollable = find.descendant(
-        of: find.byType(CustomScrollView),
-        matching: find.byType(Scrollable),
-      );
+      final scrollable = resultsScrollable;
       expect(find.text('原歌曲3'), findsNothing);
       await tester.tap(find.bySemanticsLabel('搜索分类：歌曲'));
       await tester.pumpAndSettle();

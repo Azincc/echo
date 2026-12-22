@@ -142,32 +142,46 @@ void main() {
       expect(selectedBranch, 1);
     });
 
-    testWidgets('uses filled icons and restrained selection markers', (
-      tester,
-    ) async {
-      await _pumpShell(tester, size: const Size(390, 800));
+    testWidgets(
+      'uses filled icons and neutral selection surfaces under the actions',
+      (tester) async {
+        await _pumpShell(tester, size: const Size(390, 800));
 
-      final selectedMarker = _compactSelectionIndicator(0);
-      final unselectedMarker = _compactSelectionIndicator(1);
-      expect(tester.getSize(selectedMarker), const Size(24, 3));
-      expect(tester.widget<AnimatedOpacity>(selectedMarker).opacity, 1);
-      expect(tester.widget<AnimatedOpacity>(unselectedMarker).opacity, 0);
-      expect(find.byIcon(AppIcons.homeFilled), findsOneWidget);
-      expect(find.byIcon(AppIcons.home), findsNothing);
-      expect(find.byIcon(AppIcons.library), findsOneWidget);
+        final selectedMarker = _compactSelectionIndicator(0);
+        final unselectedMarker = _compactSelectionIndicator(1);
+        expect(
+          tester.getRect(selectedMarker),
+          tester.getRect(find.bySemanticsLabel('音乐流')),
+        );
+        expect(tester.widget<AnimatedOpacity>(selectedMarker).opacity, 1);
+        expect(tester.widget<AnimatedOpacity>(unselectedMarker).opacity, 0);
+        expect(find.byIcon(AppIcons.homeFilled), findsOneWidget);
+        expect(find.byIcon(AppIcons.home), findsNothing);
+        expect(find.byIcon(AppIcons.library), findsOneWidget);
 
-      await _pumpShell(
-        tester,
-        size: const Size(600, 800),
-        selectedBranchIndex: 1,
-      );
-      expect(
-        tester.widget<AnimatedOpacity>(_mediumSelectionIndicator(1)).opacity,
-        1,
-      );
-      expect(tester.getSize(_mediumSelectionIndicator(1)), const Size(3, 28));
-      expect(find.byIcon(AppIcons.libraryFilled), findsOneWidget);
-    });
+        await _pumpShell(
+          tester,
+          size: const Size(600, 800),
+          selectedBranchIndex: 1,
+        );
+        expect(
+          tester.widget<AnimatedOpacity>(_mediumSelectionIndicator(1)).opacity,
+          1,
+        );
+        expect(
+          tester.getRect(_mediumSelectionIndicator(1)),
+          tester.getRect(find.bySemanticsLabel('我的')),
+        );
+        expect(
+          find.descendant(
+            of: _mediumNavigation,
+            matching: find.byType(EchoGlassSurface),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(AppIcons.libraryFilled), findsOneWidget);
+      },
+    );
 
     testWidgets('200 percent text remains usable in every window class', (
       tester,

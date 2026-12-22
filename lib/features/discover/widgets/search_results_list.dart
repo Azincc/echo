@@ -93,6 +93,9 @@ class SearchResultsList extends ConsumerStatefulWidget {
 
 class _SearchResultsListState extends ConsumerState<SearchResultsList> {
   _Filter _filter = _Filter.all;
+  // Only the results change scroll positions. A finger sliding across the
+  // filters must stay on the same segmented control for the whole gesture.
+  final _filtersKey = GlobalKey();
   late final _songs = _CategoryResults<Song>(
     SearchCategory.song,
     widget.firstPage.songs,
@@ -174,109 +177,108 @@ class _SearchResultsListState extends ConsumerState<SearchResultsList> {
       ..._section(_Filter.playlist, widget.playlists, best),
     ];
     final padding = context.echoPageHorizontalPadding;
+    final inset = context.echoSpacing.xs;
+    final gutter = padding - inset;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1000),
-        child: Column(
-          children: [
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: padding),
-              child: _SearchFilters(selected: _filter, onChanged: _select),
-            ),
-            Expanded(
-              child: KeyedSubtree(
-                key: PageStorageKey((widget.query, _filter)),
-                child: CustomScrollView(
-                  key: const ValueKey<String>('search_results_list'),
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
+        child: KeyedSubtree(
+          key: PageStorageKey((widget.query, _filter)),
+          child: CustomScrollView(
+            key: const ValueKey<String>('search_results_list'),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              EchoPinnedHeader(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: padding),
+                  child: _SearchFilters(
+                    key: _filtersKey,
+                    selected: _filter,
+                    onChanged: _select,
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  inset,
+                  gutter,
+                  context.echoSpacing.xxl + context.echoShellBottomObstruction,
+                ),
+                sliver: SliverMainAxisGroup(
                   slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        padding,
-                        context.echoSpacing.xs,
-                        padding,
-                        context.echoSpacing.xxl +
-                            context.echoShellBottomObstruction,
+                    if (_filter == _Filter.all)
+                      SliverToBoxAdapter(
+                        child: Semantics(
+                          key: const ValueKey<String>('search_results_summary'),
+                          container: true,
+                          liveRegion: true,
+                          excludeSemantics: true,
+                          label: '“${widget.query}”搜索完成，$summary',
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: inset),
+                            child: Text(
+                              summary,
+                              style: context.echoTypography.metadata.copyWith(
+                                color: context.echoColors.muted,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      sliver: SliverMainAxisGroup(
-                        slivers: [
-                          if (_filter == _Filter.all)
-                            SliverToBoxAdapter(
-                              child: Semantics(
-                                key: const ValueKey<String>(
-                                  'search_results_summary',
-                                ),
-                                container: true,
-                                liveRegion: true,
-                                excludeSemantics: true,
-                                label: '“${widget.query}”搜索完成，$summary',
-                                child: Text(
-                                  summary,
-                                  style: context.echoTypography.metadata
-                                      .copyWith(
-                                        color: context.echoColors.muted,
-                                      ),
-                                ),
-                              ),
-                            ),
-                          if (widget.playlistFailed || widget.searchFailed)
-                            SliverToBoxAdapter(
-                              child: EchoButton.ghost(
-                                label: widget.playlistFailed
-                                    ? '歌单加载失败，重试'
-                                    : '音乐搜索失败，重试',
-                                onPressed: () {
-                                  if (widget.playlistFailed) {
-                                    ref.invalidate(playlistsProvider);
-                                  }
-                                  if (widget.searchFailed) {
-                                    ref.invalidate(
-                                      searchProvider(widget.query),
-                                    );
-                                  }
-                                },
-                              ),
-                            ),
-                          if (best != null)
-                            SliverToBoxAdapter(
-                              child: Column(
-                                children: [
-                                  EchoSectionHeader(
-                                    title: '最佳匹配',
-                                    padding: EdgeInsets.only(
-                                      top: context.echoSpacing.md,
-                                    ),
-                                  ),
-                                  _row(
-                                    best,
-                                    best is Song
-                                        ? _songs.items.indexOf(best)
-                                        : 0,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ...sections,
-                          if (sections.isEmpty && best == null)
-                            SliverToBoxAdapter(
-                              child: EchoEmptyState(
-                                title: '没有匹配的${_filter.label}',
-                                description: '可以尝试更短的关键词，或查看其他分类。',
-                                icon: AppIcons.fileSearch,
-                                actionLabel: '查看综合结果',
-                                onAction: () => _select(_Filter.all),
-                              ),
-                            ),
-                        ],
+                    if (widget.playlistFailed || widget.searchFailed)
+                      SliverToBoxAdapter(
+                        child: EchoButton.ghost(
+                          label: widget.playlistFailed
+                              ? '歌单加载失败，重试'
+                              : '音乐搜索失败，重试',
+                          onPressed: () {
+                            if (widget.playlistFailed) {
+                              ref.invalidate(playlistsProvider);
+                            }
+                            if (widget.searchFailed) {
+                              ref.invalidate(searchProvider(widget.query));
+                            }
+                          },
+                        ),
                       ),
-                    ),
+                    if (best != null)
+                      SliverToBoxAdapter(
+                        child: Column(
+                          children: [
+                            EchoSectionHeader(
+                              title: '最佳匹配',
+                              padding: EdgeInsets.fromLTRB(
+                                inset,
+                                context.echoSpacing.md,
+                                inset,
+                                0,
+                              ),
+                            ),
+                            _row(
+                              best,
+                              best is Song ? _songs.items.indexOf(best) : 0,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ...sections,
+                    if (sections.isEmpty && best == null)
+                      SliverToBoxAdapter(
+                        child: EchoEmptyState(
+                          title: '没有匹配的${_filter.label}',
+                          description: '可以尝试更短的关键词，或查看其他分类。',
+                          icon: AppIcons.fileSearch,
+                          actionLabel: '查看综合结果',
+                          onAction: () => _select(_Filter.all),
+                        ),
+                      ),
                   ],
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -291,7 +293,7 @@ class _SearchResultsListState extends ConsumerState<SearchResultsList> {
   }
 
   Widget _row(Object item, int index) {
-    final padding = EdgeInsets.symmetric(vertical: context.echoSpacing.xs);
+    final padding = EdgeInsets.all(context.echoSpacing.xs);
     switch (item) {
       case Song song:
         void options() {
@@ -381,10 +383,9 @@ class _SearchResultsListState extends ConsumerState<SearchResultsList> {
           child: EchoSectionHeader(
             key: ValueKey<String>('search_section_${type.name}s'),
             title: label,
-            padding: EdgeInsets.only(
-              top: context.echoSpacing.md,
-              bottom: context.echoSpacing.xs,
-            ),
+            padding: EdgeInsets.all(
+              context.echoSpacing.xs,
+            ).copyWith(top: context.echoSpacing.md),
             actionLabel: hasAll ? '查看全部' : null,
             onAction: () => _select(type),
           ),
@@ -423,69 +424,45 @@ class _SearchResultsListState extends ConsumerState<SearchResultsList> {
 }
 
 class _SearchFilters extends StatelessWidget {
-  const _SearchFilters({required this.selected, required this.onChanged});
+  const _SearchFilters({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+  });
+
   final _Filter selected;
   final ValueChanged<_Filter> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.echoColors;
-    final radius = context.echoRadii.pill;
+    const filters = _Filter.values;
+    final control = EchoSegments(
+      labels: [for (final type in filters) type.label],
+      semanticLabels: [for (final type in filters) '搜索分类：${type.label}'],
+      selected: selected.index,
+      onSelected: (index) {
+        EchoHaptics.play(context, EchoHaptic.selection);
+        onChanged(filters[index]);
+      },
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final minimumWidth =
-            MediaQuery.textScalerOf(context).scale(13) * 2 +
+        final labelWidth =
+            MediaQuery.textScalerOf(
+                  context,
+                ).scale(context.echoTypography.label.fontSize!) *
+                2 +
             context.echoSpacing.md;
-        final wide =
-            constraints.maxWidth / _Filter.values.length >= minimumWidth;
-        final bar = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final type in _Filter.values)
-              SizedBox(
-                width: wide
-                    ? constraints.maxWidth / _Filter.values.length
-                    : minimumWidth,
-                child: EchoPressable(
-                  key: ValueKey('search_filter_${type.name}'),
-                  semanticLabel: '搜索分类：${type.label}',
-                  onPressed: () => onChanged(type),
-                  selected: selected == type,
-                  borderRadius: radius,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: radius,
-                      color: type == selected
-                          ? colors.accent.withValues(alpha: 0.14)
-                          : Colors.transparent,
-                    ),
-                    child: Center(
-                      child: Text(
-                        type.label,
-                        style: context.echoTypography.label.copyWith(
-                          color: selected == type
-                              ? colors.accent
-                              : colors.muted,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-        return EchoSurface(
-          level: EchoSurfaceLevel.raised,
-          borderRadius: radius,
-          child: SizedBox(
-            height: context.echoInteraction.minimumTouchTarget,
-            child: wide
-                ? bar
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: bar,
-                  ),
-          ),
+        final minimumWidth =
+            labelWidth.clamp(
+              context.echoInteraction.minimumTouchTarget,
+              double.infinity,
+            ) *
+            filters.length;
+        if (constraints.maxWidth >= minimumWidth) return control;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(width: minimumWidth, child: control),
         );
       },
     );

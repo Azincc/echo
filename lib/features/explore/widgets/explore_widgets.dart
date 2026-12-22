@@ -32,36 +32,31 @@ class ExploreFilterOption<T> extends StatelessWidget {
         context.echoInteraction.minimumTouchTarget,
       ),
       borderRadius: context.echoRadii.control,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? colors.accent.withValues(alpha: 0.12)
-              : colors.raised,
-          borderRadius: context.echoRadii.control,
-          border: Border.all(
-            color: selected ? colors.accent : colors.controlBoundary,
-          ),
+      decoration: BoxDecoration(
+        color: selected ? colors.selectionFill : colors.raised,
+        border: Border.all(
+          color: selected ? colors.accent : colors.controlBoundary,
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: context.echoSpacing.sm,
-            vertical: context.echoSpacing.xs,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (selected) ...<Widget>[
-                Icon(AppIcons.check, size: 18, color: colors.accent),
-                SizedBox(width: context.echoSpacing.xxs),
-              ],
-              Text(
-                label,
-                style: context.echoTypography.label.copyWith(
-                  color: selected ? colors.accent : colors.ink,
-                ),
-              ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.sm,
+          vertical: context.echoSpacing.xs,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (selected) ...<Widget>[
+              Icon(AppIcons.check, size: 18, color: colors.accent),
+              SizedBox(width: context.echoSpacing.xxs),
             ],
-          ),
+            Text(
+              label,
+              style: context.echoTypography.label.copyWith(
+                color: selected ? colors.accent : colors.ink,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -104,9 +99,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final metadata = _songArtistAndAlbum(song);
-    final background = selected
-        ? colors.accent.withValues(alpha: 0.1)
-        : Colors.transparent;
+    final background = selected ? colors.selectionFill : Colors.transparent;
 
     return EchoPressable(
       semanticLabel: <String>[

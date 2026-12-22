@@ -10,6 +10,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' show LoopMode;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassButton, LightweightLiquidGlass;
+
+import '../../helpers/standard_glass_host.dart';
 
 void main() {
   final songs = <Song>[
@@ -49,7 +53,7 @@ void main() {
               textScaler: TextScaler.linear(textScale),
               disableAnimations: !glass,
             ),
-            child: glass ? EchoGlassHost(child: child!) : child!,
+            child: glass ? StandardGlassHost(child: child!) : child!,
           );
         },
         home: Scaffold(
@@ -144,14 +148,30 @@ void main() {
         find.descendant(of: capsule, matching: find.byType(EchoGlassOrb)),
         findsNothing,
       );
-      expect(find.byType(EchoGlassOrb), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is EchoGlassOrb && !w.embedded),
+        findsOneWidget,
+      );
+      expect(find.byType(LightweightLiquidGlass), findsOneWidget);
+      expect(
+        tester
+            .widgetList<GlassButton>(find.byType(GlassButton))
+            .every((w) => !w.useOwnLayer),
+        isTrue,
+      );
       expect(tester.getSize(shuffle), const Size.square(48));
       expect(tester.getSize(repeat), const Size.square(48));
       double gap(Finder a, Finder b) =>
           tester.getRect(b).left - tester.getRect(a).right;
-      expect(tester.getRect(shuffle).left - tester.getRect(capsule).left, 4);
-      expect(gap(shuffle, repeat), 4);
-      expect(tester.getRect(capsule).right - tester.getRect(repeat).right, 4);
+      expect(
+        tester.getRect(shuffle).left - tester.getRect(capsule).left,
+        closeTo(4, .001),
+      );
+      expect(gap(shuffle, repeat), closeTo(4, .001));
+      expect(
+        tester.getRect(capsule).right - tester.getRect(repeat).right,
+        closeTo(4, .001),
+      );
       expect(gap(capsule, locate), 8);
       expect(gap(locate, close), 8);
       final selected = find.byWidgetPredicate(

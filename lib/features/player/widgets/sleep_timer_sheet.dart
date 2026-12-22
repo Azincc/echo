@@ -217,33 +217,33 @@ class _TimerChipState extends State<_TimerChip> {
       semanticLabel: '睡眠定时器，$spoken，调整定时',
       onPressed: widget.onPressed,
       borderRadius: context.echoRadii.pill,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xxs),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: context.echoRadii.pill,
-            color: colors.raised,
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(AppIcons.timer, size: 18, color: colors.ink),
-                SizedBox(width: context.echoSpacing.xs),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.echoTypography.label.copyWith(
-                      color: colors.ink,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+      feedbackAlignment: Alignment.center,
+      decoration: BoxDecoration(color: colors.raised),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight:
+              context.echoInteraction.minimumTouchTarget -
+              2 * context.echoSpacing.xxs,
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(AppIcons.timer, size: 18, color: colors.ink),
+              SizedBox(width: context.echoSpacing.xs),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.echoTypography.label.copyWith(
+                    color: colors.ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

@@ -18,8 +18,8 @@ Future<void> showPlayQueueSheet({
   required BuildContext context,
   bool useRootNavigator = true,
 }) {
-  // The queue owns its panel palette. Opening from inside the player theme
-  // would freeze the stage's brightness in the modal route's captured themes.
+  // Start at the navigator so this modal owns its panel colours and does
+  // not capture the stage's media tokens when the system theme changes.
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
   return showEchoBottomSheet<void>(
     context: navigator.context,
@@ -765,6 +765,7 @@ class _QueueHeader extends StatelessWidget {
       style: context.echoTypography.metadata,
     );
     final locate = EchoIconButton(
+      embedded: true,
       icon: AppIcons.locateCurrent,
       label: '定位当前歌曲',
       enableHaptics: true,
@@ -795,6 +796,7 @@ class _QueueHeader extends StatelessWidget {
       },
     );
     final modes = EchoGlassSurface(
+      interactive: true,
       color: colors.surface,
       radius: target / 2 + spacing.xxs,
       child: Padding(
@@ -980,6 +982,7 @@ class _QueueActions extends StatelessWidget {
       ),
     );
     final clear = EchoIconButton(
+      embedded: true,
       icon: AppIcons.clearAll,
       label: player.currentSong == null ? '清空后续播放队列' : '清空后续播放队列，保留当前及已播放曲目',
       foregroundColor: canClear ? colors.error : colors.onDisabled,

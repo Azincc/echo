@@ -84,7 +84,6 @@ class StarredPage extends ConsumerWidget {
                   semanticLabels: ['歌曲收藏', '专辑收藏', '歌手收藏'],
                 ),
               ),
-              const EchoDivider(),
             ],
           ),
           body: starredAsync.whenEchoContent(
@@ -102,7 +101,7 @@ class StarredPage extends ConsumerWidget {
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1400),
-                  child: TabBarView(
+                  child: EchoTabBarView(
                     children: <Widget>[
                       _buildSongsTab(context, ref, starred),
                       _buildAlbumsTab(context, ref, starred),
@@ -143,61 +142,65 @@ class StarredPage extends ConsumerWidget {
 
     return EchoRefreshView(
       onRefresh: () => _refresh(ref),
-      child: ListView.builder(
-        key: const ValueKey<String>('starred-songs-scroll'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.only(
-          bottom: context.echoSpacing.xxl + context.echoShellBottomObstruction,
-        ),
-        itemCount: songs.length + 1,
-        itemBuilder: (context, listIndex) {
-          if (listIndex == 0) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                context.echoPageHorizontalPadding,
-                context.echoSpacing.sm,
-                context.echoPageHorizontalPadding,
-                context.echoSpacing.xs,
-              ),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: context.echoSpacing.sm,
-                runSpacing: context.echoSpacing.xs,
-                children: <Widget>[
-                  Text(
-                    '歌曲 (${songs.length})',
-                    style: context.echoTypography.headline,
-                  ),
-                  EchoButton.ghost(
-                    label: '播放全部',
-                    leadingIcon: AppIcons.play,
-                    onPressed: () => ref
-                        .read(playerProvider.notifier)
-                        .playQueue(songs, sourceLabel: '收藏 · 歌曲'),
-                  ),
-                ],
-              ),
-            );
-          }
+      child: EchoScrollBody(
+        builder: (context, view) => ListView.builder(
+          key: const ValueKey<String>('starred-songs-scroll'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.only(
+            top: view.top,
+            bottom:
+                context.echoSpacing.xxl + context.echoShellBottomObstruction,
+          ),
+          itemCount: songs.length + 1,
+          itemBuilder: (context, listIndex) {
+            if (listIndex == 0) {
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  context.echoPageHorizontalPadding,
+                  context.echoSpacing.sm,
+                  context.echoPageHorizontalPadding,
+                  context.echoSpacing.xs,
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: context.echoSpacing.sm,
+                  runSpacing: context.echoSpacing.xs,
+                  children: <Widget>[
+                    Text(
+                      '歌曲 (${songs.length})',
+                      style: context.echoTypography.headline,
+                    ),
+                    EchoButton.ghost(
+                      label: '播放全部',
+                      leadingIcon: AppIcons.play,
+                      onPressed: () => ref
+                          .read(playerProvider.notifier)
+                          .playQueue(songs, sourceLabel: '收藏 · 歌曲'),
+                    ),
+                  ],
+                ),
+              );
+            }
 
-          final index = listIndex - 1;
-          final song = songs[index];
-          return SongListItem(
-            song: song,
-            index: index,
-            variant: SongListItemVariant.standard,
-            contentPadding: EdgeInsets.symmetric(
-              horizontal: context.echoPageHorizontalPadding,
-              vertical: context.echoSpacing.xs,
-            ),
-            onTap: () => ref
-                .read(playerProvider.notifier)
-                .playQueue(songs, startIndex: index, sourceLabel: '收藏 · 歌曲'),
-            onLongPress: () =>
-                showSongOptionsSheet(context: context, song: song),
-          );
-        },
+            final index = listIndex - 1;
+            final song = songs[index];
+            return SongListItem(
+              song: song,
+              index: index,
+              variant: SongListItemVariant.standard,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: context.echoPageHorizontalPadding,
+                vertical: context.echoSpacing.xs,
+              ),
+              onTap: () => ref
+                  .read(playerProvider.notifier)
+                  .playQueue(songs, startIndex: index, sourceLabel: '收藏 · 歌曲'),
+              onLongPress: () =>
+                  showSongOptionsSheet(context: context, song: song),
+            );
+          },
+        ),
       ),
     );
   }
@@ -221,57 +224,63 @@ class StarredPage extends ConsumerWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     final largeText = textScale >= 1.6;
     final content = largeText
-        ? ListView.builder(
-            key: const ValueKey<String>('starred-albums-list-scroll'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(
-              bottom:
-                  context.echoSpacing.xxl + context.echoShellBottomObstruction,
-            ),
-            itemCount: albums.length,
-            itemBuilder: (context, index) {
-              final album = albums[index];
-              return EchoAlbumRow(
-                album: album,
-                heroTag: _coverTag(album),
-                onPressed: () => _openAlbum(context, album),
-                onLongPress: () => showAlbumOptionsSheet(
-                  context: context,
-                  ref: ref,
+        ? EchoScrollBody(
+            builder: (context, view) => ListView.builder(
+              key: const ValueKey<String>('starred-albums-list-scroll'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(
+                top: view.top,
+                bottom:
+                    context.echoSpacing.xxl +
+                    context.echoShellBottomObstruction,
+              ),
+              itemCount: albums.length,
+              itemBuilder: (context, index) {
+                final album = albums[index];
+                return EchoAlbumRow(
                   album: album,
-                ),
-              );
-            },
+                  heroTag: _coverTag(album),
+                  onPressed: () => _openAlbum(context, album),
+                  onLongPress: () => showAlbumOptionsSheet(
+                    context: context,
+                    ref: ref,
+                    album: album,
+                  ),
+                );
+              },
+            ),
           )
-        : GridView.builder(
-            key: const ValueKey<String>('starred-albums-grid-scroll'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              context.echoPageHorizontalPadding,
-              context.echoSpacing.md,
-              context.echoPageHorizontalPadding,
-              context.echoSpacing.xxl + context.echoShellBottomObstruction,
-            ),
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 200,
-              mainAxisExtent: 220 + 76 * textScale,
-              crossAxisSpacing: context.echoSpacing.sm,
-              mainAxisSpacing: context.echoSpacing.md,
-            ),
-            itemCount: albums.length,
-            itemBuilder: (context, index) {
-              final album = albums[index];
-              return EchoAlbumTile(
-                album: album,
-                heroTag: _coverTag(album),
-                onPressed: () => _openAlbum(context, album),
-                onLongPress: () => showAlbumOptionsSheet(
-                  context: context,
-                  ref: ref,
+        : EchoScrollBody(
+            builder: (context, view) => GridView.builder(
+              key: const ValueKey<String>('starred-albums-grid-scroll'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                context.echoPageHorizontalPadding,
+                view.top + context.echoSpacing.md,
+                context.echoPageHorizontalPadding,
+                context.echoSpacing.xxl + context.echoShellBottomObstruction,
+              ),
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 200,
+                mainAxisExtent: 220 + 76 * textScale,
+                crossAxisSpacing: context.echoSpacing.sm,
+                mainAxisSpacing: context.echoSpacing.md,
+              ),
+              itemCount: albums.length,
+              itemBuilder: (context, index) {
+                final album = albums[index];
+                return EchoAlbumTile(
                   album: album,
-                ),
-              );
-            },
+                  heroTag: _coverTag(album),
+                  onPressed: () => _openAlbum(context, album),
+                  onLongPress: () => showAlbumOptionsSheet(
+                    context: context,
+                    ref: ref,
+                    album: album,
+                  ),
+                );
+              },
+            ),
           );
 
     return EchoRefreshView(onRefresh: () => _refresh(ref), child: content);
@@ -295,31 +304,35 @@ class StarredPage extends ConsumerWidget {
 
     return EchoRefreshView(
       onRefresh: () => _refresh(ref),
-      child: ListView.builder(
-        key: const ValueKey<String>('starred-artists-scroll'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.only(
-          bottom: context.echoSpacing.xxl + context.echoShellBottomObstruction,
-        ),
-        itemCount: artists.length,
-        itemBuilder: (context, index) {
-          final artist = artists[index];
-          final heroTag = 'starred-artist-${artist.id}';
-          return EchoArtistRow(
-            artist: artist,
-            heroTag: heroTag,
-            onPressed: () => Navigator.of(context).push<void>(
-              EchoPageRoute<void>(
-                context: context,
-                builder: (_) => ArtistDetailPage(
-                  artistId: artist.id,
-                  initialArtist: artist,
-                  heroTag: heroTag,
+      child: EchoScrollBody(
+        builder: (context, view) => ListView.builder(
+          key: const ValueKey<String>('starred-artists-scroll'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.only(
+            top: view.top,
+            bottom:
+                context.echoSpacing.xxl + context.echoShellBottomObstruction,
+          ),
+          itemCount: artists.length,
+          itemBuilder: (context, index) {
+            final artist = artists[index];
+            final heroTag = 'starred-artist-${artist.id}';
+            return EchoArtistRow(
+              artist: artist,
+              heroTag: heroTag,
+              onPressed: () => Navigator.of(context).push<void>(
+                EchoPageRoute<void>(
+                  context: context,
+                  builder: (_) => ArtistDetailPage(
+                    artistId: artist.id,
+                    initialArtist: artist,
+                    heroTag: heroTag,
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -333,24 +346,27 @@ class StarredPage extends ConsumerWidget {
   }) {
     return EchoRefreshView(
       onRefresh: () => _refresh(ref),
-      child: CustomScrollView(
-        key: const ValueKey<String>('starred-empty-scroll'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: <Widget>[
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: context.echoShellBottomObstruction,
-            ),
-            sliver: SliverFillRemaining(
-              hasScrollBody: false,
-              child: EchoEmptyState(
-                title: title,
-                description: description,
-                icon: icon,
+      child: EchoScrollBody(
+        builder: (context, view) => CustomScrollView(
+          key: const ValueKey<String>('starred-empty-scroll'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: <Widget>[
+            SliverPadding(
+              padding: EdgeInsets.only(
+                top: view.top,
+                bottom: context.echoShellBottomObstruction,
+              ),
+              sliver: SliverFillRemaining(
+                hasScrollBody: false,
+                child: EchoEmptyState(
+                  title: title,
+                  description: description,
+                  icon: icon,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

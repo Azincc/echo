@@ -26,6 +26,7 @@ typedef _AlbumRow = ({String tag, List<Album> albums, bool startsGroup});
 
 class _AlbumListPageState extends ConsumerState<AlbumListPage> {
   final _scrollController = ItemScrollController();
+  double _leadingEdge = 0;
   final _positions = ItemPositionsListener.create();
   final _currentTag = ValueNotifier('');
   List<Album>? _sourceAlbums;
@@ -77,7 +78,7 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
   void _updateCurrentTag() {
     var first = _rows.length;
     for (final item in _positions.itemPositions.value) {
-      if (item.itemTrailingEdge > 0 && item.itemLeadingEdge < 1) {
+      if (item.itemTrailingEdge > _leadingEdge && item.itemLeadingEdge < 1) {
         first = math.min(first, item.index);
       }
     }
@@ -87,7 +88,10 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
   void _jumpToTag(String tag) {
     final index = _firstRowByTag[tag];
     if (index != null && _scrollController.isAttached) {
-      _scrollController.jumpTo(index: index);
+      _scrollController.jumpTo(
+        index: index,
+        alignment: index == 0 ? 0 : _leadingEdge,
+      );
     }
   }
 
@@ -147,22 +151,28 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
                   constraints: const BoxConstraints(
                     maxWidth: libraryCollectionMaxWidth,
                   ),
-                  child: ScrollablePositionedList.builder(
-                    key: const ValueKey<String>('album-list-scroll'),
-                    itemScrollController: _scrollController,
-                    itemPositionsListener: _positions,
-                    itemCount: _rows.length,
-                    padding: EdgeInsets.only(
-                      bottom:
-                          context.echoSpacing.xxl +
-                          context.echoShellBottomObstruction,
-                    ),
-                    itemBuilder: (context, index) => _buildRow(
-                      context,
-                      _rows[index],
-                      columns,
-                      textScale >= 1.6,
-                    ),
+                  child: EchoScrollBody(
+                    builder: (context, view) {
+                      _leadingEdge = view.alignment;
+                      return ScrollablePositionedList.builder(
+                        key: const ValueKey<String>('album-list-scroll'),
+                        itemScrollController: _scrollController,
+                        itemPositionsListener: _positions,
+                        itemCount: _rows.length,
+                        padding: EdgeInsets.only(
+                          top: view.top,
+                          bottom:
+                              context.echoSpacing.xxl +
+                              context.echoShellBottomObstruction,
+                        ),
+                        itemBuilder: (context, index) => _buildRow(
+                          context,
+                          _rows[index],
+                          columns,
+                          textScale >= 1.6,
+                        ),
+                      );
+                    },
                   ),
                 ),
               );

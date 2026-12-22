@@ -506,131 +506,141 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1000),
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        context.echoPageHorizontalPadding,
-                        0,
-                        context.echoPageHorizontalPadding,
-                        context.echoSpacing.xxl +
-                            (_isSelectionMode || restoreLabel != null
-                                ? 0
-                                : context.echoShellBottomObstruction),
-                      ),
-                      sliver: SliverMainAxisGroup(
-                        slivers: [
-                          SliverToBoxAdapter(
-                            child: EchoContentReveal(
-                              loading: widget.libraryMatch == null,
-                              skeleton: const SizedBox.shrink(),
-                              child:
-                                  widget.libraryMatch ??
-                                  const SizedBox.shrink(),
-                            ),
-                          ),
-                          SliverToBoxAdapter(
-                            child: _sourceControls(source, type),
-                          ),
-                          if (widget.query.isEmpty && !widget.drafting)
-                            ExploreChartsSliver(
-                              onSongSelected: (title, artist) =>
-                                  widget.onSearchRequested(
-                                    '$title $artist',
-                                    ExploreSearchType.song,
-                                  ),
-                              onArtistLongPress: (name) => _showMetadataActions(
-                                name,
-                                ExploreSearchType.artist,
-                              ),
-                            ),
-                          SliverToBoxAdapter(
-                            child: EchoContentReveal(
-                              loading: loading || widget.drafting,
-                              skeleton: const ExploreResultsLoading(),
-                              child: widget.query.isEmpty
-                                  ? const SizedBox.shrink()
-                                  : remote.songs.isNotEmpty && current
-                                  ? EchoSectionHeader(
-                                      title: switch (type) {
-                                        ExploreSearchType.artist => '歌手的歌曲',
-                                        ExploreSearchType.album => '专辑曲目',
-                                        ExploreSearchType.playlist => '歌单曲目',
-                                        ExploreSearchType.song => '外部结果',
-                                      },
-                                      description:
-                                          '${remote.songs.length} 首 · ${_sources[source] ?? source}',
-                                      actionLabel: '导入本页',
-                                      onAction: _isBatchDownloading
-                                          ? null
-                                          : () => _enqueueSongs(
-                                              remote.songs,
-                                              wholePage: true,
-                                            ),
-                                    )
-                                  : current && remote.error == null && !loading
-                                  ? EchoEmptyState(
-                                      title: canLoadMoreMatches
-                                          ? '本页暂无匹配歌曲'
-                                          : '远程源暂无匹配歌曲',
-                                      description: canLoadMoreMatches
-                                          ? '可以继续查看当前来源的下一页。'
-                                          : '尝试更换关键词、搜索类型或远程来源。',
-                                      icon: AppIcons.cloudOff,
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                          ),
-                          SliverAnimatedOpacity(
-                            alwaysIncludeSemantics: true,
-                            duration: context.echoMotion.resolve(
-                              context,
-                              context.echoMotion.scene,
-                            ),
-                            curve: context.echoMotion.sceneCurve,
-                            opacity: showResults && remote.songs.isNotEmpty
-                                ? 1
-                                : 0,
-                            sliver: SliverList.builder(
-                              itemCount: showResults ? remote.songs.length : 0,
-                              itemBuilder: (context, index) => _remoteSongRow(
-                                remote.songs[index],
-                                queuedKeys,
-                                localSongs,
-                              ),
-                            ),
-                          ),
-                          if (showResults &&
-                              (remote.isLoading || remote.error != null))
+                child: EchoScrollBody(
+                  builder: (context, view) => CustomScrollView(
+                    controller: _scrollController,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    slivers: [
+                      PinnedHeaderSliver(child: SizedBox(height: view.top)),
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          context.echoPageHorizontalPadding,
+                          0,
+                          context.echoPageHorizontalPadding,
+                          context.echoSpacing.xxl +
+                              (_isSelectionMode || restoreLabel != null
+                                  ? 0
+                                  : context.echoShellBottomObstruction),
+                        ),
+                        sliver: SliverMainAxisGroup(
+                          slivers: [
                             SliverToBoxAdapter(
-                              child: ExplorePaginationState(
-                                error: remote.error,
-                                loading: remote.isLoading,
-                                onRetry: () => ref
-                                    .read(exploreRemoteSearchProvider.notifier)
-                                    .loadNextPage(),
+                              child: EchoContentReveal(
+                                loading: widget.libraryMatch == null,
+                                skeleton: const SizedBox.shrink(),
+                                child:
+                                    widget.libraryMatch ??
+                                    const SizedBox.shrink(),
                               ),
                             ),
-                          if (canLoadMoreMatches)
                             SliverToBoxAdapter(
-                              child: Center(
-                                child: EchoButton.ghost(
-                                  label: '加载更多',
-                                  onPressed: () => ref
+                              child: _sourceControls(source, type),
+                            ),
+                            if (widget.query.isEmpty && !widget.drafting)
+                              ExploreChartsSliver(
+                                onSongSelected: (title, artist) =>
+                                    widget.onSearchRequested(
+                                      '$title $artist',
+                                      ExploreSearchType.song,
+                                    ),
+                                onArtistLongPress: (name) =>
+                                    _showMetadataActions(
+                                      name,
+                                      ExploreSearchType.artist,
+                                    ),
+                              ),
+                            SliverToBoxAdapter(
+                              child: EchoContentReveal(
+                                loading: loading || widget.drafting,
+                                skeleton: const ExploreResultsLoading(),
+                                child: widget.query.isEmpty
+                                    ? const SizedBox.shrink()
+                                    : remote.songs.isNotEmpty && current
+                                    ? EchoSectionHeader(
+                                        title: switch (type) {
+                                          ExploreSearchType.artist => '歌手的歌曲',
+                                          ExploreSearchType.album => '专辑曲目',
+                                          ExploreSearchType.playlist => '歌单曲目',
+                                          ExploreSearchType.song => '外部结果',
+                                        },
+                                        description:
+                                            '${remote.songs.length} 首 · ${_sources[source] ?? source}',
+                                        actionLabel: '导入本页',
+                                        onAction: _isBatchDownloading
+                                            ? null
+                                            : () => _enqueueSongs(
+                                                remote.songs,
+                                                wholePage: true,
+                                              ),
+                                      )
+                                    : current &&
+                                          remote.error == null &&
+                                          !loading
+                                    ? EchoEmptyState(
+                                        title: canLoadMoreMatches
+                                            ? '本页暂无匹配歌曲'
+                                            : '远程源暂无匹配歌曲',
+                                        description: canLoadMoreMatches
+                                            ? '可以继续查看当前来源的下一页。'
+                                            : '尝试更换关键词、搜索类型或远程来源。',
+                                        icon: AppIcons.cloudOff,
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
+                            SliverAnimatedOpacity(
+                              alwaysIncludeSemantics: true,
+                              duration: context.echoMotion.resolve(
+                                context,
+                                context.echoMotion.scene,
+                              ),
+                              curve: context.echoMotion.sceneCurve,
+                              opacity: showResults && remote.songs.isNotEmpty
+                                  ? 1
+                                  : 0,
+                              sliver: SliverList.builder(
+                                itemCount: showResults
+                                    ? remote.songs.length
+                                    : 0,
+                                itemBuilder: (context, index) => _remoteSongRow(
+                                  remote.songs[index],
+                                  queuedKeys,
+                                  localSongs,
+                                ),
+                              ),
+                            ),
+                            if (showResults &&
+                                (remote.isLoading || remote.error != null))
+                              SliverToBoxAdapter(
+                                child: ExplorePaginationState(
+                                  error: remote.error,
+                                  loading: remote.isLoading,
+                                  onRetry: () => ref
                                       .read(
                                         exploreRemoteSearchProvider.notifier,
                                       )
                                       .loadNextPage(),
                                 ),
                               ),
-                            ),
-                        ],
+                            if (canLoadMoreMatches)
+                              SliverToBoxAdapter(
+                                child: Center(
+                                  child: EchoButton.ghost(
+                                    label: '加载更多',
+                                    onPressed: () => ref
+                                        .read(
+                                          exploreRemoteSearchProvider.notifier,
+                                        )
+                                        .loadNextPage(),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

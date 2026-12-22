@@ -103,7 +103,12 @@ void _expectListPadding(WidgetTester tester, String key) {
   final list = tester.widget<ScrollablePositionedList>(
     find.byKey(ValueKey(key)),
   );
-  expect(list.padding, EdgeInsets.only(bottom: _expectedBottomSpace));
+  expect(list.padding?.bottom, _expectedBottomSpace);
+  expect(list.padding?.top, tester.getSize(find.byType(EchoTopBar)).height);
+  expect(
+    tester.getTopLeft(find.byKey(ValueKey(key))).dy,
+    tester.getTopLeft(find.byType(EchoTopBar)).dy,
+  );
   expect(tester.takeException(), isNull);
 }
 
@@ -204,6 +209,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(tabs.index, 0);
     expect(find.text('所有歌曲').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a collapsed artist keeps the first album below both headers', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      viewport: const Size(390, 800),
+      page: const ArtistDetailPage(artistId: 'artist-1'),
+      overrides: [
+        artistDetailProvider('artist-1').overrideWith(
+          (_) async => ArtistDetail(
+            artist: _artist,
+            albums: [_album],
+            songs: [
+              for (var i = 0; i < 25; i++)
+                Song(id: 'row-$i', title: '歌曲 $i', duration: 80),
+            ],
+          ),
+        ),
+        topSongsByArtistProvider('Artist').overrideWith((_) async => <Song>[]),
+      ],
+    );
+    await tester.drag(find.byType(NestedScrollView), const Offset(0, -680));
+    await tester.pumpAndSettle();
+    final segments = find.byType(EchoSegmentedControl);
+    final pinned = tester.getRect(segments);
+    final bar = find.byType(EchoTopBar);
+    expect(tester.widget<EchoTopBar>(bar).title, 'Artist');
+    expect(pinned.top, greaterThanOrEqualTo(tester.getBottomLeft(bar).dy));
+    await tester.tap(find.text('专辑'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(segments), pinned);
+    expect(
+      tester.getTopLeft(find.text('Album')).dy,
+      greaterThan(pinned.bottom),
+    );
+    expect(find.text('Album').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('playlist detail keeps its base spacer above shell chrome', (

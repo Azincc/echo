@@ -104,6 +104,7 @@ class EchoSongRow extends StatelessWidget {
         icon: selected ? AppIcons.checkCircle : AppIcons.radio,
         label: selected ? '取消选择 ${song.title}' : '选择 ${song.title}',
         selected: selected,
+        backgroundColor: Colors.transparent,
         onPressed: selectionAction,
       );
     } else if (moreAction != null) {

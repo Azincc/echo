@@ -139,6 +139,7 @@ class _SongCollection extends ConsumerStatefulWidget {
 
 class _SongCollectionState extends ConsumerState<_SongCollection> {
   final _scrollController = ItemScrollController();
+  double _leadingEdge = 0;
   final _positions = ItemPositionsListener.create();
   final _coverRange = ValueNotifier((start: 0, end: -1));
   late final _currentTag = ValueNotifier(
@@ -176,7 +177,7 @@ class _SongCollectionState extends ConsumerState<_SongCollection> {
     var last = -1;
     for (final item in _positions.itemPositions.value) {
       if (item.index >= length ||
-          item.itemTrailingEdge <= 0 ||
+          item.itemTrailingEdge <= _leadingEdge ||
           item.itemLeadingEdge >= 1) {
         continue;
       }
@@ -201,7 +202,10 @@ class _SongCollectionState extends ConsumerState<_SongCollection> {
   void _jumpToLetter(String tag) {
     final index = widget.order.firstIndexByTag[tag];
     if (index != null && _scrollController.isAttached) {
-      _scrollController.jumpTo(index: index);
+      _scrollController.jumpTo(
+        index: index,
+        alignment: index == 0 ? 0 : _leadingEdge,
+      );
     }
   }
 
@@ -215,28 +219,42 @@ class _SongCollectionState extends ConsumerState<_SongCollection> {
     );
     // Keep the lazy list outside the rail's animation builder so a fade
     // never rebuilds visible songs or regenerates their artwork addresses.
-    final list = ScrollablePositionedList.builder(
-      key: ValueKey(
-        indexed ? 'song-list-alphabetical-scroll' : 'song-list-sorted-scroll',
-      ),
-      itemCount: order.songs.length,
-      itemScrollController: _scrollController,
-      itemPositionsListener: _positions,
-      padding: EdgeInsets.only(
-        bottom: context.echoSpacing.xxl + context.echoShellBottomObstruction,
-      ),
-      itemBuilder: (context, index) {
-        final song = order.songs[index];
-        return SongListViewportRow(
-          key: ObjectKey(song),
-          song: song,
-          index: index,
-          coverRange: _coverRange,
-          contentPadding: padding,
-          onTap: () => ref
-              .read(playerProvider.notifier)
-              .playQueue(order.songs, startIndex: index, sourceLabel: '全部歌曲'),
-          onLongPress: () => showSongOptionsSheet(context: context, song: song),
+    final list = EchoScrollBody(
+      builder: (context, view) {
+        _leadingEdge = view.alignment;
+        return ScrollablePositionedList.builder(
+          key: ValueKey(
+            indexed
+                ? 'song-list-alphabetical-scroll'
+                : 'song-list-sorted-scroll',
+          ),
+          itemCount: order.songs.length,
+          itemScrollController: _scrollController,
+          itemPositionsListener: _positions,
+          padding: EdgeInsets.only(
+            top: view.top,
+            bottom:
+                context.echoSpacing.xxl + context.echoShellBottomObstruction,
+          ),
+          itemBuilder: (context, index) {
+            final song = order.songs[index];
+            return SongListViewportRow(
+              key: ObjectKey(song),
+              song: song,
+              index: index,
+              coverRange: _coverRange,
+              contentPadding: padding,
+              onTap: () => ref
+                  .read(playerProvider.notifier)
+                  .playQueue(
+                    order.songs,
+                    startIndex: index,
+                    sourceLabel: '全部歌曲',
+                  ),
+              onLongPress: () =>
+                  showSongOptionsSheet(context: context, song: song),
+            );
+          },
         );
       },
     );

@@ -41,27 +41,29 @@ class SongHistoryPage extends ConsumerWidget {
           }
           final gutter =
               context.echoPageHorizontalPadding - context.echoSpacing.xs;
-          return ListView.builder(
-            key: ValueKey(libraryId),
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              context.echoSpacing.xs,
-              gutter,
-              context.echoSpacing.xxl + context.echoShellBottomObstruction,
+          return EchoScrollBody(
+            builder: (context, view) => ListView.builder(
+              key: ValueKey(libraryId),
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                view.top + context.echoSpacing.xs,
+                gutter,
+                context.echoSpacing.xxl + context.echoShellBottomObstruction,
+              ),
+              itemCount: songs.length,
+              itemBuilder: (context, index) {
+                final song = songs[index];
+                return DiscoverSongTile(
+                  key: ValueKey(song.id),
+                  song: song,
+                  onPressed: () => ref
+                      .read(playerProvider.notifier)
+                      .playQueue(songs, startIndex: index, sourceLabel: '单曲历史'),
+                  onOpenActions: () =>
+                      showSongOptionsSheet(context: context, song: song),
+                );
+              },
             ),
-            itemCount: songs.length,
-            itemBuilder: (context, index) {
-              final song = songs[index];
-              return DiscoverSongTile(
-                key: ValueKey(song.id),
-                song: song,
-                onPressed: () => ref
-                    .read(playerProvider.notifier)
-                    .playQueue(songs, startIndex: index, sourceLabel: '单曲历史'),
-                onOpenActions: () =>
-                    showSongOptionsSheet(context: context, song: song),
-              );
-            },
           );
         },
       ),

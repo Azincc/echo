@@ -17,6 +17,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/standard_glass_host.dart';
+
 class _LibraryRepository extends Fake implements LibraryRepository {
   _LibraryRepository(this.items);
   final List<MusicLibrary> items;
@@ -99,7 +101,7 @@ void main() {
               data: MediaQuery.of(
                 context,
               ).copyWith(textScaler: TextScaler.linear(1.6)),
-              child: child!,
+              child: StandardGlassHost(child: child!),
             ),
             home: const Scaffold(
               body: Padding(
@@ -115,10 +117,21 @@ void main() {
       );
       await tester.pumpAndSettle();
       final pill = find.byType(ServerConnectionPill);
+      final glass = find.descendant(
+        of: pill,
+        matching: find.byType(EchoGlassSurface),
+      );
+      expect(tester.widget<EchoGlassSurface>(glass).interactive, isTrue);
+      final action = find.descendant(
+        of: glass,
+        matching: find.byType(EchoPressable),
+      );
+      expect(tester.widget<EchoPressable>(action).scaleOnPress, isFalse);
+      expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
       final colors = tester.element(pill).echoColors;
       final fill = find.descendant(
         of: pill,
-        matching: find.byType(EchoGlassSurface),
+        matching: find.byKey(const ValueKey('connection-pill-content')),
       );
       network.add(NetworkType.wifi);
       await tester.pumpAndSettle();
@@ -185,6 +198,7 @@ void main() {
       container.read(probingAddressIdsProvider.notifier).state = {'remote'};
       await tester.pumpAndSettle();
       expect(find.text('家用 NAS · 内网'), findsOneWidget);
+      expect(glass, findsNothing);
       final feedback = find.descendant(
         of: pill,
         matching: find.byWidgetPredicate(

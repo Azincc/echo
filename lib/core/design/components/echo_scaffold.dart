@@ -9,6 +9,8 @@ import 'echo_glass.dart';
 import 'echo_icon_button.dart';
 import 'echo_refresh_view.dart';
 
+const _headerRevealDistance = 18.0;
+
 /// Stable page frame for Echo feature surfaces.
 ///
 /// Flutter's [Scaffold] remains the route, keyboard and messenger
@@ -34,15 +36,7 @@ class EchoScaffold extends StatelessWidget {
     return Scaffold(
       backgroundColor: context.echoColors.canvas,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-      body: topBar == null
-          ? body
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                topBar!,
-                Expanded(child: _ScrollEdge(child: body)),
-              ],
-            ),
+      body: topBar == null ? body : _HeaderFrame(header: topBar!, body: body),
       bottomNavigationBar: bottomBar == null
           ? null
           : Padding(
@@ -56,92 +50,227 @@ class EchoScaffold extends StatelessWidget {
   }
 }
 
-/// Indexed lists, forms and nested tab views own their scroll coordinates.
-/// Soften only the edge where their content meets a fixed toolbar. Never
-/// insert a leading item or change the offsets used for A–Z jumps.
-class _ScrollEdge extends StatefulWidget {
-  const _ScrollEdge({required this.child});
+/// Measure the real toolbar (safe area, subtitles, wrapped actions) before
+/// laying out the viewport. Painting it last keeps it above the extended
+/// scrolling content and keeps pointer hits on the toolbar itself.
+class _HeaderFrame extends StatefulWidget {
+  const _HeaderFrame({required this.header, required this.body});
 
-  final Widget child;
+  final Widget header;
+  final Widget body;
 
   @override
-  State<_ScrollEdge> createState() => _ScrollEdgeState();
+  State<_HeaderFrame> createState() => _HeaderFrameState();
 }
 
-class _ScrollEdgeState extends State<_ScrollEdge> {
-  bool _scrolled = false;
+class _HeaderFrameState extends State<_HeaderFrame> {
+  final _covered = ValueNotifier(0.0);
+
+  @override
+  void dispose() {
+    _covered.dispose();
+    super.dispose();
+  }
 
   bool _observe(Notification notification) {
     final metrics = switch (notification) {
       ScrollUpdateNotification(depth: 0, :final metrics) ||
-      ScrollMetricsNotification(depth: 0, :final metrics) => metrics,
+      ScrollMetricsNotification(depth: 0, :final metrics) ||
+      ScrollEndNotification(depth: 0, :final metrics) => metrics,
       _ => null,
     };
     if (metrics == null || metrics.axis != Axis.vertical) return false;
-    final before = metrics.axisDirection == AxisDirection.up
-        ? metrics.extentAfter
-        : metrics.extentBefore;
-    final scrolled = before > 0;
-    if (_scrolled != scrolled) setState(() => _scrolled = scrolled);
+    _covered.value = (metrics.extentBefore / _headerRevealDistance).clamp(
+      0.0,
+      1.0,
+    );
     return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        NotificationListener<Notification>(
-          onNotification: _observe,
-          child: widget.child,
-        ),
-        if (!MediaQuery.highContrastOf(context))
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: context.echoSpacing.md,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _scrolled ? 1 : 0,
-                duration: context.echoMotion.resolve(
-                  context,
-                  context.echoMotion.feedback,
-                ),
-                child: const _HeaderFade(),
+    final viewport = widget.body;
+    final toolbar = ValueListenableBuilder<double>(
+      valueListenable: _covered,
+      child: widget.header,
+      builder: (context, covered, child) =>
+          EchoHeaderBackdrop(depth: covered, child: child!),
+    );
+    return LayoutBuilder(
+      builder: (context, page) => Column(
+        verticalDirection: VerticalDirection.up,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, remaining) => _HeaderExtent(
+                height: page.maxHeight - remaining.maxHeight,
+                onNotification: _observe,
+                child: viewport,
               ),
             ),
           ),
-      ],
+          toolbar,
+        ],
+      ),
     );
   }
 }
 
-/// A short neutral fade at the boundary, outside the measured toolbar.
-/// When there is a blurred area above, taper into it too, so dark covers
-/// and half-scrolled lines never end on a sharp horizontal seam.
-class _HeaderFade extends StatelessWidget {
-  const _HeaderFade({this.strength = 1, this.blendAbove = false});
+class _HeaderExtent extends InheritedWidget {
+  const _HeaderExtent({
+    required this.height,
+    required this.onNotification,
+    required super.child,
+  });
 
-  final double strength;
-  final bool blendAbove;
+  final NotificationListenerCallback<Notification> onNotification;
+
+  final double height;
+
+  @override
+  bool updateShouldNotify(_HeaderExtent oldWidget) =>
+      height != oldWidget.height;
+}
+
+/// Coordinates of a scrollable which paints behind a measured header.
+/// Indexed views also need the visible leading edge as a viewport fraction.
+typedef EchoScrollGeometry = ({double top, double alignment});
+
+/// Extend only the viewport into the header. Non-scrolling content such as
+/// index rails, loading states and forms keeps its usual available height.
+/// Reserve [EchoScrollGeometry.top] inside the scrollable, not outside it.
+class EchoScrollBody extends StatelessWidget {
+  const EchoScrollBody({super.key, required this.builder});
+
+  final Widget Function(BuildContext, EchoScrollGeometry) builder;
 
   @override
   Widget build(BuildContext context) {
+    final header = context.dependOnInheritedWidgetOfExactType<_HeaderExtent>();
+    if (header == null) return builder(context, (top: 0.0, alignment: 0.0));
+    final top = header.height;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight + top;
+        final geometry = (top: top, alignment: height > 0 ? top / height : 0.0);
+        return OverflowBox(
+          alignment: Alignment.bottomCenter,
+          minHeight: height,
+          maxHeight: height,
+          // Only this viewport drives the header. A newly mounted inner
+          // artist tab can start at zero while the outer page is collapsed.
+          child: NotificationListener<Notification>(
+            onNotification: header.onNotification,
+            child: builder(context, geometry),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Keep horizontal paging clipped to its own width while leaving the area
+/// behind the toolbar available to each tab's vertical scroller.
+class EchoTabBarView extends StatelessWidget {
+  const EchoTabBarView({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => EchoScrollBody(
+    builder: (_, view) => TabBarView(
+      children: [
+        for (final child in children)
+          Padding(
+            padding: EdgeInsets.only(top: view.top),
+            child: child,
+          ),
+      ],
+    ),
+  );
+}
+
+/// Shared by sliver headers, secondary toolbars and pinned section controls.
+class EchoHeaderBackdrop extends StatelessWidget {
+  const EchoHeaderBackdrop({super.key, required this.child, this.depth = 1});
+
+  final Widget child;
+  final double depth;
+
+  // Apply the fade inside the existing backdrop layer. A second translucent
+  // canvas over the seam would leave a pale stripe on dark artwork.
+  static const _edgeMask = BoxDecoration(
+    backgroundBlendMode: BlendMode.dstIn,
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        Colors.white,
+        Color(0xC0FFFFFF),
+        Color(0x40FFFFFF),
+        Color(0x00FFFFFF),
+      ],
+    ),
+  );
+
+  Widget _backdrop(BuildContext context, double fade) {
     final canvas = context.echoColors.canvas;
-    final clear = canvas.withValues(alpha: 0);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            if (blendAbove) clear,
-            canvas.withValues(alpha: strength),
-            clear,
-          ],
+    if (EchoGlass.qualityOf(context) == null) {
+      if (fade == 0) return ColoredBox(color: canvas);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: ColoredBox(color: canvas)),
+          SizedBox(
+            height: fade,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [canvas, canvas.withValues(alpha: 0)],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: ColoredBox(
+          color: canvas.withValues(alpha: .68 * depth),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              width: double.infinity,
+              height: fade * 1.5,
+              child: const DecoratedBox(decoration: _edgeMask),
+            ),
+          ),
         ),
       ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fade = MediaQuery.highContrastOf(context)
+        ? 0.0
+        : context.echoSpacing.md;
+    return Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: [
+        if (depth > 0)
+          Positioned.fill(
+            bottom: -fade,
+            child: IgnorePointer(child: _backdrop(context, fade)),
+          ),
+        Listener(behavior: HitTestBehavior.opaque, child: child),
+      ],
     );
   }
 }
@@ -155,46 +284,8 @@ class EchoPinnedHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canvas = context.echoColors.canvas;
-    final glass = EchoGlass.qualityOf(context) != null;
-    final fade = context.echoSpacing.md;
-    final highContrast = MediaQuery.highContrastOf(context);
-    final foreground = Listener(behavior: HitTestBehavior.opaque, child: child);
-    final blur = ImageFilter.blur(sigmaX: 16, sigmaY: 16);
-
     Widget pinned(double depth) => PinnedHeaderSliver(
-      child: Stack(
-        fit: StackFit.passthrough,
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: depth == 0
-                ? const SizedBox.shrink()
-                : !glass
-                ? ColoredBox(color: canvas)
-                : ClipRect(
-                    child: BackdropFilter(
-                      filter: blur,
-                      child: ColoredBox(
-                        color: canvas.withValues(alpha: .68 * depth),
-                      ),
-                    ),
-                  ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: -fade,
-            height: fade * 2,
-            child: IgnorePointer(
-              child: highContrast || depth == 0
-                  ? const SizedBox.shrink()
-                  : _HeaderFade(strength: depth, blendAbove: true),
-            ),
-          ),
-          foreground,
-        ],
-      ),
+      child: EchoHeaderBackdrop(depth: depth, child: child),
     );
 
     // Reuse both resting states. Only the first few pixels under the bar
@@ -203,10 +294,10 @@ class EchoPinnedHeader extends StatelessWidget {
     final covered = pinned(1);
     return SliverLayoutBuilder(
       builder: (context, constraints) {
-        final offset = constraints.scrollOffset;
+        final offset = constraints.scrollOffset + constraints.overlap;
         if (offset <= 0) return clear;
-        if (offset >= 18) return covered;
-        return pinned(offset / 18);
+        if (offset >= _headerRevealDistance) return covered;
+        return pinned(offset / _headerRevealDistance);
       },
     );
   }
@@ -236,21 +327,25 @@ class EchoPageList extends StatelessWidget {
   Widget build(BuildContext context) {
     final refresh = onRefresh;
     final anchor = refresh == null ? null : LayerLink();
-    final view = CustomScrollView(
-      cacheExtent: cacheExtent,
-      physics: refresh == null ? null : const AlwaysScrollableScrollPhysics(),
-      keyboardDismissBehavior: keyboardDismissBehavior,
-      slivers: [
-        EchoPinnedHeader(
-          child: anchor == null
-              ? header
-              : CompositedTransformTarget(link: anchor, child: header),
-        ),
-        SliverPadding(
-          padding: padding,
-          sliver: SliverList.list(children: children),
-        ),
-      ],
+    final view = EchoScrollBody(
+      builder: (context, view) => CustomScrollView(
+        cacheExtent: cacheExtent,
+        physics: refresh == null ? null : const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: keyboardDismissBehavior,
+        slivers: [
+          if (view.top > 0)
+            PinnedHeaderSliver(child: SizedBox(height: view.top)),
+          EchoPinnedHeader(
+            child: anchor == null
+                ? header
+                : CompositedTransformTarget(link: anchor, child: header),
+          ),
+          SliverPadding(
+            padding: padding,
+            sliver: SliverList.list(children: children),
+          ),
+        ],
+      ),
     );
     return refresh == null
         ? view

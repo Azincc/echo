@@ -64,7 +64,9 @@ void main() {
             playerProvider.overrideWith(
               (ref) => TestPlayerNotifier(PlayerState()),
             ),
-            libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
+            libraryRepositoryProvider.overrideWithValue(
+              EmptyLibraryRepository(),
+            ),
             connectivityMonitorProvider.overrideWithValue(connectivityMonitor),
             albumDetailProvider(album.id).overrideWith(
               (ref) async => AlbumDetail(album: album, songs: songs),
@@ -125,7 +127,9 @@ void main() {
             playerProvider.overrideWith(
               (ref) => TestPlayerNotifier(PlayerState()),
             ),
-            libraryRepositoryProvider.overrideWithValue(EmptyLibraryRepository()),
+            libraryRepositoryProvider.overrideWithValue(
+              EmptyLibraryRepository(),
+            ),
             connectivityMonitorProvider.overrideWithValue(monitor),
             allAlbumsProvider.overrideWith((ref) async => [album]),
             albumDetailProvider(
@@ -216,23 +220,40 @@ void main() {
       expect(find.byType(EchoSkeleton), findsNothing);
 
       final toolbar = find.byType(EchoTopBar);
-      final divider = find.byWidgetPredicate(
-        (w) => w is AnimatedOpacity && w.child is Divider,
-      );
       final scroll = find.byType(CustomScrollView);
+      final restingBounds = tester.getRect(toolbar);
       String toolbarTitle() => tester.widget<EchoTopBar>(toolbar).title;
-      double dividerOpacity() =>
-          tester.widget<AnimatedOpacity>(divider).opacity;
+      double backdropDepth() => tester
+          .widget<EchoHeaderBackdrop>(
+            find.ancestor(
+              of: toolbar,
+              matching: find.byType(EchoHeaderBackdrop),
+            ),
+          )
+          .depth;
+
+      expect(tester.getTopLeft(scroll).dy, restingBounds.top);
+      expect(backdropDepth(), 0);
+
       expect(toolbarTitle(), '专辑');
-      expect(dividerOpacity(), 0);
+      expect(
+        tester.getTopLeft(find.text('第 1 首歌曲')).dy,
+        greaterThan(restingBounds.bottom),
+      );
       await tester.drag(scroll, const Offset(0, -500));
       await tester.pumpAndSettle();
       expect(toolbarTitle(), album.name);
-      expect(dividerOpacity(), 1);
+      expect(backdropDepth(), 1);
+      expect(tester.getRect(toolbar), restingBounds);
+      expect(
+        tester.getTopLeft(find.text('第 1 首歌曲')).dy,
+        lessThan(restingBounds.bottom),
+      );
       await tester.drag(scroll, const Offset(0, 650));
       await tester.pumpAndSettle();
       expect(toolbarTitle(), '专辑');
-      expect(dividerOpacity(), 0);
+      expect(backdropDepth(), 0);
+      expect(tester.getRect(toolbar), restingBounds);
       expect(tester.takeException(), isNull);
     },
   );

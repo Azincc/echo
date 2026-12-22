@@ -115,106 +115,109 @@ class _LocalMusicState extends ConsumerState<LocalMusic> {
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 840),
-        child: CustomScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.symmetric(
-                horizontal: spacing.md,
-                vertical: spacing.sm,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (collection != null)
-                      EchoSectionHeader(
-                        title:
-                            '已下载 ${ordered.length} / ${collection.songIds.length} 首',
-                        actionLabel: missing.isEmpty
-                            ? null
-                            : _refilling
-                            ? '正在补齐…'
-                            : '补齐 ${missing.length} 首',
-                        onAction: missing.isEmpty || _refilling
-                            ? null
-                            : () => _refill(collection, missing),
-                      ),
-                    if (ordered.isNotEmpty)
-                      EchoTextField(
-                        controller: _search,
-                        label: '搜索已下载音乐',
-                        hintText: '歌曲、歌手或专辑',
-                        isSearch: true,
-                        leadingIcon: AppIcons.search,
-                        textInputAction: TextInputAction.search,
-                        onChanged: (_) => setState(() {}),
-                        trailing: _search.text.isEmpty
-                            ? null
-                            : EchoIconButton(
-                                icon: AppIcons.close,
-                                label: '清空搜索',
-                                onPressed: () => setState(_search.clear),
-                              ),
-                      ),
-                    if (songs.isNotEmpty) ...[
-                      SizedBox(height: spacing.sm),
-                      Wrap(
-                        spacing: spacing.sm,
-                        runSpacing: spacing.xs,
-                        children: [
-                          EchoButton.primary(
-                            label: '播放全部 · ${songs.length} 首',
-                            leadingIcon: AppIcons.play,
-                            onPressed: () => play(0),
-                          ),
-                          EchoButton.secondary(
-                            label: '随机播放',
-                            leadingIcon: AppIcons.shuffle,
-                            onPressed: () {
-                              if (_isCurrent) {
-                                ref
-                                    .read(playerProvider.notifier)
-                                    .playShuffledQueue(
-                                      songs,
-                                      sourceLabel: source,
-                                    );
-                              }
-                            },
-                          ),
-                        ],
-                      ),
+        child: EchoScrollBody(
+          builder: (context, view) => CustomScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: view.top)),
+              SliverPadding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: spacing.md,
+                  vertical: spacing.sm,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (collection != null)
+                        EchoSectionHeader(
+                          title:
+                              '已下载 ${ordered.length} / ${collection.songIds.length} 首',
+                          actionLabel: missing.isEmpty
+                              ? null
+                              : _refilling
+                              ? '正在补齐…'
+                              : '补齐 ${missing.length} 首',
+                          onAction: missing.isEmpty || _refilling
+                              ? null
+                              : () => _refill(collection, missing),
+                        ),
+                      if (ordered.isNotEmpty)
+                        EchoTextField(
+                          controller: _search,
+                          label: '搜索已下载音乐',
+                          hintText: '歌曲、歌手或专辑',
+                          isSearch: true,
+                          leadingIcon: AppIcons.search,
+                          textInputAction: TextInputAction.search,
+                          onChanged: (_) => setState(() {}),
+                          trailing: _search.text.isEmpty
+                              ? null
+                              : EchoIconButton(
+                                  icon: AppIcons.close,
+                                  label: '清空搜索',
+                                  onPressed: () => setState(_search.clear),
+                                ),
+                        ),
+                      if (songs.isNotEmpty) ...[
+                        SizedBox(height: spacing.sm),
+                        Wrap(
+                          spacing: spacing.sm,
+                          runSpacing: spacing.xs,
+                          children: [
+                            EchoButton.primary(
+                              label: '播放全部 · ${songs.length} 首',
+                              leadingIcon: AppIcons.play,
+                              onPressed: () => play(0),
+                            ),
+                            EchoButton.secondary(
+                              label: '随机播放',
+                              leadingIcon: AppIcons.shuffle,
+                              onPressed: () {
+                                if (_isCurrent) {
+                                  ref
+                                      .read(playerProvider.notifier)
+                                      .playShuffledQueue(
+                                        songs,
+                                        sourceLabel: source,
+                                      );
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-            if (songs.isEmpty)
+              if (songs.isEmpty)
+                SliverToBoxAdapter(
+                  child: EchoEmptyState(
+                    title: ordered.isEmpty ? '尚无可播放的下载' : '没有匹配的已下载音乐',
+                    description: ordered.isEmpty
+                        ? '联网后可补齐尚未保存在本机的曲目。'
+                        : '换个关键词试试。',
+                    icon: ordered.isEmpty ? AppIcons.offline : AppIcons.search,
+                  ),
+                ),
+              SliverList.builder(
+                itemCount: songs.length,
+                itemBuilder: (context, index) => SongListItem(
+                  song: songs[index],
+                  index: index,
+                  variant: SongListItemVariant.standard,
+                  onTap: () => play(index),
+                  onLongPress: () => _options(songs[index]),
+                ),
+              ),
               SliverToBoxAdapter(
-                child: EchoEmptyState(
-                  title: ordered.isEmpty ? '尚无可播放的下载' : '没有匹配的已下载音乐',
-                  description: ordered.isEmpty
-                      ? '联网后可补齐尚未保存在本机的曲目。'
-                      : '换个关键词试试。',
-                  icon: ordered.isEmpty ? AppIcons.offline : AppIcons.search,
+                child: SizedBox(
+                  height: context.echoShellBottomObstruction + spacing.xl,
                 ),
               ),
-            SliverList.builder(
-              itemCount: songs.length,
-              itemBuilder: (context, index) => SongListItem(
-                song: songs[index],
-                index: index,
-                variant: SongListItemVariant.standard,
-                onTap: () => play(index),
-                onLongPress: () => _options(songs[index]),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: context.echoShellBottomObstruction + spacing.xl,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -330,43 +333,45 @@ class LocalCollections extends ConsumerWidget {
       );
     }
     final available = {for (final song in music.requireValue) song.id: song};
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(
-        context.echoPageHorizontalPadding,
-        context.echoSpacing.sm,
-        context.echoPageHorizontalPadding,
-        context.echoSpacing.xl + context.echoShellBottomObstruction,
-      ),
-      itemCount: collections.length,
-      itemBuilder: (context, index) {
-        final item = collections[index];
-        final ready = item.playable(available).length;
-        return EchoActionRow(
-          icon: icon,
-          title: item.name,
-          subtitle: '已下载 $ready / ${item.songIds.length} 首',
-          trailing: const Icon(AppIcons.chevronRight),
-          onPressed: () => Navigator.of(context).push<void>(
-            EchoPageRoute(
-              context: context,
-              builder: (detailContext) => EchoScaffold(
-                topBar: EchoTopBar.back(
-                  context: detailContext,
-                  title: item.name,
-                  actions: [
-                    EchoIconButton(
-                      icon: AppIcons.more,
-                      label: '本机$type操作',
-                      onPressed: () => _forget(detailContext, item),
-                    ),
-                  ],
+    return EchoScrollBody(
+      builder: (context, view) => ListView.builder(
+        padding: EdgeInsets.fromLTRB(
+          context.echoPageHorizontalPadding,
+          view.top + context.echoSpacing.sm,
+          context.echoPageHorizontalPadding,
+          context.echoSpacing.xl + context.echoShellBottomObstruction,
+        ),
+        itemCount: collections.length,
+        itemBuilder: (context, index) {
+          final item = collections[index];
+          final ready = item.playable(available).length;
+          return EchoActionRow(
+            icon: icon,
+            title: item.name,
+            subtitle: '已下载 $ready / ${item.songIds.length} 首',
+            trailing: const Icon(AppIcons.chevronRight),
+            onPressed: () => Navigator.of(context).push<void>(
+              EchoPageRoute(
+                context: context,
+                builder: (detailContext) => EchoScaffold(
+                  topBar: EchoTopBar.back(
+                    context: detailContext,
+                    title: item.name,
+                    actions: [
+                      EchoIconButton(
+                        icon: AppIcons.more,
+                        label: '本机$type操作',
+                        onPressed: () => _forget(detailContext, item),
+                      ),
+                    ],
+                  ),
+                  body: LocalMusic(libraryId: libraryId, collection: item),
                 ),
-                body: LocalMusic(libraryId: libraryId, collection: item),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 

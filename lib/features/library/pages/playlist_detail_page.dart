@@ -51,6 +51,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
   final Set<int> _selectedSongIndexes = <int>{};
   bool _selectionMode = false;
   final _scrollController = ItemScrollController();
+  double _leadingEdge = 0;
   Set<int> _pendingRemoval = const {};
   bool get _isRemovingSongs => _pendingRemoval.isNotEmpty;
   int? _selectionRevision;
@@ -230,128 +231,147 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1400),
-                child: ScrollablePositionedList.builder(
-                  key: ValueKey(playlist.id),
-                  itemScrollController: _scrollController,
-                  // Index 0 is the identity header, and the last item clears the mini player.
-                  itemCount: songs.length + 2,
-                  itemBuilder: (context, item) {
-                    if (item == 0) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _PlaylistIdentityHeader(
-                            playlist: playlist,
-                            coverArtId: coverArtId,
-                            songCount: currentPlaylist == null
-                                ? playlist.songCount
-                                : songs.length,
-                            titleKey: titleKey,
-                            heroTag: widget.heroTag,
-                            onDownload:
-                                hasActiveLibrary &&
-                                    songs.isNotEmpty &&
-                                    !selectionMode &&
-                                    !_isRemovingSongs
-                                ? () => _downloadPlaylist(playlist.name, songs)
-                                : null,
-                            onPlay: songs.isEmpty
-                                ? null
-                                : () => ref
-                                      .read(playerProvider.notifier)
-                                      .playQueue(songs, sourceLabel: source),
-                          ),
-                          if (currentPlaylist == null)
-                            Padding(
-                              padding: EdgeInsets.all(context.echoSpacing.md),
-                              child: const MediaDetailTracksSkeleton(),
-                            )
-                          else ...[
-                            if (loadFailed)
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  context.echoSpacing.md,
-                                  context.echoSpacing.md,
-                                  context.echoSpacing.md,
-                                  0,
-                                ),
-                                child: MediaLoadNotice(
-                                  message: '网络连接异常，当前可能显示缓存的歌单内容。',
-                                  onRetry: _retry,
-                                ),
+                child: EchoScrollBody(
+                  builder: (context, view) {
+                    _leadingEdge = view.alignment;
+                    return ScrollablePositionedList.builder(
+                      key: ValueKey(playlist.id),
+                      itemScrollController: _scrollController,
+                      padding: EdgeInsets.only(top: view.top),
+                      // Index 0 is the identity header, and the last item clears the mini player.
+                      itemCount: songs.length + 2,
+                      itemBuilder: (context, item) {
+                        if (item == 0) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _PlaylistIdentityHeader(
+                                playlist: playlist,
+                                coverArtId: coverArtId,
+                                songCount: currentPlaylist == null
+                                    ? playlist.songCount
+                                    : songs.length,
+                                titleKey: titleKey,
+                                heroTag: widget.heroTag,
+                                onDownload:
+                                    hasActiveLibrary &&
+                                        songs.isNotEmpty &&
+                                        !selectionMode &&
+                                        !_isRemovingSongs
+                                    ? () => _downloadPlaylist(
+                                        playlist.name,
+                                        songs,
+                                      )
+                                    : null,
+                                onPlay: songs.isEmpty
+                                    ? null
+                                    : () => ref
+                                          .read(playerProvider.notifier)
+                                          .playQueue(
+                                            songs,
+                                            sourceLabel: source,
+                                          ),
                               ),
-                            EchoSectionHeader(
-                              title: '歌曲',
-                              description: selectionMode
-                                  ? '轻触歌曲选择要从歌单移除的条目'
-                                  : songs.isEmpty
-                                  ? '歌单中暂时没有歌曲'
-                                  : '${songs.length} 首 · ${_sortOption.label}',
-                              padding: EdgeInsets.fromLTRB(
-                                context.echoSpacing.md,
-                                context.echoSpacing.lg,
-                                context.echoSpacing.md,
-                                context.echoSpacing.xs,
-                              ),
-                            ),
-                            if (songs.isEmpty && !_isRemovingSongs)
-                              EchoEmptyState(
-                                title: '歌单还是空的',
-                                description: '通过歌曲操作菜单把喜欢的内容加入这个歌单。',
-                                icon: AppIcons.playlistAdd,
-                                padding: EdgeInsets.all(context.echoSpacing.lg),
-                                actionLabel: '搜索音乐库',
-                                onAction: () =>
-                                    Navigator.of(context).push<void>(
-                                      EchoPageRoute<void>(
-                                        context: context,
-                                        builder: (_) => const SearchPage(),
-                                      ),
+                              if (currentPlaylist == null)
+                                Padding(
+                                  padding: EdgeInsets.all(
+                                    context.echoSpacing.md,
+                                  ),
+                                  child: const MediaDetailTracksSkeleton(),
+                                )
+                              else ...[
+                                if (loadFailed)
+                                  Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      context.echoSpacing.md,
+                                      context.echoSpacing.md,
+                                      context.echoSpacing.md,
+                                      0,
                                     ),
-                              ),
-                          ],
-                        ],
-                      );
-                    }
-                    if (item > songs.length) {
-                      return SizedBox(
-                        key: const ValueKey<String>(
-                          'playlist-detail-bottom-spacer',
-                        ),
-                        height:
-                            context.echoSpacing.xxl +
-                            (selectionMode
-                                ? 0
-                                : context.echoShellBottomObstruction),
-                      );
-                    }
-                    final index = item - 1;
-                    final entry = entries[index];
-                    return SongListItem(
-                      key: ValueKey<String>(
-                        'playlist-song-${entry.originalIndex}',
-                      ),
-                      song: entry.song,
-                      index: index,
-                      variant: SongListItemVariant.standard,
-                      selectionMode: selectionMode,
-                      selected: _selectedSongIndexes.contains(
-                        entry.originalIndex,
-                      ),
-                      onToggleSelected: () =>
-                          _toggleSongSelection(playlist, entry.originalIndex),
-                      onTap: () => ref
-                          .read(playerProvider.notifier)
-                          .playQueue(
-                            songs,
-                            startIndex: index,
-                            sourceLabel: source,
+                                    child: MediaLoadNotice(
+                                      message: '网络连接异常，当前可能显示缓存的歌单内容。',
+                                      onRetry: _retry,
+                                    ),
+                                  ),
+                                EchoSectionHeader(
+                                  title: '歌曲',
+                                  description: selectionMode
+                                      ? '轻触歌曲选择要从歌单移除的条目'
+                                      : songs.isEmpty
+                                      ? '歌单中暂时没有歌曲'
+                                      : '${songs.length} 首 · ${_sortOption.label}',
+                                  padding: EdgeInsets.fromLTRB(
+                                    context.echoSpacing.md,
+                                    context.echoSpacing.lg,
+                                    context.echoSpacing.md,
+                                    context.echoSpacing.xs,
+                                  ),
+                                ),
+                                if (songs.isEmpty && !_isRemovingSongs)
+                                  EchoEmptyState(
+                                    title: '歌单还是空的',
+                                    description: '通过歌曲操作菜单把喜欢的内容加入这个歌单。',
+                                    icon: AppIcons.playlistAdd,
+                                    padding: EdgeInsets.all(
+                                      context.echoSpacing.lg,
+                                    ),
+                                    actionLabel: '搜索音乐库',
+                                    onAction: () =>
+                                        Navigator.of(context).push<void>(
+                                          EchoPageRoute<void>(
+                                            context: context,
+                                            builder: (_) => const SearchPage(),
+                                          ),
+                                        ),
+                                  ),
+                              ],
+                            ],
+                          );
+                        }
+                        if (item > songs.length) {
+                          return SizedBox(
+                            key: const ValueKey<String>(
+                              'playlist-detail-bottom-spacer',
+                            ),
+                            height:
+                                context.echoSpacing.xxl +
+                                (selectionMode
+                                    ? 0
+                                    : context.echoShellBottomObstruction),
+                          );
+                        }
+                        final index = item - 1;
+                        final entry = entries[index];
+                        return SongListItem(
+                          key: ValueKey<String>(
+                            'playlist-song-${entry.originalIndex}',
                           ),
-                      onLongPress: () => _enterSelectionMode(
-                        playlist,
-                        originalIndex: entry.originalIndex,
-                      ),
-                      onMorePressed: () => _showSongActions(playlist, entry),
+                          song: entry.song,
+                          index: index,
+                          variant: SongListItemVariant.standard,
+                          selectionMode: selectionMode,
+                          selected: _selectedSongIndexes.contains(
+                            entry.originalIndex,
+                          ),
+                          onToggleSelected: () => _toggleSongSelection(
+                            playlist,
+                            entry.originalIndex,
+                          ),
+                          onTap: () => ref
+                              .read(playerProvider.notifier)
+                              .playQueue(
+                                songs,
+                                startIndex: index,
+                                sourceLabel: source,
+                              ),
+                          onLongPress: () => _enterSelectionMode(
+                            playlist,
+                            originalIndex: entry.originalIndex,
+                          ),
+                          onMorePressed: () =>
+                              _showSongActions(playlist, entry),
+                        );
+                      },
                     );
                   },
                 ),
@@ -384,7 +404,10 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       return;
     }
     if (_scrollController.isAttached) {
-      _scrollController.jumpTo(index: choice.index + 1, alignment: 0.25);
+      _scrollController.jumpTo(
+        index: choice.index + 1,
+        alignment: _leadingEdge + (1 - _leadingEdge) * .25,
+      );
     }
     if (choice.play) {
       await ref

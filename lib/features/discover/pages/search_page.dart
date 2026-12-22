@@ -165,11 +165,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       onRetry: (ref) {
         if (committedQueryIsVisible) ref.invalidate(searchProvider(_query));
       },
-      child: Scaffold(
-        backgroundColor: context.echoColors.canvas,
-        body: SafeArea(
+      child: EchoScaffold(
+        topBar: SafeArea(
           bottom: false,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               EchoPageHeader(
@@ -252,40 +252,41 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   },
                 ),
               ),
-              Expanded(
-                child: EchoPanelSwitcher(
-                  showSecond: showExplore,
-                  keepFirstAlive: true,
-                  first: _draftQuery.isEmpty
-                      ? _SearchHistory(
-                          libraryId: libraryId ?? '',
-                          onSearch: _repeatSearch,
-                        )
-                      : !committedQueryIsVisible
-                      ? const _SearchResultsLoading()
-                      : _buildSearchResults(
-                          searchResultAsync!,
-                          playlists: playlists,
-                          searchLoadFailed: searchLoadFailed,
-                        ),
-                  second: canExplore
-                      ? ExploreSearchPanel(
-                          key: ValueKey(embedConfig),
-                          query: committedQueryIsVisible ? _query : '',
-                          source: ref.watch(exploreRemoteSourceProvider),
-                          searchType: exploreType,
-                          onSearchRequested: _submitExploreSearch,
-                          libraryMatch: exploreType == ExploreSearchType.song
-                              ? _libraryMatch(searchResultAsync?.asData?.value)
-                              : null,
-                          drafting:
-                              _draftQuery.isNotEmpty &&
-                              !committedQueryIsVisible,
-                        )
-                      : null,
-                ),
-              ),
             ],
+          ),
+        ),
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: EchoPanelSwitcher(
+            showSecond: showExplore,
+            keepFirstAlive: true,
+            first: _draftQuery.isEmpty
+                ? _SearchHistory(
+                    libraryId: libraryId ?? '',
+                    onSearch: _repeatSearch,
+                  )
+                : !committedQueryIsVisible
+                ? const _SearchResultsLoading()
+                : _buildSearchResults(
+                    searchResultAsync!,
+                    playlists: playlists,
+                    searchLoadFailed: searchLoadFailed,
+                  ),
+            second: canExplore
+                ? ExploreSearchPanel(
+                    key: ValueKey(embedConfig),
+                    query: committedQueryIsVisible ? _query : '',
+                    source: ref.watch(exploreRemoteSourceProvider),
+                    searchType: exploreType,
+                    onSearchRequested: _submitExploreSearch,
+                    libraryMatch: exploreType == ExploreSearchType.song
+                        ? _libraryMatch(searchResultAsync?.asData?.value)
+                        : null,
+                    drafting:
+                        _draftQuery.isNotEmpty && !committedQueryIsVisible,
+                  )
+                : null,
           ),
         ),
       ),
@@ -541,30 +542,32 @@ class _SearchResultsLoading extends StatelessWidget {
       liveRegion: query != null,
       excludeSemantics: true,
       label: query == null ? null : '正在搜索“$query”',
-      child: ListView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.fromLTRB(
-          context.echoPageHorizontalPadding,
-          context.echoSpacing.xs,
-          context.echoPageHorizontalPadding,
-          context.echoSpacing.xxl + context.echoShellBottomObstruction,
+      child: EchoScrollBody(
+        builder: (context, view) => ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(
+            context.echoPageHorizontalPadding,
+            view.top + context.echoSpacing.xs,
+            context.echoPageHorizontalPadding,
+            context.echoSpacing.xxl + context.echoShellBottomObstruction,
+          ),
+          children: <Widget>[
+            const _SearchLoadingHeader(),
+            SizedBox(height: context.echoSpacing.sm),
+            for (var index = 0; index < 3; index++)
+              const _SearchLoadingRow(artworkSize: 48, trailingAction: true),
+            SizedBox(height: context.echoSpacing.xl),
+            const _SearchLoadingHeader(),
+            SizedBox(height: context.echoSpacing.sm),
+            for (var index = 0; index < 2; index++)
+              const _SearchLoadingRow(artworkSize: 72),
+            SizedBox(height: context.echoSpacing.xl),
+            const _SearchLoadingHeader(),
+            SizedBox(height: context.echoSpacing.sm),
+            for (var index = 0; index < 2; index++)
+              const _SearchLoadingRow(artworkSize: 56, circular: true),
+          ],
         ),
-        children: <Widget>[
-          const _SearchLoadingHeader(),
-          SizedBox(height: context.echoSpacing.sm),
-          for (var index = 0; index < 3; index++)
-            const _SearchLoadingRow(artworkSize: 48, trailingAction: true),
-          SizedBox(height: context.echoSpacing.xl),
-          const _SearchLoadingHeader(),
-          SizedBox(height: context.echoSpacing.sm),
-          for (var index = 0; index < 2; index++)
-            const _SearchLoadingRow(artworkSize: 72),
-          SizedBox(height: context.echoSpacing.xl),
-          const _SearchLoadingHeader(),
-          SizedBox(height: context.echoSpacing.sm),
-          for (var index = 0; index < 2; index++)
-            const _SearchLoadingRow(artworkSize: 56, circular: true),
-        ],
       ),
     );
   }

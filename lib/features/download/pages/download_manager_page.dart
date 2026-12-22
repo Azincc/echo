@@ -37,47 +37,48 @@ class DownloadManagerPage extends ConsumerWidget {
             loading: () => const LocalMusicSkeleton(),
           ),
     );
-    return EchoScaffold(
-      topBar: EchoTopBar.back(
-        context: context,
-        title: '本机下载',
-        actions: <Widget>[
-          EchoIconButton(
-            icon: AppIcons.more,
-            label: '下载批量操作',
-            onPressed: () => _showBulkActions(context, ref),
-          ),
-        ],
-      ),
-      body: libraryId == null || libraryId.isEmpty
-          ? tasks
-          : DefaultTabController(
-              key: ValueKey(libraryId),
-              length: 4,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: context.echoPageHorizontalPadding,
-                      vertical: context.echoSpacing.xs,
-                    ),
-                    child: const EchoSegmentedControl(
-                      labels: ['单曲', '专辑', '歌单', '任务'],
-                    ),
-                  ),
-                  Expanded(
-                    child: TabBarView(
-                      children: [
-                        LocalMusic(libraryId: libraryId),
-                        LocalCollections(libraryId: libraryId, isAlbum: true),
-                        LocalCollections(libraryId: libraryId, isAlbum: false),
-                        tasks,
-                      ],
-                    ),
-                  ),
-                ],
+    final toolbar = EchoTopBar.back(
+      context: context,
+      title: '本机下载',
+      actions: [
+        EchoIconButton(
+          icon: AppIcons.more,
+          label: '下载批量操作',
+          onPressed: () => _showBulkActions(context, ref),
+        ),
+      ],
+    );
+    if (libraryId == null || libraryId.isEmpty) {
+      return EchoScaffold(topBar: toolbar, body: tasks);
+    }
+    return DefaultTabController(
+      key: ValueKey(libraryId),
+      length: 4,
+      child: EchoScaffold(
+        topBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            toolbar,
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: context.echoPageHorizontalPadding,
+                vertical: context.echoSpacing.xs,
+              ),
+              child: const EchoSegmentedControl(
+                labels: ['单曲', '专辑', '歌单', '任务'],
               ),
             ),
+          ],
+        ),
+        body: EchoTabBarView(
+          children: [
+            LocalMusic(libraryId: libraryId),
+            LocalCollections(libraryId: libraryId, isAlbum: true),
+            LocalCollections(libraryId: libraryId, isAlbum: false),
+            tasks,
+          ],
+        ),
+      ),
     );
   }
 
@@ -202,49 +203,49 @@ class _DownloadTaskList extends ConsumerWidget {
       ),
     ].where((group) => group.tasks.isNotEmpty).toList();
 
-    return Column(
-      children: <Widget>[
-        FutureBuilder<String>(
-          future: ref.read(downloadServiceProvider).getDownloadDir(),
-          builder: (context, snapshot) =>
-              _DownloadDirectory(path: snapshot.data),
-        ),
-        Expanded(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 840),
-              child: ListView.builder(
+    final directory = FutureBuilder<String>(
+      future: ref.read(downloadServiceProvider).getDownloadDir(),
+      builder: (context, snapshot) => _DownloadDirectory(path: snapshot.data),
+    );
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: EchoScrollBody(
+          builder: (context, view) => ListView.builder(
+            padding: EdgeInsets.only(
+              top: view.top,
+              bottom:
+                  context.echoSpacing.xxl + context.echoShellBottomObstruction,
+            ),
+            itemCount: groups.length + 1,
+            itemBuilder: (context, index) {
+              if (index == 0) return directory;
+              final group = groups[index - 1];
+              return Padding(
                 padding: EdgeInsets.fromLTRB(
                   context.echoSpacing.md,
                   context.echoSpacing.sm,
                   context.echoSpacing.md,
-                  context.echoSpacing.xxl + context.echoShellBottomObstruction,
+                  context.echoSpacing.lg,
                 ),
-                itemCount: groups.length,
-                itemBuilder: (context, index) {
-                  final group = groups[index];
-                  return Padding(
-                    padding: EdgeInsets.only(bottom: context.echoSpacing.lg),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        EchoSectionHeader(
-                          title: group.title,
-                          description: '${group.tasks.length} 项',
-                        ),
-                        SizedBox(height: context.echoSpacing.xs),
-                        for (final task in group.tasks)
-                          _DownloadTaskRow(task: task),
-                      ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    EchoSectionHeader(
+                      title: group.title,
+                      description: '${group.tasks.length} 项',
                     ),
-                  );
-                },
-              ),
-            ),
+                    SizedBox(height: context.echoSpacing.xs),
+                    for (final task in group.tasks)
+                      _DownloadTaskRow(task: task),
+                  ],
+                ),
+              );
+            },
           ),
         ),
-      ],
+      ),
     );
   }
 }

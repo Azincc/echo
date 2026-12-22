@@ -27,16 +27,14 @@ class ExploreFilterOption<T> extends StatelessWidget {
       semanticLabel: label,
       selected: selected,
       onPressed: () => onSelected(value),
-      minimumSize: Size(
-        context.echoInteraction.minimumTouchTarget,
-        context.echoInteraction.minimumTouchTarget,
-      ),
-      borderRadius: context.echoRadii.control,
+      minimumSize: context.echoInteraction.minimumTouchSize,
+      borderRadius: context.echoRadii.pill,
       decoration: BoxDecoration(
-        color: selected ? colors.selectionFill : colors.raised,
-        border: Border.all(
-          color: selected ? colors.accent : colors.controlBoundary,
-        ),
+        color: selected ? EchoGlass.selectionFill(context) : colors.raised,
+        boxShadow: selected ? EchoGlass.selectionShadow(context) : null,
+        border: MediaQuery.highContrastOf(context)
+            ? Border.all(color: colors.controlBoundary)
+            : null,
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
@@ -50,10 +48,13 @@ class ExploreFilterOption<T> extends StatelessWidget {
               Icon(AppIcons.check, size: 18, color: colors.accent),
               SizedBox(width: context.echoSpacing.xxs),
             ],
-            Text(
-              label,
-              style: context.echoTypography.label.copyWith(
-                color: selected ? colors.accent : colors.ink,
+            Flexible(
+              child: Text(
+                label,
+                style: context.echoTypography.label.copyWith(
+                  color: selected ? colors.ink : colors.muted,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
             ),
           ],
@@ -157,6 +158,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
                   icon: selected ? AppIcons.checkCircle : AppIcons.radio,
                   label: selected ? '取消选择 ${song.title}' : '选择 ${song.title}',
                   selected: selected,
+                  backgroundColor: Colors.transparent,
                   onPressed: onToggleSelected,
                 )
               else if (resolving)

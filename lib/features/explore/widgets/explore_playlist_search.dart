@@ -341,112 +341,117 @@ class _ExternalPlaylistPageState extends ConsumerState<ExternalPlaylistPage> {
           '${detail.songs.length} 首可查看',
           if (detail.unavailable > 0) '${detail.unavailable} 首不可用',
         ].join(' · ');
-        return ListView.builder(
-          padding: EdgeInsets.fromLTRB(
-            context.echoPageHorizontalPadding,
-            context.echoSpacing.sm,
-            context.echoPageHorizontalPadding,
-            context.echoShellBottomObstruction + context.echoSpacing.lg,
-          ),
-          itemCount: detail.songs.length + 1,
-          itemBuilder: (context, index) {
-            if (index != 0) {
-              final song = detail.songs[index - 1];
-              final queued = _queued.contains(song.id);
-              return Padding(
-                padding: EdgeInsets.symmetric(
-                  vertical: context.echoSpacing.xxs,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _PlaylistText(
-                        title: song.title,
-                        subtitle: song.artist ?? '',
-                      ),
-                    ),
-                    EchoIconButton(
-                      icon: queued ? AppIcons.check : AppIcons.downloadOutline,
-                      label: queued
-                          ? '${song.title}已提交曲库导入'
-                          : '导入 ${song.title} 到我的曲库',
-                      onPressed: queued || _busy.contains(song.id)
-                          ? null
-                          : () => _download(song),
-                    ),
-                  ],
-                ),
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    _PlaylistCover(item: detail.playlist, size: 88),
-                    SizedBox(width: context.echoSpacing.md),
-                    Expanded(
-                      child: _PlaylistText(
-                        title: detail.playlist.name,
-                        subtitle: subtitle,
-                        large: true,
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: context.echoSpacing.md),
-                Wrap(
-                  spacing: context.echoSpacing.xs,
-                  runSpacing: context.echoSpacing.xs,
-                  children: [
-                    if (state?.status != 'done')
-                      EchoButton.primary(
-                        label: _submitting
-                            ? '正在提交…'
-                            : state?.canRetry == true
-                            ? '重试未完成曲目'
-                            : '导入整个歌单',
-                        onPressed:
-                            detail.songs.isEmpty ||
-                                _checking ||
-                                _submitting ||
-                                state?.running == true
-                            ? null
-                            : _startImport,
-                      ),
-                    if (id != null && (state?.added ?? 0) > 0)
-                      EchoButton.secondary(
-                        label: '打开曲库歌单',
-                        onPressed: () => Navigator.of(context).push(
-                          EchoPageRoute<void>(
-                            context: context,
-                            builder: (_) => PlaylistDetailPage(playlistId: id),
-                          ),
+        return EchoScrollBody(
+          builder: (context, view) => ListView.builder(
+            padding: EdgeInsets.fromLTRB(
+              context.echoPageHorizontalPadding,
+              view.top + context.echoSpacing.sm,
+              context.echoPageHorizontalPadding,
+              context.echoShellBottomObstruction + context.echoSpacing.lg,
+            ),
+            itemCount: detail.songs.length + 1,
+            itemBuilder: (context, index) {
+              if (index != 0) {
+                final song = detail.songs[index - 1];
+                final queued = _queued.contains(song.id);
+                return Padding(
+                  padding: EdgeInsets.symmetric(
+                    vertical: context.echoSpacing.xxs,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _PlaylistText(
+                          title: song.title,
+                          subtitle: song.artist ?? '',
                         ),
                       ),
+                      EchoIconButton(
+                        icon: queued
+                            ? AppIcons.check
+                            : AppIcons.downloadOutline,
+                        label: queued
+                            ? '${song.title}已提交曲库导入'
+                            : '导入 ${song.title} 到我的曲库',
+                        onPressed: queued || _busy.contains(song.id)
+                            ? null
+                            : () => _download(song),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _PlaylistCover(item: detail.playlist, size: 88),
+                      SizedBox(width: context.echoSpacing.md),
+                      Expanded(
+                        child: _PlaylistText(
+                          title: detail.playlist.name,
+                          subtitle: subtitle,
+                          large: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: context.echoSpacing.md),
+                  Wrap(
+                    spacing: context.echoSpacing.xs,
+                    runSpacing: context.echoSpacing.xs,
+                    children: [
+                      if (state?.status != 'done')
+                        EchoButton.primary(
+                          label: _submitting
+                              ? '正在提交…'
+                              : state?.canRetry == true
+                              ? '重试未完成曲目'
+                              : '导入整个歌单',
+                          onPressed:
+                              detail.songs.isEmpty ||
+                                  _checking ||
+                                  _submitting ||
+                                  state?.running == true
+                              ? null
+                              : _startImport,
+                        ),
+                      if (id != null && (state?.added ?? 0) > 0)
+                        EchoButton.secondary(
+                          label: '打开曲库歌单',
+                          onPressed: () => Navigator.of(context).push(
+                            EchoPageRoute<void>(
+                              context: context,
+                              builder: (_) =>
+                                  PlaylistDetailPage(playlistId: id),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (state != null) ...[
+                    SizedBox(height: context.echoSpacing.xs),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        '已加入 ${state.added} / ${state.total} 首'
+                        '${state.failed > 0 ? ' · ${state.failed} 首未完成' : ''}'
+                        '${state.running ? ' · 正在导入' : ''}',
+                        style: context.echoTypography.metadata,
+                      ),
+                    ),
                   ],
-                ),
-                if (state != null) ...[
-                  SizedBox(height: context.echoSpacing.xs),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      '已加入 ${state.added} / ${state.total} 首'
-                      '${state.failed > 0 ? ' · ${state.failed} 首未完成' : ''}'
-                      '${state.running ? ' · 正在导入' : ''}',
+                  if ((_importError ?? state?.error)?.isNotEmpty == true)
+                    Text(
+                      _importError ?? state!.error!,
                       style: context.echoTypography.metadata,
                     ),
-                  ),
+                  SizedBox(height: context.echoSpacing.lg),
                 ],
-                if ((_importError ?? state?.error)?.isNotEmpty == true)
-                  Text(
-                    _importError ?? state!.error!,
-                    style: context.echoTypography.metadata,
-                  ),
-                SizedBox(height: context.echoSpacing.lg),
-              ],
-            );
-          },
+              );
+            },
+          ),
         );
       },
     ),

@@ -280,7 +280,13 @@ void main() {
     );
     expect(find.bySemanticsLabel('${song.title}，更多操作'), findsNothing);
     final colors = tester.element(row).echoColors;
-    final fill = tester.getRect(_rowFill(colors.ink.withValues(alpha: .10)));
+    expect(
+      tester
+          .widget<EchoIconButton>(find.byType(EchoIconButton))
+          .backgroundColor,
+      Colors.transparent,
+    );
+    final fill = tester.getRect(_rowFill(colors.selectionFill));
     final bounds = tester.getRect(find.byType(EchoSongRow));
     expect(fill, const EdgeInsets.symmetric(horizontal: 8).deflateRect(bounds));
     expect(fill.contains(tester.getCenter(toggle)), isTrue);

@@ -125,50 +125,54 @@ class _ServerConnectionPillState extends ConsumerState<ServerConnectionPill> {
     final solid = EchoGlass.qualityOf(context) == null;
     final name = library.name ?? '未选择音乐库';
     final label = route == null ? name : '$name · $route';
+    final content = Padding(
+      key: const ValueKey('connection-pill-content'),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.echoSpacing.sm,
+        vertical: context.echoSpacing.xs,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(AppIcons.signalTower, size: 14, color: colors.accent),
+          SizedBox(width: context.echoSpacing.xxs),
+          Flexible(child: _ConnectionLabel(label)),
+          SizedBox(width: context.echoSpacing.xxs),
+          AnimatedRotation(
+            turns: _expanded ? 0.5 : 0,
+            duration: context.echoMotion.resolve(
+              context,
+              context.echoMotion.state,
+            ),
+            child: Icon(AppIcons.chevronDown, size: 14, color: colors.muted),
+          ),
+        ],
+      ),
+    );
+    // Only the solid fallback needs its own press tint and shrink. Its
+    // compact face still has a full-height accessible target.
+    final action = EchoPressable(
+      borderRadius: context.echoRadii.pill,
+      decoration: solid ? BoxDecoration(color: colors.surface) : null,
+      feedbackAlignment: solid ? AlignmentDirectional.centerStart : null,
+      scaleOnPress: solid,
+      enableHaptics: true,
+      semanticLabel: '$label，管理服务器连接',
+      onPressed: _openMenu,
+      child: solid ? KeyedSubtree(key: _capsuleKey, child: content) : content,
+    );
     return Align(
       alignment: AlignmentDirectional.centerStart,
       widthFactor: 1,
-      child: EchoPressable(
-        borderRadius: context.echoRadii.pill,
-        decoration: solid ? BoxDecoration(color: colors.surface) : null,
-        feedbackAlignment: AlignmentDirectional.centerStart,
-        scaleOnPress: true,
-        enableHaptics: true,
-        semanticLabel: '$label，管理服务器连接',
-        onPressed: _openMenu,
-        child: EchoGlassSurface(
-          key: _capsuleKey,
-          color: solid ? Colors.transparent : colors.surface,
-          radius: 20,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: context.echoSpacing.sm,
-              vertical: context.echoSpacing.xs,
+      child: solid
+          ? action
+          : EchoGlassSurface(
+              key: _capsuleKey,
+              color: colors.surface,
+              radius: context.echoInteraction.minimumTouchTarget / 2,
+              interactive: true,
+              child: action,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(AppIcons.signalTower, size: 14, color: colors.accent),
-                SizedBox(width: context.echoSpacing.xxs),
-                Flexible(child: _ConnectionLabel(label)),
-                SizedBox(width: context.echoSpacing.xxs),
-                AnimatedRotation(
-                  turns: _expanded ? 0.5 : 0,
-                  duration: context.echoMotion.resolve(
-                    context,
-                    context.echoMotion.state,
-                  ),
-                  child: Icon(
-                    AppIcons.chevronDown,
-                    size: 14,
-                    color: colors.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

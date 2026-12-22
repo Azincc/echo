@@ -58,184 +58,189 @@ class PlaybackStatsPage extends ConsumerWidget {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1040),
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: EdgeInsets.fromLTRB(
-                    context.echoPageHorizontalPadding,
-                    context.echoSpacing.sm,
-                    context.echoPageHorizontalPadding,
-                    context.echoSpacing.xxl +
-                        context.echoShellBottomObstruction,
-                  ),
-                  children: <Widget>[
-                    if (hasRemoteLoadFailed) ...<Widget>[
-                      _StatsLoadNotice(onRetry: () => _refreshStats(ref)),
-                      SizedBox(height: context.echoSpacing.lg),
+                child: EchoScrollBody(
+                  builder: (context, view) => ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      context.echoPageHorizontalPadding,
+                      view.top + context.echoSpacing.sm,
+                      context.echoPageHorizontalPadding,
+                      context.echoSpacing.xxl +
+                          context.echoShellBottomObstruction,
+                    ),
+                    children: <Widget>[
+                      if (hasRemoteLoadFailed) ...<Widget>[
+                        _StatsLoadNotice(onRetry: () => _refreshStats(ref)),
+                        SizedBox(height: context.echoSpacing.lg),
+                      ],
+                      _MetricSection(
+                        title: '播放总览',
+                        description: '按服务器曲目中的播放次数估算。',
+                        raised: true,
+                        items: <_MetricItem>[
+                          _MetricItem(
+                            icon: AppIcons.equalizer,
+                            label: '总播放次数',
+                            value: _formatInteger(stats.totalPlayCount),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.musicFilled,
+                            label: '有播放记录歌曲',
+                            value: _formatInteger(stats.playedSongsCount),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.timer,
+                            label: '估算累计播放时长',
+                            value: _formatDuration(
+                              stats.estimatedPlayedDurationSeconds,
+                            ),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.chart,
+                            label: '平均每首播放次数',
+                            value: stats.averagePlayCountPerSong
+                                .toStringAsFixed(2),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: context.echoSpacing.xl),
+                      _MetricSection(
+                        title: '曲库总览',
+                        items: <_MetricItem>[
+                          _MetricItem(
+                            icon: AppIcons.music,
+                            label: '歌曲总数',
+                            value: _formatInteger(stats.totalSongs),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.albumOutline,
+                            label: '专辑总数',
+                            value: _formatInteger(stats.totalAlbums),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.people,
+                            label: '歌手总数',
+                            value: _formatInteger(stats.totalArtists),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.time,
+                            label: '曲库总时长',
+                            value: _formatDuration(
+                              stats.totalSongDurationSeconds,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: context.echoSpacing.xl),
+                      _MetricSection(
+                        title: '收藏统计',
+                        items: <_MetricItem>[
+                          _MetricItem(
+                            icon: AppIcons.heartOutline,
+                            label: '收藏歌曲',
+                            value: _formatInteger(stats.starredSongCount),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.bookmark,
+                            label: '收藏专辑',
+                            value: _formatInteger(stats.starredAlbumCount),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.people,
+                            label: '收藏歌手',
+                            value: _formatInteger(stats.starredArtistCount),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: context.echoSpacing.xl),
+                      _MetricSection(
+                        title: '缓存效率',
+                        description: '缓存命中与保护数据按当前音乐库统计。',
+                        items: <_MetricItem>[
+                          _MetricItem(
+                            icon: AppIcons.storage,
+                            label: '缓存条目',
+                            value: _formatInteger(stats.cacheEntryCount),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.musicFilled,
+                            label: '缓存歌曲',
+                            value: _formatInteger(stats.cacheSongCount),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.sdCard,
+                            label: '缓存大小',
+                            value: _formatBytes(stats.cacheTotalBytes),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.shield,
+                            label: '受保护缓存条目',
+                            value: _formatInteger(
+                              stats.cacheProtectedEntryCount,
+                            ),
+                            detail: '播放次数 ≥ $cacheProtectionThreshold',
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.playCircleOutline,
+                            label: '缓存命中次数',
+                            value: _formatInteger(stats.cachePlayCount),
+                          ),
+                          _MetricItem(
+                            icon: AppIcons.signal,
+                            label: '移动网络节省流量',
+                            value: _formatBytes(stats.cacheSavedTrafficBytes),
+                            detail: '仅统计移动网络缓存命中',
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: context.echoSpacing.xl),
+                      EchoSettingsSection(
+                        title: '最多播放歌曲',
+                        description: '按歌曲累计播放次数排序，点按可直接播放。',
+                        children: <Widget>[
+                          _TopSongsList(items: stats.topSongs),
+                        ],
+                      ),
+                      SizedBox(height: context.echoSpacing.xl),
+                      EchoSettingsSection(
+                        title: '最多播放歌手',
+                        description: '将同名歌手的歌曲播放次数合并统计。',
+                        children: <Widget>[
+                          _TopArtistsList(items: stats.topArtists),
+                        ],
+                      ),
+                      SizedBox(height: context.echoSpacing.xl),
+                      EchoSettingsSection(
+                        title: '最多播放专辑',
+                        description: '按专辑内歌曲累计播放次数排序。',
+                        children: <Widget>[
+                          _TopAlbumsList(items: stats.topAlbums),
+                        ],
+                      ),
+                      SizedBox(height: context.echoSpacing.xl),
+                      EchoSettingsSection(
+                        title: '最近播放专辑',
+                        children: <Widget>[
+                          _AlbumCollection(
+                            albums: stats.recentAlbums,
+                            heroPrefix: 'stats-recent',
+                            emptyMessage: '暂无最近播放专辑',
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: context.echoSpacing.xl),
+                      EchoSettingsSection(
+                        title: '常听专辑',
+                        children: <Widget>[
+                          _AlbumCollection(
+                            albums: stats.frequentAlbums,
+                            heroPrefix: 'stats-frequent',
+                            emptyMessage: '暂无常听专辑',
+                          ),
+                        ],
+                      ),
                     ],
-                    _MetricSection(
-                      title: '播放总览',
-                      description: '按服务器曲目中的播放次数估算。',
-                      raised: true,
-                      items: <_MetricItem>[
-                        _MetricItem(
-                          icon: AppIcons.equalizer,
-                          label: '总播放次数',
-                          value: _formatInteger(stats.totalPlayCount),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.musicFilled,
-                          label: '有播放记录歌曲',
-                          value: _formatInteger(stats.playedSongsCount),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.timer,
-                          label: '估算累计播放时长',
-                          value: _formatDuration(
-                            stats.estimatedPlayedDurationSeconds,
-                          ),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.chart,
-                          label: '平均每首播放次数',
-                          value: stats.averagePlayCountPerSong.toStringAsFixed(
-                            2,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    _MetricSection(
-                      title: '曲库总览',
-                      items: <_MetricItem>[
-                        _MetricItem(
-                          icon: AppIcons.music,
-                          label: '歌曲总数',
-                          value: _formatInteger(stats.totalSongs),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.albumOutline,
-                          label: '专辑总数',
-                          value: _formatInteger(stats.totalAlbums),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.people,
-                          label: '歌手总数',
-                          value: _formatInteger(stats.totalArtists),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.time,
-                          label: '曲库总时长',
-                          value: _formatDuration(
-                            stats.totalSongDurationSeconds,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    _MetricSection(
-                      title: '收藏统计',
-                      items: <_MetricItem>[
-                        _MetricItem(
-                          icon: AppIcons.heartOutline,
-                          label: '收藏歌曲',
-                          value: _formatInteger(stats.starredSongCount),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.bookmark,
-                          label: '收藏专辑',
-                          value: _formatInteger(stats.starredAlbumCount),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.people,
-                          label: '收藏歌手',
-                          value: _formatInteger(stats.starredArtistCount),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    _MetricSection(
-                      title: '缓存效率',
-                      description: '缓存命中与保护数据按当前音乐库统计。',
-                      items: <_MetricItem>[
-                        _MetricItem(
-                          icon: AppIcons.storage,
-                          label: '缓存条目',
-                          value: _formatInteger(stats.cacheEntryCount),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.musicFilled,
-                          label: '缓存歌曲',
-                          value: _formatInteger(stats.cacheSongCount),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.sdCard,
-                          label: '缓存大小',
-                          value: _formatBytes(stats.cacheTotalBytes),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.shield,
-                          label: '受保护缓存条目',
-                          value: _formatInteger(stats.cacheProtectedEntryCount),
-                          detail: '播放次数 ≥ $cacheProtectionThreshold',
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.playCircleOutline,
-                          label: '缓存命中次数',
-                          value: _formatInteger(stats.cachePlayCount),
-                        ),
-                        _MetricItem(
-                          icon: AppIcons.signal,
-                          label: '移动网络节省流量',
-                          value: _formatBytes(stats.cacheSavedTrafficBytes),
-                          detail: '仅统计移动网络缓存命中',
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    EchoSettingsSection(
-                      title: '最多播放歌曲',
-                      description: '按歌曲累计播放次数排序，点按可直接播放。',
-                      children: <Widget>[_TopSongsList(items: stats.topSongs)],
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    EchoSettingsSection(
-                      title: '最多播放歌手',
-                      description: '将同名歌手的歌曲播放次数合并统计。',
-                      children: <Widget>[
-                        _TopArtistsList(items: stats.topArtists),
-                      ],
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    EchoSettingsSection(
-                      title: '最多播放专辑',
-                      description: '按专辑内歌曲累计播放次数排序。',
-                      children: <Widget>[
-                        _TopAlbumsList(items: stats.topAlbums),
-                      ],
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    EchoSettingsSection(
-                      title: '最近播放专辑',
-                      children: <Widget>[
-                        _AlbumCollection(
-                          albums: stats.recentAlbums,
-                          heroPrefix: 'stats-recent',
-                          emptyMessage: '暂无最近播放专辑',
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    EchoSettingsSection(
-                      title: '常听专辑',
-                      children: <Widget>[
-                        _AlbumCollection(
-                          albums: stats.frequentAlbums,
-                          heroPrefix: 'stats-frequent',
-                          emptyMessage: '暂无常听专辑',
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

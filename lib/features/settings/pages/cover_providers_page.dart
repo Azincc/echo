@@ -51,56 +51,58 @@ class _CoverProvidersPageState extends ConsumerState<CoverProvidersPage> {
 
     final currentConfigs = List<ProviderConfig>.from(configs);
 
-    return ReorderableListView.builder(
-      buildDefaultDragHandles: false,
-      padding: EdgeInsets.fromLTRB(
-        context.echoPageHorizontalPadding,
-        context.echoSpacing.sm,
-        context.echoPageHorizontalPadding,
-        context.echoSpacing.xxl + context.echoShellBottomObstruction,
-      ),
-      header: Padding(
-        padding: EdgeInsets.only(bottom: context.echoSpacing.md),
-        child: const EchoSectionHeader(
-          title: '优先顺序',
-          description: '查找封面时会从上到下依次尝试，按住左侧手柄可调整优先级。',
+    return EchoScrollBody(
+      builder: (context, view) => ReorderableListView.builder(
+        buildDefaultDragHandles: false,
+        padding: EdgeInsets.fromLTRB(
+          context.echoPageHorizontalPadding,
+          view.top + context.echoSpacing.sm,
+          context.echoPageHorizontalPadding,
+          context.echoSpacing.xxl + context.echoShellBottomObstruction,
         ),
-      ),
-      itemCount: currentConfigs.length,
-      onReorderStart: (_) => EchoHaptics.play(context, EchoHaptic.pickup),
-      proxyDecorator: (child, index, animation) => EchoSurface(
-        level: EchoSurfaceLevel.raised,
-        borderRadius: context.echoRadii.control,
-        child: child,
-      ),
-      onReorder: (oldIndex, newIndex) {
-        if (oldIndex < newIndex) newIndex -= 1;
-        final item = currentConfigs.removeAt(oldIndex);
-        currentConfigs.insert(newIndex, item);
+        header: Padding(
+          padding: EdgeInsets.only(bottom: context.echoSpacing.md),
+          child: const EchoSectionHeader(
+            title: '优先顺序',
+            description: '查找封面时会从上到下依次尝试，按住左侧手柄可调整优先级。',
+          ),
+        ),
+        itemCount: currentConfigs.length,
+        onReorderStart: (_) => EchoHaptics.play(context, EchoHaptic.pickup),
+        proxyDecorator: (child, index, animation) => EchoSurface(
+          level: EchoSurfaceLevel.raised,
+          borderRadius: context.echoRadii.control,
+          child: child,
+        ),
+        onReorder: (oldIndex, newIndex) {
+          if (oldIndex < newIndex) newIndex -= 1;
+          final item = currentConfigs.removeAt(oldIndex);
+          currentConfigs.insert(newIndex, item);
 
-        final db = ref.read(appDatabaseProvider);
-        updateCoverProviderOrder(db, currentConfigs);
-        ref.invalidate(coverProviderConfigsProvider);
-      },
-      itemBuilder: (context, index) {
-        final config = currentConfigs[index];
-        return EchoProviderSettingRow(
-          key: ValueKey(config.id),
-          index: index,
-          isLast: index == currentConfigs.length - 1,
-          title: _getProviderName(config.sourceId),
-          description: _buildProviderSubtitle(config),
-          enabled: config.enabled,
-          onConfigure: _isConfigurable(config.sourceId)
-              ? () => _openProviderConfigSheet(config)
-              : null,
-          onChanged: (value) {
-            final db = ref.read(appDatabaseProvider);
-            toggleCoverProvider(db, config.id, value);
-            ref.invalidate(coverProviderConfigsProvider);
-          },
-        );
-      },
+          final db = ref.read(appDatabaseProvider);
+          updateCoverProviderOrder(db, currentConfigs);
+          ref.invalidate(coverProviderConfigsProvider);
+        },
+        itemBuilder: (context, index) {
+          final config = currentConfigs[index];
+          return EchoProviderSettingRow(
+            key: ValueKey(config.id),
+            index: index,
+            isLast: index == currentConfigs.length - 1,
+            title: _getProviderName(config.sourceId),
+            description: _buildProviderSubtitle(config),
+            enabled: config.enabled,
+            onConfigure: _isConfigurable(config.sourceId)
+                ? () => _openProviderConfigSheet(config)
+                : null,
+            onChanged: (value) {
+              final db = ref.read(appDatabaseProvider);
+              toggleCoverProvider(db, config.id, value);
+              ref.invalidate(coverProviderConfigsProvider);
+            },
+          );
+        },
+      ),
     );
   }
 

@@ -185,99 +185,105 @@ class _SearchResultsListState extends ConsumerState<SearchResultsList> {
         constraints: const BoxConstraints(maxWidth: 1000),
         child: KeyedSubtree(
           key: PageStorageKey((widget.query, _filter)),
-          child: CustomScrollView(
-            key: const ValueKey<String>('search_results_list'),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            slivers: [
-              EchoPinnedHeader(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: padding),
-                  child: _SearchFilters(
-                    key: _filtersKey,
-                    selected: _filter,
-                    onChanged: _select,
+          child: EchoScrollBody(
+            builder: (context, view) => CustomScrollView(
+              key: const ValueKey<String>('search_results_list'),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                PinnedHeaderSliver(child: SizedBox(height: view.top)),
+                EchoPinnedHeader(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: padding),
+                    child: _SearchFilters(
+                      key: _filtersKey,
+                      selected: _filter,
+                      onChanged: _select,
+                    ),
                   ),
                 ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  inset,
-                  gutter,
-                  context.echoSpacing.xxl + context.echoShellBottomObstruction,
-                ),
-                sliver: SliverMainAxisGroup(
-                  slivers: [
-                    if (_filter == _Filter.all)
-                      SliverToBoxAdapter(
-                        child: Semantics(
-                          key: const ValueKey<String>('search_results_summary'),
-                          container: true,
-                          liveRegion: true,
-                          excludeSemantics: true,
-                          label: '“${widget.query}”搜索完成，$summary',
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: inset),
-                            child: Text(
-                              summary,
-                              style: context.echoTypography.metadata.copyWith(
-                                color: context.echoColors.muted,
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    gutter,
+                    inset,
+                    gutter,
+                    context.echoSpacing.xxl +
+                        context.echoShellBottomObstruction,
+                  ),
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
+                      if (_filter == _Filter.all)
+                        SliverToBoxAdapter(
+                          child: Semantics(
+                            key: const ValueKey<String>(
+                              'search_results_summary',
+                            ),
+                            container: true,
+                            liveRegion: true,
+                            excludeSemantics: true,
+                            label: '“${widget.query}”搜索完成，$summary',
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: inset),
+                              child: Text(
+                                summary,
+                                style: context.echoTypography.metadata.copyWith(
+                                  color: context.echoColors.muted,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    if (widget.playlistFailed || widget.searchFailed)
-                      SliverToBoxAdapter(
-                        child: EchoButton.ghost(
-                          label: widget.playlistFailed
-                              ? '歌单加载失败，重试'
-                              : '音乐搜索失败，重试',
-                          onPressed: () {
-                            if (widget.playlistFailed) {
-                              ref.invalidate(playlistsProvider);
-                            }
-                            if (widget.searchFailed) {
-                              ref.invalidate(searchProvider(widget.query));
-                            }
-                          },
+                      if (widget.playlistFailed || widget.searchFailed)
+                        SliverToBoxAdapter(
+                          child: EchoButton.ghost(
+                            label: widget.playlistFailed
+                                ? '歌单加载失败，重试'
+                                : '音乐搜索失败，重试',
+                            onPressed: () {
+                              if (widget.playlistFailed) {
+                                ref.invalidate(playlistsProvider);
+                              }
+                              if (widget.searchFailed) {
+                                ref.invalidate(searchProvider(widget.query));
+                              }
+                            },
+                          ),
                         ),
-                      ),
-                    if (best != null)
-                      SliverToBoxAdapter(
-                        child: Column(
-                          children: [
-                            EchoSectionHeader(
-                              title: '最佳匹配',
-                              padding: EdgeInsets.fromLTRB(
-                                inset,
-                                context.echoSpacing.md,
-                                inset,
-                                0,
+                      if (best != null)
+                        SliverToBoxAdapter(
+                          child: Column(
+                            children: [
+                              EchoSectionHeader(
+                                title: '最佳匹配',
+                                padding: EdgeInsets.fromLTRB(
+                                  inset,
+                                  context.echoSpacing.md,
+                                  inset,
+                                  0,
+                                ),
                               ),
-                            ),
-                            _row(
-                              best,
-                              best is Song ? _songs.items.indexOf(best) : 0,
-                            ),
-                          ],
+                              _row(
+                                best,
+                                best is Song ? _songs.items.indexOf(best) : 0,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ...sections,
-                    if (sections.isEmpty && best == null)
-                      SliverToBoxAdapter(
-                        child: EchoEmptyState(
-                          title: '没有匹配的${_filter.label}',
-                          description: '可以尝试更短的关键词，或查看其他分类。',
-                          icon: AppIcons.fileSearch,
-                          actionLabel: '查看综合结果',
-                          onAction: () => _select(_Filter.all),
+                      ...sections,
+                      if (sections.isEmpty && best == null)
+                        SliverToBoxAdapter(
+                          child: EchoEmptyState(
+                            title: '没有匹配的${_filter.label}',
+                            description: '可以尝试更短的关键词，或查看其他分类。',
+                            icon: AppIcons.fileSearch,
+                            actionLabel: '查看综合结果',
+                            onAction: () => _select(_Filter.all),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

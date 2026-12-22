@@ -224,97 +224,98 @@ class _OfflineHistoryState extends ConsumerState<_OfflineHistory> {
     final result = _result.valueOrNull;
 
     return EchoScaffold(
-      topBar: EchoTopBar(
-        title: _selectMode ? '已选 ${_selected.length} 项' : '曲库导入',
-        leading: EchoIconButton(
-          icon: _selectMode ? AppIcons.close : AppIcons.back,
-          label: _selectMode ? '退出批量管理' : '返回',
-          onPressed: _selectMode
-              ? _toggleSelectMode
-              : () => Navigator.maybePop(context),
-        ),
-        actions: _selectMode
-            ? <Widget>[
-                EchoIconButton(
-                  icon: AppIcons.selectAll,
-                  label: '全选或取消全选本页任务',
-                  onPressed: _toggleSelectAll,
-                ),
-                EchoIconButton(
-                  icon: AppIcons.delete,
-                  label: '删除选中任务',
-                  foregroundColor: context.echoColors.error,
-                  onPressed: _selected.isEmpty ? null : _batchDelete,
-                ),
-              ]
-            : <Widget>[
-                EchoIconButton(
-                  icon: AppIcons.refresh,
-                  label: '刷新导入任务',
-                  onPressed: _refresh,
-                ),
-                EchoIconButton(
-                  icon: AppIcons.selectAll,
-                  label: '批量管理',
-                  onPressed: _toggleSelectMode,
-                ),
-              ],
-      ),
-      body: Column(
-        children: <Widget>[
-          const _OfflineSummaryBar(),
-          Expanded(
-            child: _result.whenEchoContent(
-              data: (result) {
-                final jobs = result.jobs;
-                if (jobs.isEmpty) {
-                  return EchoEmptyState(
-                    title: widget.config.isEnabledAndConfigured
-                        ? '暂无导入任务'
-                        : '曲库导入未启用',
-                    description: widget.config.isEnabledAndConfigured
-                        ? '从外部探索导入歌曲后，可在此查看进度并打开本库版本。'
-                        : '可在当前音乐库的设置中启用 Embed Service。',
-                    icon: AppIcons.offline,
-                  );
-                }
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
-                    child: ListView.builder(
-                      key: ValueKey(_page),
-                      padding: EdgeInsets.fromLTRB(
-                        context.echoSpacing.md,
-                        context.echoSpacing.sm,
-                        context.echoSpacing.md,
-                        context.echoSpacing.xxl +
-                            context.echoShellBottomObstruction,
-                      ),
-                      itemCount: jobs.length,
-                      itemBuilder: (context, index) {
-                        final job = jobs[index];
-                        return _OfflineJobRow(
-                          job: job,
-                          selectMode: _selectMode,
-                          selected: _selected.contains(job.jobId),
-                          onSelect: () => _toggleSelection(job.jobId),
-                        );
-                      },
+      topBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          EchoTopBar(
+            title: _selectMode ? '已选 ${_selected.length} 项' : '曲库导入',
+            leading: EchoIconButton(
+              icon: _selectMode ? AppIcons.close : AppIcons.back,
+              label: _selectMode ? '退出批量管理' : '返回',
+              onPressed: _selectMode
+                  ? _toggleSelectMode
+                  : () => Navigator.maybePop(context),
+            ),
+            actions: _selectMode
+                ? <Widget>[
+                    EchoIconButton(
+                      icon: AppIcons.selectAll,
+                      label: '全选或取消全选本页任务',
+                      onPressed: _toggleSelectAll,
                     ),
+                    EchoIconButton(
+                      icon: AppIcons.delete,
+                      label: '删除选中任务',
+                      foregroundColor: context.echoColors.error,
+                      onPressed: _selected.isEmpty ? null : _batchDelete,
+                    ),
+                  ]
+                : <Widget>[
+                    EchoIconButton(
+                      icon: AppIcons.refresh,
+                      label: '刷新导入任务',
+                      onPressed: _refresh,
+                    ),
+                    EchoIconButton(
+                      icon: AppIcons.selectAll,
+                      label: '批量管理',
+                      onPressed: _toggleSelectMode,
+                    ),
+                  ],
+          ),
+          const _OfflineSummaryBar(),
+        ],
+      ),
+      body: _result.whenEchoContent(
+        data: (result) {
+          final jobs = result.jobs;
+          if (jobs.isEmpty) {
+            return EchoEmptyState(
+              title: widget.config.isEnabledAndConfigured
+                  ? '暂无导入任务'
+                  : '曲库导入未启用',
+              description: widget.config.isEnabledAndConfigured
+                  ? '从外部探索导入歌曲后，可在此查看进度并打开本库版本。'
+                  : '可在当前音乐库的设置中启用 Embed Service。',
+              icon: AppIcons.offline,
+            );
+          }
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: EchoScrollBody(
+                builder: (context, view) => ListView.builder(
+                  key: ValueKey(_page),
+                  padding: EdgeInsets.fromLTRB(
+                    context.echoSpacing.md,
+                    view.top + context.echoSpacing.sm,
+                    context.echoSpacing.md,
+                    context.echoSpacing.xxl +
+                        context.echoShellBottomObstruction,
                   ),
-                );
-              },
-              loading: () => const _OfflineJobsSkeleton(),
-              error: (error, stackTrace) => EchoErrorState(
-                title: '导入任务加载失败',
-                description: '无法读取嵌入服务的任务状态，请重试。',
-                actionLabel: '重试',
-                onAction: _refresh,
+                  itemCount: jobs.length,
+                  itemBuilder: (context, index) {
+                    final job = jobs[index];
+                    return _OfflineJobRow(
+                      job: job,
+                      selectMode: _selectMode,
+                      selected: _selected.contains(job.jobId),
+                      onSelect: () => _toggleSelection(job.jobId),
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        ],
+          );
+        },
+        loading: () => const _OfflineJobsSkeleton(),
+        error: (error, stackTrace) => EchoErrorState(
+          title: '导入任务加载失败',
+          description: '无法读取嵌入服务的任务状态，请重试。',
+          actionLabel: '重试',
+          onAction: _refresh,
+        ),
       ),
       bottomBar: result != null && (_page > 0 || result.hasMore)
           ? SafeArea(

@@ -55,79 +55,82 @@ class _HomeInlineEditorState extends State<HomeInlineEditor> {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1400),
-          child: ReorderableListView.builder(
-            padding: EdgeInsets.fromLTRB(
-              inset,
-              0,
-              inset,
-              gap.xxl + context.echoShellBottomObstruction,
-            ),
-            header: Padding(
-              padding: EdgeInsets.only(bottom: gap.sm),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '拖动左侧手柄排序，点栏目名调整样式和数量。',
-                    style: context.echoTypography.metadata,
-                  ),
-                  EchoToggleSettingRow(
-                    icon: AppIcons.library,
-                    title: '将「我的」合并到首页',
-                    value: _draft.libraryMerged,
-                    onChanged: (value) =>
-                        _change(_draft.withLibraryMerged(value)),
-                  ),
-                ],
+          child: EchoScrollBody(
+            builder: (context, view) => ReorderableListView.builder(
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                view.top,
+                inset,
+                gap.xxl + context.echoShellBottomObstruction,
               ),
-            ),
-            footer: Center(
-              child: EchoButton.ghost(
-                label: '恢复默认布局',
-                leadingIcon: AppIcons.refresh,
-                onPressed: () => setState(() {
-                  _expanded.clear();
-                  _draft = HomeLayout.defaults;
-                }),
-              ),
-            ),
-            buildDefaultDragHandles: false,
-            proxyDecorator: (child, _, _) =>
-                EchoSurface(level: EchoSurfaceLevel.raised, child: child),
-            onReorderStart: (_) => EchoHaptics.play(context, EchoHaptic.pickup),
-            onReorder: (from, to) {
-              final target = to > from ? to - 1 : to;
-              if (from == target) return;
-              EchoHaptics.play(context, EchoHaptic.detent);
-              _change(_draft.move(rows[from], target));
-            },
-            itemCount: rows.length,
-            itemBuilder: (context, index) {
-              final section = rows[index];
-              final feed = _draft.feedFor(section);
-              final visible = !_draft.hidden.contains(section);
-              final expanded = _expanded.contains(section);
-              return Padding(
-                key: ValueKey(section),
-                padding: EdgeInsets.only(bottom: gap.md),
+              header: Padding(
+                padding: EdgeInsets.only(bottom: gap.sm),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _sectionBar(section, index, feed, visible, expanded),
-                    if (visible && feed != null) ...[
-                      if (expanded)
-                        HomeDisplayChoices(
-                          layout: _draft,
-                          section: section,
-                          onChanged: _change,
-                        ),
-                      SizedBox(height: gap.xs),
-                      _preview(section, feed, expanded),
-                    ],
+                    Text(
+                      '拖动左侧手柄排序，点栏目名调整样式和数量。',
+                      style: context.echoTypography.metadata,
+                    ),
+                    EchoToggleSettingRow(
+                      icon: AppIcons.library,
+                      title: '将「我的」合并到首页',
+                      value: _draft.libraryMerged,
+                      onChanged: (value) =>
+                          _change(_draft.withLibraryMerged(value)),
+                    ),
                   ],
                 ),
-              );
-            },
+              ),
+              footer: Center(
+                child: EchoButton.ghost(
+                  label: '恢复默认布局',
+                  leadingIcon: AppIcons.refresh,
+                  onPressed: () => setState(() {
+                    _expanded.clear();
+                    _draft = HomeLayout.defaults;
+                  }),
+                ),
+              ),
+              buildDefaultDragHandles: false,
+              proxyDecorator: (child, _, _) =>
+                  EchoSurface(level: EchoSurfaceLevel.raised, child: child),
+              onReorderStart: (_) =>
+                  EchoHaptics.play(context, EchoHaptic.pickup),
+              onReorder: (from, to) {
+                final target = to > from ? to - 1 : to;
+                if (from == target) return;
+                EchoHaptics.play(context, EchoHaptic.detent);
+                _change(_draft.move(rows[from], target));
+              },
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final section = rows[index];
+                final feed = _draft.feedFor(section);
+                final visible = !_draft.hidden.contains(section);
+                final expanded = _expanded.contains(section);
+                return Padding(
+                  key: ValueKey(section),
+                  padding: EdgeInsets.only(bottom: gap.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionBar(section, index, feed, visible, expanded),
+                      if (visible && feed != null) ...[
+                        if (expanded)
+                          HomeDisplayChoices(
+                            layout: _draft,
+                            section: section,
+                            onChanged: _change,
+                          ),
+                        SizedBox(height: gap.xs),
+                        _preview(section, feed, expanded),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),

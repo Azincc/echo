@@ -112,104 +112,112 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1400),
-              child: CustomScrollView(
-                slivers: <Widget>[
-                  SliverToBoxAdapter(
-                    child: _AlbumIdentityHeader(
-                      album: album,
-                      songCount: detail == null
-                          ? album.songCount
-                          : songs.length,
-                      titleKey: titleKey,
-                      heroTag: widget.heroTag,
-                      onPlay: songs.isEmpty ? null : () => playFrom(0),
-                      onToggleStarred: detail == null
-                          ? null
-                          : () => _toggleStarred(album),
-                      onDownload: songs.isEmpty
-                          ? null
-                          : () => _downloadAlbum(album, songs),
-                    ),
-                  ),
-                  if (detail == null)
-                    const MediaDetailLoadingSliver()
-                  else ...[
-                    if (loadFailed)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            context.echoSpacing.md,
-                            context.echoSpacing.md,
-                            context.echoSpacing.md,
-                            0,
-                          ),
-                          child: MediaLoadNotice(
-                            message: '网络连接异常，当前可能显示缓存的专辑内容。',
-                            onRetry: _retry,
-                          ),
-                        ),
-                      ),
+              child: EchoScrollBody(
+                builder: (context, view) => CustomScrollView(
+                  slivers: <Widget>[
+                    SliverToBoxAdapter(child: SizedBox(height: view.top)),
                     SliverToBoxAdapter(
-                      child: Consumer(
-                        builder: (context, ref, _) => EchoSectionHeader(
-                          title: '曲目',
-                          trailing: albumQueue && songs.length > 1
-                              ? _lastHeardTrack(
-                                  ref,
-                                  albumId: album.id,
-                                  songs: songs,
-                                  onPlay: playFrom,
-                                )
-                              : null,
-                          description: songs.isEmpty
-                              ? '这张专辑暂时没有可播放曲目'
-                              : '${songs.length} 首 · ${_sortOption.label}',
-                          padding: EdgeInsets.fromLTRB(
-                            context.echoSpacing.md,
-                            compact
-                                ? context.echoSpacing.sm
-                                : context.echoSpacing.lg,
-                            context.echoSpacing.md,
-                            context.echoSpacing.xs,
+                      child: _AlbumIdentityHeader(
+                        album: album,
+                        songCount: detail == null
+                            ? album.songCount
+                            : songs.length,
+                        titleKey: titleKey,
+                        heroTag: widget.heroTag,
+                        onPlay: songs.isEmpty ? null : () => playFrom(0),
+                        onToggleStarred: detail == null
+                            ? null
+                            : () => _toggleStarred(album),
+                        onDownload: songs.isEmpty
+                            ? null
+                            : () => _downloadAlbum(album, songs),
+                      ),
+                    ),
+                    if (detail == null)
+                      const MediaDetailLoadingSliver()
+                    else ...[
+                      if (loadFailed)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              context.echoSpacing.md,
+                              context.echoSpacing.md,
+                              context.echoSpacing.md,
+                              0,
+                            ),
+                            child: MediaLoadNotice(
+                              message: '网络连接异常，当前可能显示缓存的专辑内容。',
+                              onRetry: _retry,
+                            ),
+                          ),
+                        ),
+                      SliverToBoxAdapter(
+                        child: Consumer(
+                          builder: (context, ref, _) => EchoSectionHeader(
+                            title: '曲目',
+                            trailing: albumQueue && songs.length > 1
+                                ? _lastHeardTrack(
+                                    ref,
+                                    albumId: album.id,
+                                    songs: songs,
+                                    onPlay: playFrom,
+                                  )
+                                : null,
+                            description: songs.isEmpty
+                                ? '这张专辑暂时没有可播放曲目'
+                                : '${songs.length} 首 · ${_sortOption.label}',
+                            padding: EdgeInsets.fromLTRB(
+                              context.echoSpacing.md,
+                              compact
+                                  ? context.echoSpacing.sm
+                                  : context.echoSpacing.lg,
+                              context.echoSpacing.md,
+                              context.echoSpacing.xs,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    if (songs.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: EchoEmptyState(
-                          title: '暂无曲目',
-                          description: '服务器没有为这张专辑返回可播放歌曲。',
-                          icon: AppIcons.music,
-                          padding: EdgeInsets.all(32),
-                        ),
-                      )
-                    else
-                      SliverList(
-                        delegate: SliverChildBuilderDelegate((context, index) {
-                          final song = songs[index];
-                          return SongListItem(
-                            song: song,
-                            index: index,
-                            variant: SongListItemVariant.albumTrack,
-                            onTap: () => playFrom(index),
-                            onLongPress: () => showSongOptionsSheet(
-                              context: context,
+                      if (songs.isEmpty)
+                        const SliverToBoxAdapter(
+                          child: EchoEmptyState(
+                            title: '暂无曲目',
+                            description: '服务器没有为这张专辑返回可播放歌曲。',
+                            icon: AppIcons.music,
+                            padding: EdgeInsets.all(32),
+                          ),
+                        )
+                      else
+                        SliverList(
+                          delegate: SliverChildBuilderDelegate((
+                            context,
+                            index,
+                          ) {
+                            final song = songs[index];
+                            return SongListItem(
                               song: song,
-                            ),
-                          );
-                        }, childCount: songs.length),
+                              index: index,
+                              variant: SongListItemVariant.albumTrack,
+                              onTap: () => playFrom(index),
+                              onLongPress: () => showSongOptionsSheet(
+                                context: context,
+                                song: song,
+                              ),
+                            );
+                          }, childCount: songs.length),
+                        ),
+                    ],
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        key: const ValueKey<String>(
+                          'album-detail-bottom-spacer',
+                        ),
+                        height:
+                            context.echoSpacing.xxl +
+                            context.echoShellBottomObstruction,
                       ),
-                  ],
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      key: const ValueKey<String>('album-detail-bottom-spacer'),
-                      height:
-                          context.echoSpacing.xxl +
-                          context.echoShellBottomObstruction,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );

@@ -32,81 +32,84 @@ class _HomeLayoutEditorPageState extends ConsumerState<HomeLayoutEditorPage> {
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: ReorderableListView.builder(
-              padding: EdgeInsets.fromLTRB(
-                spacing.md,
-                spacing.sm,
-                spacing.md,
-                spacing.xl + context.echoShellBottomObstruction,
-              ),
-              header: Padding(
-                padding: EdgeInsets.only(bottom: spacing.sm),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    EchoToggleSettingRow(
-                      icon: AppIcons.library,
-                      title: '将「我的」合并到首页',
-                      description: '聆听统计、下载、收藏和曲库入口可与其他栏目一起排列。',
-                      value: layout.libraryMerged,
-                      onChanged: editor.setLibraryMerged,
-                    ),
-                    SizedBox(height: spacing.md),
-                    const EchoSectionHeader(
-                      title: '首页栏目',
-                      description: '点栏目名显示或隐藏，拖动手柄排序。点调节图标设置样式和数量。',
-                    ),
-                  ],
+            child: EchoScrollBody(
+              builder: (context, view) => ReorderableListView.builder(
+                padding: EdgeInsets.fromLTRB(
+                  spacing.md,
+                  view.top + spacing.sm,
+                  spacing.md,
+                  spacing.xl + context.echoShellBottomObstruction,
                 ),
-              ),
-              footer: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Padding(
-                  padding: EdgeInsets.only(top: spacing.lg),
-                  child: EchoButton.ghost(
-                    label: '恢复默认布局',
-                    leadingIcon: AppIcons.refresh,
-                    onPressed: editor.reset,
+                header: Padding(
+                  padding: EdgeInsets.only(bottom: spacing.sm),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      EchoToggleSettingRow(
+                        icon: AppIcons.library,
+                        title: '将「我的」合并到首页',
+                        description: '聆听统计、下载、收藏和曲库入口可与其他栏目一起排列。',
+                        value: layout.libraryMerged,
+                        onChanged: editor.setLibraryMerged,
+                      ),
+                      SizedBox(height: spacing.md),
+                      const EchoSectionHeader(
+                        title: '首页栏目',
+                        description: '点栏目名显示或隐藏，拖动手柄排序。点调节图标设置样式和数量。',
+                      ),
+                    ],
                   ),
                 ),
+                footer: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: spacing.lg),
+                    child: EchoButton.ghost(
+                      label: '恢复默认布局',
+                      leadingIcon: AppIcons.refresh,
+                      onPressed: editor.reset,
+                    ),
+                  ),
+                ),
+                itemCount: rows.length,
+                buildDefaultDragHandles: false,
+                proxyDecorator: (child, index, animation) =>
+                    EchoSurface(level: EchoSurfaceLevel.raised, child: child),
+                onReorder: (from, to) {
+                  editor.move(rows[from], to > from ? to - 1 : to);
+                },
+                itemBuilder: (context, index) {
+                  final section = rows[index];
+                  final visible = !layout.hidden.contains(section);
+                  final configurable =
+                      visible && layout.feedFor(section) != null;
+                  return _HomeSectionRow(
+                    key: ValueKey(section),
+                    section: section,
+                    index: index,
+                    visible: visible,
+                    onConfigure: !configurable
+                        ? null
+                        : () => setState(() {
+                            _expanded = _expanded == section ? null : section;
+                          }),
+                    choices: configurable && _expanded == section
+                        ? HomeDisplayChoices(
+                            layout: layout,
+                            section: section,
+                            onChanged: editor.apply,
+                          )
+                        : null,
+                    onToggle: () => editor.setVisible(section, !visible),
+                    onUp: index > 0
+                        ? () => editor.move(section, index - 1)
+                        : null,
+                    onDown: index + 1 < rows.length
+                        ? () => editor.move(section, index + 1)
+                        : null,
+                  );
+                },
               ),
-              itemCount: rows.length,
-              buildDefaultDragHandles: false,
-              proxyDecorator: (child, index, animation) =>
-                  EchoSurface(level: EchoSurfaceLevel.raised, child: child),
-              onReorder: (from, to) {
-                editor.move(rows[from], to > from ? to - 1 : to);
-              },
-              itemBuilder: (context, index) {
-                final section = rows[index];
-                final visible = !layout.hidden.contains(section);
-                final configurable = visible && layout.feedFor(section) != null;
-                return _HomeSectionRow(
-                  key: ValueKey(section),
-                  section: section,
-                  index: index,
-                  visible: visible,
-                  onConfigure: !configurable
-                      ? null
-                      : () => setState(() {
-                          _expanded = _expanded == section ? null : section;
-                        }),
-                  choices: configurable && _expanded == section
-                      ? HomeDisplayChoices(
-                          layout: layout,
-                          section: section,
-                          onChanged: editor.apply,
-                        )
-                      : null,
-                  onToggle: () => editor.setVisible(section, !visible),
-                  onUp: index > 0
-                      ? () => editor.move(section, index - 1)
-                      : null,
-                  onDown: index + 1 < rows.length
-                      ? () => editor.move(section, index + 1)
-                      : null,
-                );
-              },
             ),
           ),
         ),

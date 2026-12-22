@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderSliverMainAxisGroup;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/echo_design.dart';
@@ -110,82 +111,99 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1400),
-                child: NestedScrollView(
-                  headerSliverBuilder: (context, _) => <Widget>[
-                    SliverToBoxAdapter(
-                      child: _ArtistIdentityHeader(
-                        artistName: artist.name,
-                        coverArtId: artist.coverArt,
-                        starred: artist.starred,
-                        songCount: detail?.songs.length,
-                        albumCount: detail?.albums.length ?? artist.albumCount,
-                        titleKey: titleKey,
-                        heroTag: widget.heroTag,
-                        onToggleStarred: detail == null
-                            ? null
-                            : () => _toggleArtistStarred(
-                                artist.id,
-                                artist.starred,
-                              ),
-                        onPlay: songs.isEmpty
-                            ? null
-                            : () => ref
-                                  .read(playerProvider.notifier)
-                                  .playQueue(
-                                    songs,
-                                    sourceLabel: '歌手 · ${artist.name}',
-                                  ),
-                      ),
-                    ),
-                    if (loadFailed)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            context.echoSpacing.md,
-                            context.echoSpacing.md,
-                            context.echoSpacing.md,
-                            0,
-                          ),
-                          child: MediaLoadNotice(
-                            message: '网络连接异常，当前可能显示缓存的歌手内容。',
-                            onRetry: _retryArtist,
-                          ),
-                        ),
-                      ),
-                    if (detail != null)
+                child: EchoScrollBody(
+                  builder: (context, view) => NestedScrollView(
+                    headerSliverBuilder: (context, _) => <Widget>[
                       SliverOverlapAbsorber(
                         handle: NestedScrollView.sliverOverlapAbsorberHandleFor(
                           context,
                         ),
-                        sliver: SliverPersistentHeader(
-                          pinned: true,
-                          delegate: _ArtistSectionHeaderDelegate(
-                            context.echoInteraction.minimumTouchTarget +
-                                context.echoSpacing.xs * 2,
-                          ),
-                        ),
-                      ),
-                  ],
-                  body: detail == null
-                      ? const CustomScrollView(
-                          slivers: [MediaDetailLoadingSliver()],
-                        )
-                      : TabBarView(
-                          children: [
-                            _ArtistSectionPage(
-                              storageKey: 'artist-detail-songs',
-                              slivers: _buildSongSlivers(
-                                artist.name,
-                                songs,
-                                topSongsAsync!,
+                        sliver: _ArtistHeaderGroup(
+                          slivers: [
+                            PinnedHeaderSliver(
+                              child: SizedBox(height: view.top),
+                            ),
+                            SliverToBoxAdapter(
+                              child: _ArtistIdentityHeader(
+                                artistName: artist.name,
+                                coverArtId: artist.coverArt,
+                                starred: artist.starred,
+                                songCount: detail?.songs.length,
+                                albumCount:
+                                    detail?.albums.length ?? artist.albumCount,
+                                titleKey: titleKey,
+                                heroTag: widget.heroTag,
+                                onToggleStarred: detail == null
+                                    ? null
+                                    : () => _toggleArtistStarred(
+                                        artist.id,
+                                        artist.starred,
+                                      ),
+                                onPlay: songs.isEmpty
+                                    ? null
+                                    : () => ref
+                                          .read(playerProvider.notifier)
+                                          .playQueue(
+                                            songs,
+                                            sourceLabel: '歌手 · ${artist.name}',
+                                          ),
                               ),
                             ),
-                            _ArtistSectionPage(
-                              storageKey: 'artist-detail-albums',
-                              slivers: _buildAlbumSlivers(detail.albums),
-                            ),
+                            if (loadFailed)
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    context.echoSpacing.md,
+                                    context.echoSpacing.md,
+                                    context.echoSpacing.md,
+                                    0,
+                                  ),
+                                  child: MediaLoadNotice(
+                                    message: '网络连接异常，当前可能显示缓存的歌手内容。',
+                                    onRetry: _retryArtist,
+                                  ),
+                                ),
+                              ),
+                            if (detail != null)
+                              PinnedHeaderSliver(
+                                child: EchoHeaderBackdrop(
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: context.echoSpacing.md,
+                                      vertical: context.echoSpacing.xs,
+                                    ),
+                                    child: const EchoSegmentedControl(
+                                      labels: ['歌曲', '专辑'],
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
+                      ),
+                    ],
+                    body: detail == null
+                        ? const _ArtistSectionPage(
+                            storageKey: 'artist-detail-loading',
+                            slivers: [MediaDetailLoadingSliver()],
+                          )
+                        : TabBarView(
+                            children: [
+                              _ArtistSectionPage(
+                                storageKey: 'artist-detail-songs',
+                                slivers: _buildSongSlivers(
+                                  artist.name,
+                                  songs,
+                                  topSongsAsync!,
+                                ),
+                              ),
+                              _ArtistSectionPage(
+                                storageKey: 'artist-detail-albums',
+                                slivers: _buildAlbumSlivers(detail.albums),
+                              ),
+                            ],
+                          ),
+                  ),
                 ),
               ),
             );
@@ -591,38 +609,27 @@ class _ArtistIdentityHeader extends StatelessWidget {
   }
 }
 
-class _ArtistSectionHeaderDelegate extends SliverPersistentHeaderDelegate {
-  const _ArtistSectionHeaderDelegate(this.extent);
-
-  final double extent;
-
-  @override
-  double get minExtent => extent;
+/// The outer scroll view must stop with both the measured toolbar and
+/// the section switcher visible. Flutter's main-axis group uses its pinned
+/// extents internally but doesn't publish them to the overlap absorber.
+class _ArtistHeaderGroup extends SliverMainAxisGroup {
+  const _ArtistHeaderGroup({required super.slivers});
 
   @override
-  double get maxExtent => extent;
+  RenderSliverMainAxisGroup createRenderObject(BuildContext context) =>
+      _RenderArtistHeaderGroup();
+}
 
+class _RenderArtistHeaderGroup extends RenderSliverMainAxisGroup {
   @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    return ColoredBox(
-      color: context.echoColors.canvas,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: context.echoSpacing.md,
-          vertical: context.echoSpacing.xs,
-        ),
-        child: const EchoSegmentedControl(labels: ['歌曲', '专辑']),
-      ),
-    );
-  }
-
-  @override
-  bool shouldRebuild(_ArtistSectionHeaderDelegate oldDelegate) {
-    return extent != oldDelegate.extent;
+  void performLayout() {
+    super.performLayout();
+    if (geometry!.scrollOffsetCorrection != null) return;
+    var pinned = 0.0;
+    for (var item = firstChild; item != null; item = childAfter(item)) {
+      pinned += item.geometry!.maxScrollObstructionExtent;
+    }
+    geometry = geometry!.copyWith(maxScrollObstructionExtent: pinned);
   }
 }
 

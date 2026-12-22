@@ -21,6 +21,7 @@ class ArtistListPage extends ConsumerStatefulWidget {
 
 class _ArtistListPageState extends ConsumerState<ArtistListPage> {
   final _scrollController = ItemScrollController();
+  double _leadingEdge = 0;
   final _positions = ItemPositionsListener.create();
   final _currentTag = ValueNotifier('');
   List<Artist>? _source;
@@ -63,7 +64,7 @@ class _ArtistListPageState extends ConsumerState<ArtistListPage> {
     if (_rows.isEmpty) return;
     var first = _rows.length;
     for (final item in _positions.itemPositions.value) {
-      if (item.itemTrailingEdge > 0 &&
+      if (item.itemTrailingEdge > _leadingEdge &&
           item.itemLeadingEdge < 1 &&
           item.index < first) {
         first = item.index;
@@ -75,7 +76,10 @@ class _ArtistListPageState extends ConsumerState<ArtistListPage> {
   void _jumpToLetter(String letter) {
     final index = _firstIndex[letter];
     if (index != null && _scrollController.isAttached) {
-      _scrollController.jumpTo(index: index);
+      _scrollController.jumpTo(
+        index: index,
+        alignment: index == 0 ? 0 : _leadingEdge,
+      );
     }
   }
 
@@ -130,39 +134,46 @@ class _ArtistListPageState extends ConsumerState<ArtistListPage> {
                     constraints: const BoxConstraints(
                       maxWidth: libraryCollectionMaxWidth,
                     ),
-                    child: ScrollablePositionedList.builder(
-                      key: const ValueKey('artist-list-scroll'),
-                      itemScrollController: _scrollController,
-                      itemPositionsListener: _positions,
-                      itemCount: _rows.length,
-                      padding: EdgeInsets.only(
-                        bottom:
-                            context.echoSpacing.xxl +
-                            context.echoShellBottomObstruction,
-                      ),
-                      itemBuilder: (context, index) {
-                        final row = _rows[index];
-                        final heroTag = 'library-artist-${row.artist.id}';
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (index == _firstIndex[row.tag])
-                              EchoLibrarySectionLabel(label: row.tag),
-                            EchoArtistRow(
-                              artist: row.artist,
-                              heroTag: heroTag,
-                              onPressed: () => Navigator.of(context).push<void>(
-                                EchoPageRoute<void>(
-                                  context: context,
-                                  builder: (_) => ArtistDetailPage(
-                                    artistId: row.artist.id,
-                                    initialArtist: row.artist,
-                                    heroTag: heroTag,
-                                  ),
+                    child: EchoScrollBody(
+                      builder: (context, view) {
+                        _leadingEdge = view.alignment;
+                        return ScrollablePositionedList.builder(
+                          key: const ValueKey('artist-list-scroll'),
+                          itemScrollController: _scrollController,
+                          itemPositionsListener: _positions,
+                          itemCount: _rows.length,
+                          padding: EdgeInsets.only(
+                            top: view.top,
+                            bottom:
+                                context.echoSpacing.xxl +
+                                context.echoShellBottomObstruction,
+                          ),
+                          itemBuilder: (context, index) {
+                            final row = _rows[index];
+                            final heroTag = 'library-artist-${row.artist.id}';
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (index == _firstIndex[row.tag])
+                                  EchoLibrarySectionLabel(label: row.tag),
+                                EchoArtistRow(
+                                  artist: row.artist,
+                                  heroTag: heroTag,
+                                  onPressed: () =>
+                                      Navigator.of(context).push<void>(
+                                        EchoPageRoute<void>(
+                                          context: context,
+                                          builder: (_) => ArtistDetailPage(
+                                            artistId: row.artist.id,
+                                            initialArtist: row.artist,
+                                            heroTag: heroTag,
+                                          ),
+                                        ),
+                                      ),
                                 ),
-                              ),
-                            ),
-                          ],
+                              ],
+                            );
+                          },
                         );
                       },
                     ),

@@ -1600,6 +1600,7 @@ class _PlayerUtilityBar extends ConsumerWidget {
                     settings: EchoGlass.material(
                       colors.surface,
                       blurBackdrop: false,
+                      quality: quality,
                     ),
                     borderRadius: 28,
                     itemPadding: EdgeInsets.zero,

@@ -7,7 +7,7 @@ class AppearanceSettings {
   const AppearanceSettings({
     this.mode = ThemeMode.system,
     this.oled = false,
-    this.glassEnabled = true,
+    this.glassQuality = EchoGlassQuality.auto,
     this.hapticLevel = EchoHapticLevel.standard,
     this.density = EchoDensity.standard,
     this.textScale = 1.0,
@@ -25,7 +25,7 @@ class AppearanceSettings {
 
   final ThemeMode mode;
   final bool oled;
-  final bool glassEnabled;
+  final EchoGlassQuality glassQuality;
   final EchoHapticLevel hapticLevel;
   final EchoDensity density;
   final double textScale;
@@ -33,14 +33,14 @@ class AppearanceSettings {
 
   EchoAppearance get appearance => EchoAppearance(
     songRowStyle: songRowStyle,
-    glassEnabled: glassEnabled,
+    glassQuality: glassQuality,
     hapticLevel: hapticLevel,
   );
 
   AppearanceSettings copyWith({
     ThemeMode? mode,
     bool? oled,
-    bool? glassEnabled,
+    EchoGlassQuality? glassQuality,
     EchoHapticLevel? hapticLevel,
     EchoDensity? density,
     double? textScale,
@@ -49,7 +49,7 @@ class AppearanceSettings {
     return AppearanceSettings(
       mode: mode ?? this.mode,
       oled: oled ?? this.oled,
-      glassEnabled: glassEnabled ?? this.glassEnabled,
+      glassQuality: glassQuality ?? this.glassQuality,
       hapticLevel: hapticLevel ?? this.hapticLevel,
       density: density ?? this.density,
       textScale: textScale ?? this.textScale,
@@ -60,7 +60,7 @@ class AppearanceSettings {
   Map<String, dynamic> toJson() => {
     'mode': mode.name,
     'oled': oled,
-    'glassEnabled': glassEnabled,
+    'glassQuality': glassQuality.name,
     'hapticLevel': hapticLevel.name,
     'density': density.name,
     'textScale': textScale,
@@ -72,15 +72,27 @@ class AppearanceSettings {
         .firstWhere((value) => value.name == json[key], orElse: () => fallback);
 
     final oled = json['oled'];
-    final glass = json['glassEnabled'];
+    final legacyGlassEnabled = json['glassEnabled'];
+    final legacyGlassMode = json['glassMode'];
     final legacyPalette = json['palette'];
+    final savedQuality = json['glassQuality'];
+    final legacyMinimal =
+        legacyGlassEnabled == false ||
+        legacyPalette == 'contrast' ||
+        legacyGlassMode == 'solid' ||
+        legacyGlassMode == 'light';
     return AppearanceSettings(
       mode: choice('mode', ThemeMode.values, ThemeMode.system),
       oled: oled is bool ? oled : legacyPalette == 'amoled',
-      // The old high-contrast palette always disabled transparency.
-      glassEnabled: glass is bool
-          ? glass
-          : legacyPalette != 'contrast' && json['glassMode'] != 'solid',
+      glassQuality: savedQuality is String
+          ? choice(
+              'glassQuality',
+              EchoGlassQuality.values,
+              EchoGlassQuality.auto,
+            )
+          : legacyMinimal
+          ? EchoGlassQuality.minimal
+          : EchoGlassQuality.auto,
       hapticLevel: choice(
         'hapticLevel',
         EchoHapticLevel.values,
@@ -103,7 +115,7 @@ class AppearanceSettings {
       other is AppearanceSettings &&
       other.mode == mode &&
       other.oled == oled &&
-      other.glassEnabled == glassEnabled &&
+      other.glassQuality == glassQuality &&
       other.hapticLevel == hapticLevel &&
       other.density == density &&
       other.textScale == textScale &&
@@ -113,7 +125,7 @@ class AppearanceSettings {
   int get hashCode => Object.hash(
     mode,
     oled,
-    glassEnabled,
+    glassQuality,
     hapticLevel,
     density,
     textScale,

@@ -93,7 +93,10 @@ class _EchoSegmentsState extends State<EchoSegments> {
           borderRadius: radius,
           quality: quality,
           useOwnLayer: false,
-          settings: EchoGlass.material(colors.surface),
+          settings: EchoGlass.material(colors.surface, quality: quality),
+          interactionBehavior: quality == GlassQuality.minimal
+              ? GlassInteractionBehavior.none
+              : GlassInteractionBehavior.full,
           backgroundColor: Colors.transparent,
           indicatorColor: selection,
           indicatorShadow: EchoGlass.selectionShadow(context),

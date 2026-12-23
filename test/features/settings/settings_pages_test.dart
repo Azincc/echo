@@ -54,31 +54,45 @@ void main() {
         const AppearanceSettings(
           mode: ThemeMode.dark,
           oled: true,
-          glassEnabled: false,
+          glassQuality: EchoGlassQuality.minimal,
           textScale: 1.2,
           songRowStyle: EchoSongRowStyle.detailed,
           hapticLevel: EchoHapticLevel.off,
         ),
       );
-      expect(settings.appearance.glassEnabled, isFalse);
+      expect(settings.appearance.glassQuality, EchoGlassQuality.minimal);
       expect(
-        AppearanceSettings.fromJson({'palette': 'contrast'}).glassEnabled,
-        isFalse,
+        AppearanceSettings.fromJson({'palette': 'contrast'}).glassQuality,
+        EchoGlassQuality.minimal,
       );
       expect(
-        AppearanceSettings.fromJson({'glassMode': 'light'}).glassEnabled,
-        isTrue,
+        AppearanceSettings.fromJson({'glassMode': 'light'}).glassQuality,
+        EchoGlassQuality.minimal,
+      );
+      expect(
+        AppearanceSettings.fromJson({'glassEnabled': false}).glassQuality,
+        EchoGlassQuality.minimal,
+      );
+      expect(
+        AppearanceSettings.fromJson({'glassEnabled': true}).glassQuality,
+        EchoGlassQuality.auto,
+      );
+      expect(
+        AppearanceSettings.fromJson({'glassQuality': 'standard'}).glassQuality,
+        EchoGlassQuality.standard,
       );
 
       final updated = settings.copyWith(
         mode: ThemeMode.light,
-        glassEnabled: true,
+        glassQuality: EchoGlassQuality.premium,
       );
       await LocalStorage.setAppearanceSettings(updated);
       expect(await LocalStorage.getAppearanceSettings(), updated);
+      expect(updated.toJson()['glassQuality'], 'premium');
       expect(updated.toJson().keys, isNot(contains('palette')));
       expect(updated.toJson().keys, isNot(contains('cornerStyle')));
       expect(updated.toJson().keys, isNot(contains('glassMode')));
+      expect(updated.toJson().keys, isNot(contains('glassEnabled')));
     },
   );
 
@@ -110,7 +124,7 @@ void main() {
     await Future.wait([
       notifier.setDensity(EchoDensity.compact),
       notifier.setOled(true),
-      notifier.setGlassEnabled(false),
+      notifier.setGlassQuality(EchoGlassQuality.minimal),
       notifier.setHapticLevel(EchoHapticLevel.strong),
     ]);
 
@@ -119,7 +133,7 @@ void main() {
       textScale: 1.1,
       density: EchoDensity.compact,
       oled: true,
-      glassEnabled: false,
+      glassQuality: EchoGlassQuality.minimal,
       hapticLevel: EchoHapticLevel.strong,
     );
     expect(container.read(themeSettingsProvider), expected);
@@ -131,7 +145,9 @@ void main() {
     );
   });
 
-  testWidgets('OLED and glass have independent switches', (tester) async {
+  testWidgets('OLED switch and glass quality tier persist independently', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
@@ -141,7 +157,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (final label in ['深色', '纯黑背景', '液态玻璃']) {
+    for (final label in ['深色', '纯黑背景', '静态']) {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
     }
@@ -150,7 +166,7 @@ void main() {
       const AppearanceSettings(
         mode: ThemeMode.dark,
         oled: true,
-        glassEnabled: false,
+        glassQuality: EchoGlassQuality.minimal,
       ),
     );
   });

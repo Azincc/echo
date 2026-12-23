@@ -5,6 +5,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../echo_context.dart';
 import '../echo_haptics.dart';
+import '../tokens/echo_appearance.dart';
 import '../tokens/echo_colors.dart';
 import 'echo_icon.dart';
 import 'echo_pressable.dart';
@@ -24,23 +25,32 @@ class _EchoGlassHostState extends State<EchoGlassHost> {
   static bool _pipelinesWarmed = false;
 
   bool _failed = false;
-  bool _started = false;
+  GlassWarmUpMode? _warmedMode;
+  Future<void>? _warming;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_started || EchoGlass.useSolid(context)) return;
-    _started = true;
-    _warm();
+    if (EchoGlass.useSolid(context)) return;
+    final tier = context.echoAppearance.glassQuality;
+    if (tier == EchoGlassQuality.minimal) return;
+    final desired =
+        ImageFilter.isShaderFilterSupported &&
+            (tier == EchoGlassQuality.auto || tier == EchoGlassQuality.premium)
+        ? GlassWarmUpMode.auto
+        : GlassWarmUpMode.never;
+    if (_warmedMode == desired || _warmedMode == GlassWarmUpMode.auto) return;
+    _warmedMode = desired;
+    _warming = _warm(desired, _warming);
   }
 
-  Future<void> _warm() async {
+  Future<void> _warm(GlassWarmUpMode mode, Future<void>? previous) async {
+    if (previous != null) await previous;
+    if (!mounted) return;
     try {
       await LiquidGlassWidgets.initialize(
         enablePerformanceMonitor: false,
-        warmUpMode: ImageFilter.isShaderFilterSupported
-            ? GlassWarmUpMode.auto
-            : GlassWarmUpMode.never,
+        warmUpMode: mode,
       );
       if (mounted && !_pipelinesWarmed && !EchoGlass.useSolid(context)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -127,10 +137,43 @@ class _EchoGlassHostState extends State<EchoGlassHost> {
     }
   }
 
+  static GlassAdaptiveScopeConfig _configFor(EchoGlassQuality tier) =>
+      switch (tier) {
+        EchoGlassQuality.auto => const GlassAdaptiveScopeConfig(
+          minQuality: GlassQuality.minimal,
+          maxQuality: GlassQuality.premium,
+          allowStepUp: true,
+        ),
+        EchoGlassQuality.minimal => const GlassAdaptiveScopeConfig(
+          minQuality: GlassQuality.minimal,
+          maxQuality: GlassQuality.minimal,
+          initialQuality: GlassQuality.minimal,
+          allowStepUp: false,
+        ),
+        EchoGlassQuality.standard => const GlassAdaptiveScopeConfig(
+          minQuality: GlassQuality.standard,
+          maxQuality: GlassQuality.standard,
+          initialQuality: GlassQuality.standard,
+          allowStepUp: false,
+        ),
+        EchoGlassQuality.premium => GlassAdaptiveScopeConfig(
+          minQuality: ImageFilter.isShaderFilterSupported
+              ? GlassQuality.premium
+              : GlassQuality.standard,
+          maxQuality: GlassQuality.premium,
+          initialQuality: ImageFilter.isShaderFilterSupported
+              ? GlassQuality.premium
+              : GlassQuality.standard,
+          allowStepUp: false,
+        ),
+      };
+
   @override
   Widget build(BuildContext context) {
+    final tier = context.echoAppearance.glassQuality;
     return LiquidGlassWidgets.wrap(
       adaptiveQuality: true,
+      adaptiveConfig: _configFor(tier),
       brightnessResolver: Theme.maybeBrightnessOf,
       child: GlassAccessibilityScope(
         reduceTransparency: _failed || EchoGlass.useSolid(context),
@@ -144,9 +187,10 @@ class _EchoGlassHostState extends State<EchoGlassHost> {
 /// (e.g. a stand-alone route) always has an opaque, readable alternative.
 abstract final class EchoGlass {
   static bool useSolid(BuildContext context) =>
-      !context.echoAppearance.glassEnabled ||
-      MediaQuery.highContrastOf(context) ||
-      context.echoReduceMotion;
+      MediaQuery.highContrastOf(context) || context.echoReduceMotion;
+
+  static bool isMinimal(BuildContext context) =>
+      qualityOf(context) == GlassQuality.minimal;
 
   static GlassQuality? qualityOf(BuildContext context) {
     final budget = GlassAdaptiveScopeData.maybeOf(context);
@@ -155,9 +199,9 @@ abstract final class EchoGlass {
         GlassAccessibilityData.of(context).reduceTransparency) {
       return null;
     }
-    // The library's minimal renderer still blurs every backdrop. Stop
-    // before building it, including for switches, segments and the dock.
-    if (budget.effectiveQuality == GlassQuality.minimal) return null;
+    if (budget.effectiveQuality == GlassQuality.minimal) {
+      return GlassQuality.minimal;
+    }
     return ImageFilter.isShaderFilterSupported
         ? budget.effectiveQuality
         : GlassQuality.standard;
@@ -169,9 +213,11 @@ abstract final class EchoGlass {
     Color base, {
     EchoGlassKind kind = EchoGlassKind.control,
     bool blurBackdrop = true,
+    GlassQuality? quality,
   }) {
     final dark = base.computeLuminance() < .35;
     final sheet = kind == EchoGlassKind.sheet;
+    final minimal = quality == GlassQuality.minimal;
     // Keep a hint of the artwork in controls. The colour directly underneath
     // the lens supplies the rest, especially over a two-tone player stage.
     final tint = sheet || base == Colors.black
@@ -181,17 +227,18 @@ abstract final class EchoGlass {
             base,
             .22,
           )!;
+    final alpha = minimal
+        ? (sheet ? (dark ? .92 : .94) : (dark ? .72 : .84))
+        : (sheet ? (dark ? .58 : .61) : (dark ? .44 : .58));
     return LiquidGlassSettings(
-      glassColor: tint.withValues(
-        alpha: sheet ? (dark ? .58 : .61) : (dark ? .44 : .58),
-      ),
-      blur: sheet ? 30 : (blurBackdrop ? 16 : 0),
+      glassColor: tint.withValues(alpha: alpha),
+      blur: minimal ? 0 : (sheet ? 30 : (blurBackdrop ? 16 : 0)),
       thickness: 14,
       lightIntensity: dark ? .43 : .65,
       refractiveIndex: 1.17,
       chromaticAberration: .006,
       saturation: 1.22,
-      glowIntensity: .26,
+      glowIntensity: minimal ? 0 : .26,
     );
   }
 
@@ -250,6 +297,7 @@ class EchoGlassCluster extends StatelessWidget {
     final settings = EchoGlass.material(
       context.echoColors.surface,
       blurBackdrop: blurBackdrop,
+      quality: quality,
     );
     if (quality == GlassQuality.premium) {
       // The public layer installs LiquidGlassBlendGroup. Child controls with
@@ -337,6 +385,7 @@ Widget _glassButton({
   bool autofocus = false,
 }) {
   final shell = diameter == null;
+  final staticGlass = quality == GlassQuality.minimal;
   final shared = !embedded && _needsSharedBlur(parent);
   return GlassButton.custom(
     onTap: onTap,
@@ -352,8 +401,8 @@ Widget _glassButton({
         ? GlassButtonStyle.transparent
         : GlassButtonStyle.filled,
     useOwnLayer: !embedded && parent == null,
-    interactionScale: shell ? 1.025 : 1.055,
-    stretch: shell ? .16 : .36,
+    interactionScale: staticGlass ? 1.0 : (shell ? 1.025 : 1.055),
+    stretch: staticGlass ? 0.0 : (shell ? .16 : .36),
     child: shared
         ? _sharedBlur(
             parent!,
@@ -415,10 +464,14 @@ class EchoGlassSurface extends StatelessWidget {
     final sheet = kind == EchoGlassKind.sheet;
     final parent = sheet ? null : _glassParent(context);
     final shape = LiquidRoundedRectangle(borderRadius: radius);
+    final tier = sheet && quality != GlassQuality.minimal
+        ? GlassQuality.standard
+        : quality;
     final settings = EchoGlass.material(
       color,
       kind: kind,
       blurBackdrop: parent?.settings.blur != 0,
+      quality: tier,
     );
     final face = DecoratedBox(
       position: DecorationPosition.foreground,
@@ -426,7 +479,7 @@ class EchoGlassSurface extends StatelessWidget {
       child: sheet
           ? InheritedLiquidGlass(
               settings: settings,
-              quality: quality,
+              quality: tier,
               isBlurProvidedByAncestor: true,
               avoidsRefraction: true,
               child: content,
@@ -441,7 +494,7 @@ class EchoGlassSurface extends StatelessWidget {
         parent: parent,
         onTap: _groupTap,
         shape: shape,
-        quality: quality,
+        quality: tier,
         settings: settings,
         child: EchoSharedPressFeedback(child: face),
       );
@@ -449,7 +502,7 @@ class EchoGlassSurface extends StatelessWidget {
     final surface = _staticGlass(
       parent: parent,
       shape: shape,
-      quality: sheet ? GlassQuality.standard : quality,
+      quality: tier,
       settings: settings,
       allowElevation: false,
       child: face,
@@ -549,12 +602,14 @@ class EchoGlassOrb extends StatelessWidget {
       );
     }
     final parent = _glassParent(context);
-    final lensQuality = inCollection && parent == null
+    final lensQuality =
+        inCollection && parent == null && quality == GlassQuality.premium
         ? GlassQuality.standard
         : quality;
     final settings = EchoGlass.material(
       base,
       blurBackdrop: parent?.settings.blur != 0,
+      quality: lensQuality,
     );
     const shape = LiquidOval();
     Widget face = Center(child: content);

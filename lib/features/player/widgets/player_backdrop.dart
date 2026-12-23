@@ -164,7 +164,10 @@ class _StageBackground extends StatelessWidget {
       child: atmosphere
           ? PlayerAtmosphere(
               visuals: frame,
-              moving: moving && artwork?.isNotEmpty == true,
+              moving:
+                  moving &&
+                  artwork?.isNotEmpty == true &&
+                  !EchoGlass.isMinimal(context),
               intensity: reveal,
             )
           : const SizedBox.expand(),

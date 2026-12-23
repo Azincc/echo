@@ -9,12 +9,15 @@ enum EchoSongRowStyle { minimal, standard, detailed }
 /// A preference for interaction events, independent of reduced motion.
 enum EchoHapticLevel { off, soft, standard, strong }
 
+/// User-selected rendering tier for Liquid Glass surfaces.
+enum EchoGlassQuality { auto, minimal, standard, premium }
+
 /// Preferences that widgets read directly from the active theme.
 @immutable
 class EchoAppearance extends ThemeExtension<EchoAppearance> {
   const EchoAppearance({
     required this.songRowStyle,
-    this.glassEnabled = true,
+    this.glassQuality = EchoGlassQuality.auto,
     this.hapticLevel = EchoHapticLevel.standard,
   });
 
@@ -24,18 +27,18 @@ class EchoAppearance extends ThemeExtension<EchoAppearance> {
   );
 
   final EchoSongRowStyle songRowStyle;
-  final bool glassEnabled;
+  final EchoGlassQuality glassQuality;
   final EchoHapticLevel hapticLevel;
 
   @override
   EchoAppearance copyWith({
     EchoSongRowStyle? songRowStyle,
-    bool? glassEnabled,
+    EchoGlassQuality? glassQuality,
     EchoHapticLevel? hapticLevel,
   }) {
     return EchoAppearance(
       songRowStyle: songRowStyle ?? this.songRowStyle,
-      glassEnabled: glassEnabled ?? this.glassEnabled,
+      glassQuality: glassQuality ?? this.glassQuality,
       hapticLevel: hapticLevel ?? this.hapticLevel,
     );
   }
@@ -53,10 +56,10 @@ class EchoAppearance extends ThemeExtension<EchoAppearance> {
   bool operator ==(Object other) {
     return other is EchoAppearance &&
         other.songRowStyle == songRowStyle &&
-        other.glassEnabled == glassEnabled &&
+        other.glassQuality == glassQuality &&
         other.hapticLevel == hapticLevel;
   }
 
   @override
-  int get hashCode => Object.hash(songRowStyle, glassEnabled, hapticLevel);
+  int get hashCode => Object.hash(songRowStyle, glassQuality, hapticLevel);
 }

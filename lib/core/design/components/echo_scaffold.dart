@@ -216,7 +216,7 @@ class EchoHeaderBackdrop extends StatelessWidget {
 
   Widget _backdrop(BuildContext context, double fade) {
     final canvas = context.echoColors.canvas;
-    if (EchoGlass.qualityOf(context) == null) {
+    if (EchoGlass.qualityOf(context) == null || EchoGlass.isMinimal(context)) {
       if (fade == 0) return ColoredBox(color: canvas);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

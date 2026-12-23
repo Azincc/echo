@@ -246,12 +246,23 @@ class EchoGlassDock extends StatelessWidget {
                                                 horizontal: 3,
                                                 vertical: 3,
                                               ),
-                                          magnification: 1.08,
-                                          pressScale: 1.035,
+                                          magnification:
+                                              quality == GlassQuality.minimal
+                                              ? 1.0
+                                              : 1.08,
+                                          pressScale:
+                                              quality == GlassQuality.minimal
+                                              ? 1.0
+                                              : 1.035,
+                                          interactionBehavior:
+                                              quality == GlassQuality.minimal
+                                              ? GlassInteractionBehavior.none
+                                              : GlassInteractionBehavior.full,
                                           quality: quality,
                                           backgroundQuality: quality,
                                           settings: EchoGlass.material(
                                             colors.surface,
+                                            quality: quality,
                                           ),
                                         ),
                                       ),

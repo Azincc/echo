@@ -160,10 +160,12 @@ class EchoButton extends StatelessWidget {
       // The canvas or sheet already supplies the background. Vibrancy keeps
       // the spring, specular edge and glow without reading it a second time.
       final secondary = variant == EchoButtonVariant.secondary;
-      final settings = EchoGlass.material(background).copyWith(
-        bodyMode: GlassBodyMode.clear,
-        glassColor: background.withValues(alpha: secondary ? .58 : .97),
-      );
+      final staticGlass = quality == GlassQuality.minimal;
+      final settings = EchoGlass.material(background, quality: quality)
+          .copyWith(
+            bodyMode: GlassBodyMode.clear,
+            glassColor: background.withValues(alpha: secondary ? .58 : .97),
+          );
       return InheritedLiquidGlass(
         settings: settings,
         quality: quality,
@@ -178,8 +180,8 @@ class EchoButton extends StatelessWidget {
           settings: settings,
           useOwnLayer: false,
           shape: LiquidRoundedRectangle(borderRadius: size.height / 2),
-          interactionScale: 1.035,
-          stretch: .23,
+          interactionScale: staticGlass ? 1.0 : 1.035,
+          stretch: staticGlass ? 0.0 : .23,
           width: expand ? double.infinity : null,
           child: ConstrainedBox(
             constraints: BoxConstraints(

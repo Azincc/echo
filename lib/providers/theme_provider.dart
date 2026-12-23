@@ -28,8 +28,8 @@ class ThemeSettingsNotifier extends StateNotifier<AppearanceSettings> {
   Future<void> setOled(bool value) =>
       _save((current) => current.copyWith(oled: value));
 
-  Future<void> setGlassEnabled(bool value) =>
-      _save((current) => current.copyWith(glassEnabled: value));
+  Future<void> setGlassQuality(EchoGlassQuality value) =>
+      _save((current) => current.copyWith(glassQuality: value));
 
   Future<void> setDensity(EchoDensity value) =>
       _save((current) => current.copyWith(density: value));

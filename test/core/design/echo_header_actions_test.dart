@@ -3,7 +3,12 @@ import 'package:echoes/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassButton, GlassAdaptiveScope, GlassQuality, AdaptiveGlass;
+    show
+        AdaptiveGlass,
+        GlassAdaptiveScope,
+        GlassButton,
+        GlassQuality,
+        LightweightLiquidGlass;
 
 import '../../helpers/standard_glass_host.dart';
 
@@ -167,7 +172,7 @@ void main() {
     expect(tester.getCenter(blur), offsetMoreOrLessEquals(origin, epsilon: .1));
   });
 
-  testWidgets('minimum budget paints no live filters or glass buttons', (
+  testWidgets('minimum budget uses static glass without live blur or shaders', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -200,11 +205,59 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(AdaptiveGlass), findsNothing);
-    expect(find.byType(GlassButton), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byType(LightweightLiquidGlass), findsNothing);
+    final adaptive = tester
+        .widgetList<AdaptiveGlass>(find.byType(AdaptiveGlass))
+        .toList();
+    expect(adaptive, isNotEmpty);
+    expect(
+      adaptive.every(
+        (w) => w.quality == GlassQuality.minimal && w.settings.blur == 0,
+      ),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<GlassButton>(find.byType(GlassButton))
+          .every((b) => b.stretch == 0),
+      isTrue,
+    );
     expect(find.bySemanticsLabel('保存'), findsOneWidget);
   });
+
+  testWidgets(
+    'EchoGlassHost applies static tier without shaders or live blur',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(
+            appearance: const EchoAppearance(
+              songRowStyle: EchoSongRowStyle.standard,
+              glassQuality: EchoGlassQuality.minimal,
+            ),
+          ),
+          builder: (_, content) => EchoGlassHost(child: content!),
+          home: Scaffold(
+            body: Column(
+              children: [
+                EchoGlassOrb(
+                  icon: AppIcons.close,
+                  label: '关闭',
+                  onPressed: () {},
+                ),
+                EchoButton.primary(label: '确定', onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.byType(LightweightLiquidGlass), findsNothing);
+      expect(find.byType(GlassButton), findsNWidgets(2));
+    },
+  );
 
   testWidgets('canvas actions keep liquid feedback without live blur', (
     tester,

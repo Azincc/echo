@@ -46,16 +46,15 @@ class ThemeSettingsPage extends ConsumerWidget {
                     value: settings.oled,
                     onChanged: notifier.setOled,
                   ),
-                  EchoToggleSettingRow(
-                    icon: AppIcons.glass,
-                    title: '液态玻璃',
-                    description: solid && settings.glassEnabled
-                        ? '已按系统辅助功能设置暂时使用纯色。'
-                        : null,
-                    value: settings.glassEnabled,
-                    onChanged: notifier.setGlassEnabled,
-                  ),
                 ],
+              ),
+              SizedBox(height: context.echoSpacing.lg),
+              _AppearanceSelector<EchoGlassQuality>(
+                title: '液态玻璃',
+                description: solid ? '已按系统辅助功能设置暂时使用纯色。' : null,
+                options: _glassQualityOptions,
+                value: settings.glassQuality,
+                onSelected: notifier.setGlassQuality,
               ),
               SizedBox(height: context.echoSpacing.lg),
               _AppearanceSelector(
@@ -353,12 +352,14 @@ class _AppearanceOption<T> {
 class _AppearanceSelector<T> extends StatelessWidget {
   const _AppearanceSelector({
     required this.title,
+    this.description,
     required this.options,
     required this.value,
     required this.onSelected,
   });
 
   final String title;
+  final String? description;
   final List<_AppearanceOption<T>> options;
   final T value;
   final ValueChanged<T> onSelected;
@@ -379,6 +380,7 @@ class _AppearanceSelector<T> extends StatelessWidget {
         MediaQuery.sizeOf(context).width < 350;
     return EchoSettingsSection(
       title: title,
+      description: description,
       grouped: large,
       children: [
         if (large)
@@ -411,6 +413,14 @@ class _AppearanceSelector<T> extends StatelessWidget {
     );
   }
 }
+
+const List<_AppearanceOption<EchoGlassQuality>>
+_glassQualityOptions = <_AppearanceOption<EchoGlassQuality>>[
+  _AppearanceOption(EchoGlassQuality.auto, '自动', '根据设备算力与帧率自动调整液态玻璃渲染质量。'),
+  _AppearanceOption(EchoGlassQuality.minimal, '静态', '停用实时玻璃着色器与模糊，适合低算力与省电场景。'),
+  _AppearanceOption(EchoGlassQuality.standard, '标准', '使用轻量二维玻璃效果，兼顾流畅与通透感。'),
+  _AppearanceOption(EchoGlassQuality.premium, '精细', '启用完整实时折射与高光质感（需硬件支持）。'),
+];
 
 const _hapticOptions = [
   _AppearanceOption(EchoHapticLevel.off, '关闭', '操作时不振动。'),

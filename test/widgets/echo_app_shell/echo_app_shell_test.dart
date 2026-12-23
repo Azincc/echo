@@ -107,11 +107,14 @@ void main() {
           showMiniPlayer: visible,
           bottomSafeArea: 24,
         );
-        final edge = find.ancestor(
-          of: _content,
-          matching: find.byType(ShaderMask),
+        final edge = tester.widget<CustomPaint>(
+          find.byKey(const ValueKey('echo-dock-edge')),
         );
-        expect(edge, visible ? findsOneWidget : findsNothing);
+        expect(edge.foregroundPainter != null, visible);
+        expect(
+          find.ancestor(of: _content, matching: find.byType(ShaderMask)),
+          findsNothing,
+        );
         expect(tester.element(_content).echoHasDockSearch, isFalse);
       }
     });

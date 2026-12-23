@@ -391,16 +391,19 @@ class _RecentSection extends ConsumerWidget {
                   width:
                       132 *
                       MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
-                  child: EchoSegments(
-                    labels: const ['专辑', '单曲'],
-                    semanticLabels: const ['最近专辑', '最近单曲'],
-                    selected: songs ? 1 : 0,
-                    onSelected: (index) {
-                      EchoHaptics.play(context, EchoHaptic.selection);
-                      ref
-                          .read(homeLayoutProvider.notifier)
-                          .setRecentSongs(index == 1);
-                    },
+                  child: EchoGlassCluster(
+                    blurBackdrop: false,
+                    child: EchoSegments(
+                      labels: const ['专辑', '单曲'],
+                      semanticLabels: const ['最近专辑', '最近单曲'],
+                      selected: songs ? 1 : 0,
+                      onSelected: (index) {
+                        EchoHaptics.play(context, EchoHaptic.selection);
+                        ref
+                            .read(homeLayoutProvider.notifier)
+                            .setRecentSongs(index == 1);
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -644,6 +647,7 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         EchoGlassCluster(
+          blurBackdrop: false,
           child: Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,

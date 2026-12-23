@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -47,6 +48,37 @@ class EchoAppShell extends StatefulWidget {
 
 class _EchoAppShellState extends State<EchoAppShell> {
   final _depth = PlayerDepthController();
+  final _underlay = SnapshotController();
+  bool _visible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _depth.addListener(_syncUnderlay);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = TickerMode.valuesOf(context).enabled;
+    _syncUnderlay();
+  }
+
+  // Only freeze the stationary library, never the dock or the live portal.
+  // The route can still paint one frame at depth 1. Use the Navigator's
+  // actual visibility to release the texture once covered, and capture the
+  // current library on the first reverse frame, before the spring moves.
+  void _syncUnderlay() {
+    _underlay.allowSnapshotting = !kIsWeb && _visible && _depth.value > 0;
+  }
+
+  Widget _library(Widget child) => SnapshotWidget(
+    controller: _underlay,
+    mode: SnapshotMode.permissive,
+    autoresize: true,
+    child: child,
+  );
+
   // The edge mask may be inserted or removed as the adaptive quality changes.
   // Reparent the existing branch, including its navigator and scroll position.
   final _contentKey = GlobalKey();
@@ -75,6 +107,7 @@ class _EchoAppShellState extends State<EchoAppShell> {
   void dispose() {
     _minimize.dispose();
     _depth.dispose();
+    _underlay.dispose();
     super.dispose();
   }
 
@@ -154,27 +187,29 @@ class _EchoAppShellState extends State<EchoAppShell> {
       backgroundColor: colors.canvas,
       extendBody: windowClass == EchoWindowClass.compact,
       body: switch (windowClass) {
-        EchoWindowClass.compact => _CompactShellBody(
-          color: colors.canvas,
-          minimize: floating ? _minimize : null,
-          fadePlayerEdge: !showNavigation && showMiniPlayer,
-          hasDockSearch: floating && widget.onSearch != null,
-          body: NotificationListener<ScrollNotification>(
-            onNotification: (notice) {
-              if (notice.depth == 0 &&
-                  quality != null &&
-                  showMiniPlayer &&
-                  widget.networkStatus == EchoNetworkStatus.online &&
-                  EchoGlassDock.canFold(
-                    context,
-                    widget.destinations.length,
-                    hasSearch: widget.onSearch != null,
-                  )) {
-                _trackScroll(notice);
-              }
-              return false;
-            },
-            child: RepaintBoundary(key: _contentKey, child: widget.body),
+        EchoWindowClass.compact => _library(
+          _CompactShellBody(
+            color: colors.canvas,
+            minimize: floating ? _minimize : null,
+            fadePlayerEdge: !showNavigation && showMiniPlayer,
+            hasDockSearch: floating && widget.onSearch != null,
+            body: NotificationListener<ScrollNotification>(
+              onNotification: (notice) {
+                if (notice.depth == 0 &&
+                    quality != null &&
+                    showMiniPlayer &&
+                    widget.networkStatus == EchoNetworkStatus.online &&
+                    EchoGlassDock.canFold(
+                      context,
+                      widget.destinations.length,
+                      hasSearch: widget.onSearch != null,
+                    )) {
+                  _trackScroll(notice);
+                }
+                return false;
+              },
+              child: RepaintBoundary(key: _contentKey, child: widget.body),
+            ),
           ),
         ),
         EchoWindowClass.medium || EchoWindowClass.expanded => _WideShellBody(
@@ -184,8 +219,8 @@ class _EchoAppShellState extends State<EchoAppShell> {
           selectedBranchIndex: widget.selectedBranchIndex,
           onDestinationSelected: _select,
           onSearch: showNavigation ? widget.onSearch : null,
-          body: widget.body,
-          miniPlayer: widget.miniPlayer,
+          body: _library(widget.body),
+          miniPlayer: compactPlayer,
           showMiniPlayer: showMiniPlayer,
           networkStatusBar: networkStatusBar,
         ),
@@ -309,8 +344,8 @@ class _CompactShellBody extends StatelessWidget {
   }
 }
 
-/// Alpha only. Let a trace of moving artwork reach the glass while fading
-/// labels before they pass under any playback or navigation controls.
+/// Source-over with the opaque canvas gives the same fade as masking the
+/// entire page against the canvas, without a screen-sized offscreen pass.
 class _DockEdge extends StatelessWidget {
   const _DockEdge({required this.bottom, required this.child});
 
@@ -318,22 +353,43 @@ class _DockEdge extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    if (bottom <= 0) return child;
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (bounds) {
-        final edge = bounds.bottom - bottom;
-        return const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white, Color(0x55ffffff), Color(0x00ffffff)],
-          stops: [0, .36, 1],
-        ).createShader(Rect.fromLTWH(0, edge - 26, bounds.width, 82));
-      },
-      child: child,
+  Widget build(BuildContext context) => CustomPaint(
+    key: const ValueKey('echo-dock-edge'),
+    foregroundPainter: bottom > 0
+        ? _DockFade(bottom, context.echoColors.canvas)
+        : null,
+    child: child,
+  );
+}
+
+class _DockFade extends CustomPainter {
+  const _DockFade(this.bottom, this.color);
+
+  final double bottom;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final top = size.height - bottom - 26;
+    final area = Rect.fromLTWH(0, top, size.width, 82);
+    final shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [color.withAlpha(0), color.withAlpha(0xaa), color],
+      stops: const [0, .36, 1],
+    ).createShader(area);
+    canvas.drawRect(
+      Rect.fromLTRB(0, top.clamp(0.0, size.height), size.width, size.height),
+      Paint()..shader = shader,
     );
   }
+
+  @override
+  bool? hitTest(Offset position) => false;
+
+  @override
+  bool shouldRepaint(_DockFade oldDelegate) =>
+      oldDelegate.bottom != bottom || oldDelegate.color != color;
 }
 
 class EchoMiniPlayerSlot extends StatelessWidget {

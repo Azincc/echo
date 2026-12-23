@@ -66,6 +66,9 @@ class EchoPageHeader extends StatelessWidget {
           ),
       child: EchoGlassCluster(
         enabled: trailing != null || leading != null,
+        // This header scrolls with its canvas. Pinned variants already
+        // receive their scrolling content through EchoHeaderBackdrop.
+        blurBackdrop: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

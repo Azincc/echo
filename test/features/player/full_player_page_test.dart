@@ -231,6 +231,7 @@ void main() {
     final group = tester.widget<GlassButtonGroup>(
       find.byType(GlassButtonGroup),
     );
+    expect(group.settings?.blur, 0);
     expect(group.items!.map((item) => item.label), labels);
     for (final label in labels) {
       final node = find.semantics.byLabel(label).evaluate().single;
@@ -273,8 +274,13 @@ void main() {
         matching: find.byType(AdaptiveGlass),
       );
       expect(lenses, findsNWidgets(3));
+      expect(
+        find.descendant(of: controls, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
       for (final lens in tester.widgetList<AdaptiveGlass>(lenses)) {
         expect(lens.useOwnLayer, isFalse);
+        expect(lens.settings.blur, 0);
       }
       for (final label in ['上一首', '下一首']) {
         final data = find.semantics

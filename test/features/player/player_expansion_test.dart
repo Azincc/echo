@@ -333,6 +333,15 @@ void main() {
     'drag preview can retreat and hands off to the player hero flight',
     (tester) async {
       await pumpPlayer(tester);
+      final underlay = find
+          .ancestor(
+            of: find.byType(ListView),
+            matching: find.byType(SnapshotWidget),
+          )
+          .first;
+      final cache = tester.widget<SnapshotWidget>(underlay).controller;
+      expect(cache.allowSnapshotting, isFalse);
+      expect(find.descendant(of: underlay, matching: track), findsNothing);
       final top = tester.getTopLeft(track).dy;
       final gesture = await tester.startGesture(tester.getCenter(track));
       await gesture.moveBy(const Offset(0, -3));
@@ -342,6 +351,7 @@ void main() {
       await gesture.moveBy(const Offset(0, -117));
       await tester.pump();
       expect(tester.getTopLeft(preview).dy, closeTo(top - 120, 1));
+      expect(cache.allowSnapshotting, isTrue);
       expect(find.byType(FullPlayerPage), findsNothing);
       await gesture.moveBy(const Offset(0, 104));
       await tester.pump();
@@ -349,6 +359,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(preview, findsNothing);
       expect(find.byType(FullPlayerPage), findsNothing);
+      expect(cache.allowSnapshotting, isFalse);
       final lift = await tester.startGesture(tester.getCenter(track));
       await lift.moveBy(const Offset(0, -240));
       await tester.pump();
@@ -361,12 +372,14 @@ void main() {
       expect(tester.getRect(flight).top, lessThanOrEqualTo(release.top));
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayerPage), findsOneWidget);
+      expect(cache.allowSnapshotting, isFalse);
       expect(
         find.byKey(const ValueKey('player-pull-preview'), skipOffstage: false),
         findsNothing,
       );
       await tester.tap(find.bySemanticsLabel('收起播放器'));
       await tester.pumpAndSettle();
+      expect(cache.allowSnapshotting, isFalse);
       expect(tester.getTopLeft(track).dy, closeTo(top, 1));
       expect(tester.takeException(), isNull);
     },

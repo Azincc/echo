@@ -43,11 +43,13 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   late final TextEditingController _searchAlbumController;
   late final TextEditingController _searchArtistController;
 
-  // The summary and search values travel with the page. Attach the native
-  // search editors after the entrance, then each offscreen form group in
-  // order. Keep the fields mounted together for validation and traversal.
+  // Split the sheet handoff over the route's layout and reveal frames.
+  // The summary goes first, then a read-only search preview. Native editors
+  // attach in groups after the transition, in validation/traversal order.
+  static const _summaryOnly = -1;
+  static const _searchPreview = 0;
   static const _sectionCount = 5;
-  final _sections = ValueNotifier<int>(0);
+  final _sections = ValueNotifier<int>(_summaryOnly);
   bool _deferred = false;
   bool _started = false;
 
@@ -120,11 +122,18 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     super.didChangeDependencies();
     if (_started) return;
     if (!_splitLayout && EchoPageRoute.isEntering(context)) {
-      _deferred = true;
+      if (!_deferred) {
+        _deferred = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_started) _sections.value = _searchPreview;
+        });
+      }
       return;
     }
     _started = true;
     if (_deferred) {
+      // An interrupted entrance can complete before the preview frame.
+      _sections.value = _searchPreview;
       _attachNextSection();
     } else {
       _sections.value = _sectionCount;
@@ -951,8 +960,11 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ValueListenableBuilder<int>(
           valueListenable: _sections,
           child: _buildSearchControls(),
-          builder: (_, count, child) =>
-              count == 0 ? _buildSearchControls(preview: true) : child!,
+          builder: (_, count, child) => switch (count) {
+            _summaryOnly => const SizedBox.shrink(),
+            _searchPreview => _buildSearchControls(preview: true),
+            _ => child!,
+          },
         ),
         if (_isSearching ||
             _searchErrorText != null ||
@@ -2419,60 +2431,66 @@ class _MetadataSummarySurface extends StatelessWidget {
                 color: context.echoColors.muted,
               ),
             )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                for (var index = 0; index < facts.length; index++) ...<Widget>[
-                  _MetadataFactRow(fact: facts[index]),
-                  if (index != facts.length - 1) ...<Widget>[
-                    SizedBox(height: context.echoSpacing.xs),
-                    const EchoDivider(),
-                    SizedBox(height: context.echoSpacing.xs),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final stack =
+                    constraints.maxWidth < 300 ||
+                    MediaQuery.textScalerOf(context).scale(1) > 1.3;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    for (
+                      var index = 0;
+                      index < facts.length;
+                      index++
+                    ) ...<Widget>[
+                      _MetadataFactRow(fact: facts[index], stack: stack),
+                      if (index != facts.length - 1) ...<Widget>[
+                        SizedBox(height: context.echoSpacing.xs),
+                        const EchoDivider(),
+                        SizedBox(height: context.echoSpacing.xs),
+                      ],
+                    ],
                   ],
-                ],
-              ],
+                );
+              },
             ),
     );
   }
 }
 
 class _MetadataFactRow extends StatelessWidget {
-  const _MetadataFactRow({required this.fact});
+  const _MetadataFactRow({required this.fact, required this.stack});
 
   final _MetadataFact fact;
+  final bool stack;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(1);
-        final stack = constraints.maxWidth < 300 || textScale > 1.3;
-        final label = Text(
-          fact.label,
-          style: context.echoTypography.label.copyWith(
-            color: context.echoColors.muted,
-          ),
-        );
-        final value = Text(fact.value, style: context.echoTypography.body);
-        if (stack) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              label,
-              SizedBox(height: context.echoSpacing.xxs),
-              value,
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SizedBox(width: 88, child: label),
-            SizedBox(width: context.echoSpacing.sm),
-            Expanded(child: value),
-          ],
-        );
-      },
+    final label = Text(
+      fact.label,
+      style: context.echoTypography.label.copyWith(
+        color: context.echoColors.muted,
+      ),
+    );
+    final value = Text(fact.value, style: context.echoTypography.body);
+    if (stack) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          label,
+          SizedBox(height: context.echoSpacing.xxs),
+          value,
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SizedBox(width: 88, child: label),
+        SizedBox(width: context.echoSpacing.sm),
+        Expanded(child: value),
+      ],
     );
   }
 }

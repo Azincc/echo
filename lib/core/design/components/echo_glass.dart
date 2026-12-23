@@ -87,6 +87,7 @@ abstract final class EchoGlass {
   static LiquidGlassSettings material(
     Color base, {
     EchoGlassKind kind = EchoGlassKind.control,
+    bool blurBackdrop = true,
   }) {
     final dark = base.computeLuminance() < .35;
     final sheet = kind == EchoGlassKind.sheet;
@@ -103,7 +104,7 @@ abstract final class EchoGlass {
       glassColor: tint.withValues(
         alpha: sheet ? (dark ? .58 : .61) : (dark ? .44 : .58),
       ),
-      blur: sheet ? 30 : 16,
+      blur: sheet ? 30 : (blurBackdrop ? 16 : 0),
       thickness: 14,
       lightIntensity: dark ? .43 : .65,
       refractiveIndex: 1.17,
@@ -146,17 +147,29 @@ enum EchoGlassKind { control, sheet }
 /// One band of adjacent, non-overlapping controls. Never span routes,
 /// overlapping sheets, or a scrollable and its floating dock with one group.
 class EchoGlassCluster extends StatelessWidget {
-  const EchoGlassCluster({super.key, required this.child, this.enabled = true});
+  const EchoGlassCluster({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.blurBackdrop = true,
+  });
 
   final Widget child;
   final bool enabled;
+
+  /// Flat canvas and prefiltered artwork need no additional blur. Keep
+  /// refraction, illumination, shadows and press interactions on both.
+  final bool blurBackdrop;
 
   @override
   Widget build(BuildContext context) {
     if (!enabled) return child;
     final quality = EchoGlass.qualityOf(context);
     if (quality == null || _glassParent(context) != null) return child;
-    final settings = EchoGlass.material(context.echoColors.surface);
+    final settings = EchoGlass.material(
+      context.echoColors.surface,
+      blurBackdrop: blurBackdrop,
+    );
     if (quality == GlassQuality.premium) {
       // The public layer installs LiquidGlassBlendGroup. Child controls with
       // useOwnLayer=false become LiquidGlass.grouped on Impeller.
@@ -193,6 +206,7 @@ bool _needsSharedBlur(InheritedLiquidGlass? parent) =>
     parent != null &&
     !parent.avoidsRefraction &&
     parent.isBlurProvidedByAncestor &&
+    parent.settings.blur > 0 &&
     parent.quality == GlassQuality.standard;
 
 Widget _sharedBlur(InheritedLiquidGlass parent, Widget child) {
@@ -320,7 +334,11 @@ class EchoGlassSurface extends StatelessWidget {
     final sheet = kind == EchoGlassKind.sheet;
     final parent = sheet ? null : _glassParent(context);
     final shape = LiquidRoundedRectangle(borderRadius: radius);
-    final settings = EchoGlass.material(color, kind: kind);
+    final settings = EchoGlass.material(
+      color,
+      kind: kind,
+      blurBackdrop: parent?.settings.blur != 0,
+    );
     final face = DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: EchoGlass.rim(color, radius),
@@ -389,6 +407,7 @@ class EchoGlassOrb extends StatelessWidget {
     this.foreground,
     this.fill,
     this.emphasized = false,
+    this.inCollection = false,
     this.selected = false,
     this.autofocus = false,
     this.iconBuilder,
@@ -404,6 +423,10 @@ class EchoGlassOrb extends StatelessWidget {
   final Color? foreground;
   final Color? fill;
   final bool emphasized;
+
+  /// Repeated, standalone artwork controls each sample a different image.
+  /// Keep the live frost and spring without a full refraction pass per tile.
+  final bool inCollection;
   final bool selected;
   final bool autofocus;
   final Widget Function(Icon icon)? iconBuilder;
@@ -445,7 +468,13 @@ class EchoGlassOrb extends StatelessWidget {
       );
     }
     final parent = _glassParent(context);
-    final settings = EchoGlass.material(base);
+    final lensQuality = inCollection && parent == null
+        ? GlassQuality.standard
+        : quality;
+    final settings = EchoGlass.material(
+      base,
+      blurBackdrop: parent?.settings.blur != 0,
+    );
     const shape = LiquidOval();
     Widget face = Center(child: content);
     // A premium blend group has one material. Paint the primary key's tint
@@ -478,7 +507,7 @@ class EchoGlassOrb extends StatelessWidget {
         shape: shape,
         diameter: size,
         embedded: embedded,
-        quality: quality,
+        quality: lensQuality,
         settings: settings,
         autofocus: autofocus,
         onTap: invoke,
@@ -488,7 +517,7 @@ class EchoGlassOrb extends StatelessWidget {
       face = _staticGlass(
         parent: parent,
         shape: shape,
-        quality: quality,
+        quality: lensQuality,
         settings: settings,
         child: face,
       );

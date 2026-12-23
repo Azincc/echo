@@ -160,6 +160,7 @@ class _RecentRailState extends ConsumerState<DiscoverRecentAlbumRail> {
     return EchoGlassOrb(
       label: '播放专辑 ${album.name}',
       icon: AppIcons.play,
+      inCollection: true,
       foreground: overlay ? Colors.white : null,
       fill: overlay ? const Color(0xFF20232A) : null,
       iconBuilder: busy

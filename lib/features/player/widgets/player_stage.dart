@@ -239,7 +239,7 @@ class PlayerStage extends StatelessWidget {
     );
     final headerOpacity = const Interval(
       .40,
-      1,
+      .96,
       curve: Curves.easeInOut,
     ).transform(t);
     final backdrop = EchoPlayerBackdrop(
@@ -397,7 +397,7 @@ class PlayerStage extends StatelessWidget {
             clipBehavior: stage ? Clip.none : Clip.antiAlias,
             borderRadius: BorderRadius.circular(edge),
             child: PlayerAtmosphereScope(
-              enabled: !preview && stage,
+              enabled: playing && !preview && stage,
               child: content,
             ),
           ),
@@ -442,7 +442,7 @@ class _StageDetails extends StatelessWidget {
                 opacity: AlwaysStoppedAnimation(
                   const Interval(
                     .08,
-                    1,
+                    .96,
                     curve: Curves.easeOut,
                   ).transform(progress),
                 ),
@@ -493,18 +493,44 @@ class PlayerIdentity extends StatelessWidget {
       if (album.isNotEmpty && (artist.isEmpty || expansion > .38)) album,
     ].join(' · ');
     final type = context.echoTypography;
-    final titleStyle = TextStyle.lerp(
-      type.title,
-      type.headline.copyWith(fontSize: 24, height: 1.20, letterSpacing: -.5),
-      expansion,
-    )!;
-    final subStyle = TextStyle.lerp(
-      type.metadata,
-      type.body.copyWith(height: 1.34),
-      expansion,
-    )!.copyWith(color: context.echoColors.muted);
+    final compact = expansion < .5;
+    final largeTitle = type.headline.copyWith(
+      fontSize: 24,
+      height: 1.20,
+      letterSpacing: -.5,
+    );
+    final largeSubtitle = type.body.copyWith(height: 1.34);
+    final titleStyle = compact ? type.title : largeTitle;
+    final subStyle = (compact ? type.metadata : largeSubtitle).copyWith(
+      color: context.echoColors.muted,
+    );
 
-    Widget line(Widget text, String tag) {
+    Widget line(Widget text, String tag, TextStyle small, TextStyle large) {
+      // Shape at the two real type sizes. Fractional font sizes/weights
+      // otherwise add fresh glyphs to Impeller's atlas on every drag tick.
+      // Lay out long lines at their visible width before scaling the pixels.
+      if (expansion > 0 && expansion < 1) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final start = scaler.scale(small.fontSize!);
+        final end = scaler.scale(large.fontSize!);
+        final scale =
+            lerpDouble(start, end, expansion)! / (compact ? start : end);
+        const anchor = AlignmentDirectional.centerStart;
+        text = FractionallySizedBox(
+          widthFactor: 1 / scale,
+          alignment: anchor,
+          child: Align(
+            alignment: anchor,
+            heightFactor: scale,
+            child: Transform.scale(
+              scale: scale,
+              alignment: anchor,
+              filterQuality: FilterQuality.low,
+              child: text,
+            ),
+          ),
+        );
+      }
       final label = Material(type: MaterialType.transparency, child: text);
       if (!useHero) return label;
       return Hero(
@@ -537,6 +563,8 @@ class PlayerIdentity extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
           playerTitleHeroTag,
+          type.title,
+          largeTitle,
         ),
         if (showSubtitle && subtitle.isNotEmpty) ...[
           if (expansion > 0) SizedBox(height: 4 * expansion),
@@ -550,6 +578,8 @@ class PlayerIdentity extends StatelessWidget {
               textAlign: TextAlign.start,
             ),
             playerSubtitleHeroTag,
+            type.metadata,
+            largeSubtitle,
           ),
         ],
       ],

@@ -801,6 +801,7 @@ class _PlayerTopBar extends StatelessWidget {
       child: SizedBox(
         height: 56,
         child: EchoGlassCluster(
+          blurBackdrop: false,
           child: Row(
             children: <Widget>[
               _PlayerIconButton(
@@ -943,6 +944,7 @@ class _TrackActions extends ConsumerWidget {
       );
     }
     return EchoGlassCluster(
+      blurBackdrop: false,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: context.echoSpacing.xxs,
@@ -1464,6 +1466,7 @@ class PlaybackControls extends ConsumerWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 304),
         child: EchoGlassCluster(
+          blurBackdrop: false,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: buttons,
@@ -1559,7 +1562,10 @@ class _PlayerUtilityBar extends ConsumerWidget {
                   return GlassButtonGroup.icons(
                     useOwnLayer: true,
                     quality: quality,
-                    settings: EchoGlass.material(colors.surface),
+                    settings: EchoGlass.material(
+                      colors.surface,
+                      blurBackdrop: false,
+                    ),
                     borderRadius: 28,
                     itemPadding: EdgeInsets.zero,
                     items: [

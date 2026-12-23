@@ -28,6 +28,7 @@ class EchoTextField extends StatefulWidget {
     this.maxLines = 1,
     this.minLines,
     this.autofocus = false,
+    this.deferEditor = false,
     this.autofillHints,
     this.inputFormatters,
     this.onChanged,
@@ -55,6 +56,10 @@ class EchoTextField extends StatefulWidget {
   final int? maxLines;
   final int? minLines;
   final bool autofocus;
+
+  /// Keep the text and field geometry visible during a page entrance while
+  /// postponing the native editing, selection and IME machinery.
+  final bool deferEditor;
   final Iterable<String>? autofillHints;
   final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
@@ -170,6 +175,15 @@ class _EchoTextFieldState extends State<EchoTextField> {
           builder: (context, child) {
             final focused = _focusNode.hasFocus;
             final hasError = field.errorText != null;
+            final preview =
+                widget.deferEditor &&
+                !widget.obscureText &&
+                !widget.autofocus &&
+                widget.maxLines == 1 &&
+                !focused;
+            final textStyle = typography.body.copyWith(
+              color: widget.enabled ? colors.ink : colors.onDisabled,
+            );
             final borderColor = hasError
                 ? colors.error
                 : highContrast
@@ -255,40 +269,45 @@ class _EchoTextFieldState extends State<EchoTextField> {
                                   valueListenable: widget.controller,
                                   // 仅借用 Flutter 的原生文本选择、菜单和手势；
                                   // Echo 的可见轮廓仍由外层组件完整控制。
-                                  child: TextField(
-                                    controller: widget.controller,
-                                    focusNode: _focusNode,
-                                    decoration: null,
-                                    contextMenuBuilder: buildEchoEditingMenu,
-                                    style: typography.body.copyWith(
-                                      color: widget.enabled
-                                          ? colors.ink
-                                          : colors.onDisabled,
-                                    ),
-                                    cursorColor: colors.accent,
-                                    keyboardType: widget.keyboardType,
-                                    textInputAction: widget.textInputAction,
-                                    textCapitalization:
-                                        widget.textCapitalization,
-                                    maxLines: widget.maxLines,
-                                    minLines: widget.minLines,
-                                    autofocus: widget.autofocus,
-                                    enabled: widget.enabled,
-                                    readOnly: !widget.enabled,
-                                    showCursor: widget.enabled ? null : false,
-                                    obscureText: widget.obscureText,
-                                    autocorrect: widget.autocorrect,
-                                    enableSuggestions: widget.enableSuggestions,
-                                    enableInteractiveSelection: widget.enabled,
-                                    autofillHints: widget.autofillHints,
-                                    inputFormatters: widget.inputFormatters,
-                                    onChanged: widget.onChanged,
-                                    onSubmitted: widget.onSubmitted,
-                                    keyboardAppearance:
-                                        MediaQuery.platformBrightnessOf(
-                                          context,
+                                  child: preview
+                                      ? null
+                                      : TextField(
+                                          controller: widget.controller,
+                                          focusNode: _focusNode,
+                                          decoration: null,
+                                          contextMenuBuilder:
+                                              buildEchoEditingMenu,
+                                          style: textStyle,
+                                          cursorColor: colors.accent,
+                                          keyboardType: widget.keyboardType,
+                                          textInputAction:
+                                              widget.textInputAction,
+                                          textCapitalization:
+                                              widget.textCapitalization,
+                                          maxLines: widget.maxLines,
+                                          minLines: widget.minLines,
+                                          autofocus: widget.autofocus,
+                                          enabled: widget.enabled,
+                                          readOnly: !widget.enabled,
+                                          showCursor: widget.enabled
+                                              ? null
+                                              : false,
+                                          obscureText: widget.obscureText,
+                                          autocorrect: widget.autocorrect,
+                                          enableSuggestions:
+                                              widget.enableSuggestions,
+                                          enableInteractiveSelection:
+                                              widget.enabled,
+                                          autofillHints: widget.autofillHints,
+                                          inputFormatters:
+                                              widget.inputFormatters,
+                                          onChanged: widget.onChanged,
+                                          onSubmitted: widget.onSubmitted,
+                                          keyboardAppearance:
+                                              MediaQuery.platformBrightnessOf(
+                                                context,
+                                              ),
                                         ),
-                                  ),
                                   builder: (context, value, editor) {
                                     return Stack(
                                       alignment:
@@ -307,7 +326,14 @@ class _EchoTextFieldState extends State<EchoTextField> {
                                               ),
                                             ),
                                           ),
-                                        editor!,
+                                        editor ??
+                                            Text(
+                                              value.text,
+                                              style: textStyle,
+                                              maxLines: 1,
+                                              softWrap: false,
+                                              overflow: TextOverflow.clip,
+                                            ),
                                       ],
                                     );
                                   },

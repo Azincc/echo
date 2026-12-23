@@ -173,15 +173,14 @@ final allAlbumsProvider = FutureProvider.autoDispose<List<Album>>((ref) async {
   final libraryId = ref.watch(activeLibraryProvider)?.id;
   if (repository == null || libraryId == null || libraryId.isEmpty) return [];
 
-  return _fetchWithCacheFallback(
+  return _loadCatalog<Album>(
     ref: ref,
     label: 'allAlbums',
-    fetch: () =>
+    fetch: (_) =>
         repository.getAlbumList(type: 'alphabeticalByName', size: 2000),
     cacheWrite: (albums) => cache.cacheAllAlbums(libraryId, albums),
     cacheRead: () => cache.getAllAlbums(libraryId),
     failedProvider: allAlbumsLoadFailedProvider,
-    emptyValue: [],
   );
 });
 
@@ -215,12 +214,32 @@ final allSongsProvider = FutureProvider.autoDispose<List<Song>>((ref) async {
   final libraryId = ref.watch(activeLibraryProvider)?.id;
   if (repository == null || libraryId == null || libraryId.isEmpty) return [];
 
+  return _loadCatalog<Song>(
+    ref: ref,
+    label: 'allSongs',
+    fetch: (isCancelled) => repository.getAllSongs(isCancelled: isCancelled),
+    cacheWrite: (songs) => cache.cacheAllSongs(libraryId, songs),
+    cacheRead: () => cache.getAllSongs(libraryId),
+    failedProvider: allSongsLoadFailedProvider,
+  );
+});
+
+// A valid remote catalog is immediately usable. Writing the offline copy
+// must not hold up the first grid or turn a disk error into a network error.
+Future<List<T>> _loadCatalog<T>({
+  required Ref ref,
+  required String label,
+  required Future<List<T>> Function(bool Function() isCancelled) fetch,
+  required Future<void> Function(List<T>) cacheWrite,
+  required Future<List<T>?> Function() cacheRead,
+  required StateProvider<bool> failedProvider,
+}) async {
   var disposed = false;
   ref.onDispose(() => disposed = true);
   try {
     await ref.read(ensureActiveAddressProvider)();
     if (disposed) return [];
-    final songs = await repository.getAllSongs(isCancelled: () => disposed);
+    final items = await fetch(() => disposed);
     if (disposed) return [];
 
     // 短时间返回列表时复用同一份快照；切库、收藏及编辑仍会触发失效。
@@ -229,18 +248,18 @@ final allSongsProvider = FutureProvider.autoDispose<List<Song>>((ref) async {
     ref.onCancel(() => expiry = Timer(const Duration(minutes: 2), link.close));
     ref.onResume(() => expiry?.cancel());
     ref.onDispose(() => expiry?.cancel());
-    ref.read(allSongsLoadFailedProvider.notifier).state = false;
-    unawaited(cache.cacheAllSongs(libraryId, songs));
-    return songs;
+    ref.read(failedProvider.notifier).state = false;
+    unawaited(cacheWrite(items));
+    return items;
   } catch (e) {
     if (disposed) return [];
-    Logger.warnWithTag(_musicLogTag, 'allSongs remote load failed', e);
-    final cached = await cache.getAllSongs(libraryId);
+    Logger.warnWithTag(_musicLogTag, '$label remote load failed', e);
+    final cached = await cacheRead();
     if (disposed) return [];
-    ref.read(allSongsLoadFailedProvider.notifier).state = cached == null;
+    ref.read(failedProvider.notifier).state = cached == null;
     return cached ?? [];
   }
-});
+}
 
 /// 所有歌手 Provider
 final allArtistsProvider = FutureProvider.autoDispose<List<Artist>>((

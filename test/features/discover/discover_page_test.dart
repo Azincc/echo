@@ -711,6 +711,26 @@ void main() {
       ];
       expect(tags.toSet(), hasLength(3));
       final album = shared.single;
+      for (final shelf in [
+        'discover-recent-spotlight',
+        'discover-newest-rail',
+        'discover-frequent-shelf',
+      ]) {
+        final cover = find.descendant(
+          of: find.byKey(Key(shelf)),
+          matching: find.byType(Hero),
+        );
+        await tester.ensureVisible(cover);
+        await tester.longPress(cover);
+        await tester.pumpAndSettle();
+        expect(find.text('收藏专辑'), findsOneWidget, reason: shelf);
+        expect(find.byType(AlbumDetailPage), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      await tester.ensureVisible(
+        find.byKey(const Key('discover-recent-spotlight')),
+      );
       await tester.tap(
         find.bySemanticsLabel(
           '最近播放，专辑 ${album.name}，${album.artist}，${album.songCount} 首歌曲',

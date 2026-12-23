@@ -16,6 +16,7 @@ import '../../../widgets/song_list_item.dart';
 import '../../library/pages/album_detail_page.dart';
 import '../../library/pages/artist_detail_page.dart';
 import '../../library/pages/playlist_detail_page.dart';
+import '../../library/widgets/album_options_sheet.dart';
 import '../../library/widgets/library_collection_components.dart';
 import '../../player/widgets/song_options_sheet.dart';
 
@@ -324,6 +325,11 @@ class _SearchResultsListState extends ConsumerState<SearchResultsList> {
           album: album,
           heroTag: tag,
           contentPadding: padding,
+          onLongPress: () {
+            FocusScope.of(context).unfocus();
+            widget.onSelected();
+            showAlbumOptionsSheet(context: context, ref: ref, album: album);
+          },
           onPressed: () => _open(
             AlbumDetailPage(
               albumId: album.id,

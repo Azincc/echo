@@ -7,7 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassButtonGroup, GlassButtonGroupItem;
+    show GlassBackdropGroup, GlassButtonGroup, GlassButtonGroupItem;
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/song.dart';
@@ -30,27 +30,47 @@ import '../widgets/synced_lyrics_view.dart';
 
 /// A single normalized coordinate drives both gesture directions, the stage
 /// surface, and the shell. A reverse during push starts at the painted value.
-class FullPlayerRoute extends PageRouteBuilder<void> {
+///
+/// The stage handles its own shared elements. A PageRoute asks HeroController
+/// to lay it out offstage at zero, leaving the dock empty for the first frame.
+class FullPlayerRoute extends ModalRoute<void> {
   FullPlayerRoute({
     required Duration duration,
     this.initialExpansion = 0,
     this.depth,
     this.measureOrigin,
+    this.panelKey,
   }) : origin = measureOrigin?.call(),
-       super(
-         pageBuilder: (_, _, _) =>
-             const HeroMode(enabled: false, child: FullPlayerPage()),
-         transitionDuration: duration,
-         reverseTransitionDuration: duration,
-       );
+       transitionDuration = duration;
 
   static const _interactiveAt = .92;
 
-  // Keep the atmosphere paused until the last sheet has finished leaving.
   @override
-  bool canTransitionTo(TransitionRoute<dynamic> nextRoute) =>
-      nextRoute is PopupRoute || super.canTransitionTo(nextRoute);
+  final Duration transitionDuration;
 
+  @override
+  bool get opaque => true;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => HeroMode(enabled: false, child: FullPlayerPage._routed(this));
+
+  final GlobalKey? panelKey;
   final double initialExpansion;
   final PlayerDepthController? depth;
   final ValueGetter<Rect?>? measureOrigin;
@@ -233,33 +253,41 @@ class FullPlayerRoute extends PageRouteBuilder<void> {
 
 /// Echo's immersive now-playing scene.
 class FullPlayerPage extends ConsumerStatefulWidget {
-  const FullPlayerPage({super.key});
+  const FullPlayerPage({super.key}) : _route = null;
+  const FullPlayerPage._routed(this._route);
+
+  // Only the atmosphere needs to observe isCurrent when a sheet covers us.
+  // Passing the route keeps the entire player out of that dependency.
+  final FullPlayerRoute? _route;
 
   /// Render the actual transport in the dock overlay, without pushing a route
   /// or fetching lyrics and refreshing metadata on a canceled gesture.
-  static Widget preview({
+  static Widget Function(Rect, double) previewBuilder({
     required Song song,
     required EchoMediaVisuals visuals,
     required bool playing,
-    required Rect origin,
-    required double progress,
-  }) => PlayerStage(
-    preview: true,
-    song: song,
-    visuals: visuals,
-    playing: playing,
-    origin: origin,
-    progress: progress,
-    header: _PlayerTopBar(
+    required GlobalKey panelKey,
+  }) {
+    final header = _PlayerTopBar(
       song: song,
       onClose: _ignore,
       onOpenActions: _ignore,
       onOpenSleepTimer: _ignore,
-    ),
-    actions: _TrackActions(song: song, onOpenActions: _ignore),
-    controls: (compact, visible) =>
-        _StageControls(compact: compact, visibleHeight: visible),
-  );
+    );
+    final actions = _TrackActions(song: song, onOpenActions: _ignore);
+    final controls = _StageControls.builder(panelKey: panelKey);
+    return (origin, progress) => PlayerStage(
+      preview: true,
+      song: song,
+      visuals: visuals,
+      playing: playing,
+      origin: origin,
+      progress: progress,
+      header: header,
+      actions: actions,
+      controls: controls,
+    );
+  }
 
   static void _ignore() {}
 
@@ -281,7 +309,6 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
   @override
   void initState() {
     super.initState();
-    ref.read(playerProvider.notifier).refreshCurrentSongWhenOnline();
     _lyricsController = AnimationController(
       vsync: this,
       duration: EchoMotion.standard.state,
@@ -295,9 +322,27 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     );
   }
 
+  Animation<double>? _entrance;
+  bool _refreshed = false;
+
+  void _refreshAfterEntrance(AnimationStatus status) {
+    if (status != AnimationStatus.completed || _refreshed) return;
+    _refreshed = true;
+    _entrance?.removeStatusListener(_refreshAfterEntrance);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget._route?.isActive == false) return;
+      ref.read(playerProvider.notifier).refreshCurrentSongWhenOnline();
+    });
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_refreshed && _entrance == null) {
+      _entrance = widget._route?.animation ?? kAlwaysCompleteAnimation;
+      _entrance!.addStatusListener(_refreshAfterEntrance);
+      _refreshAfterEntrance(_entrance!.status);
+    }
     final motion = context.echoMotion;
     final stateDuration = motion.resolve(context, motion.state);
     _lyricsController.duration = stateDuration;
@@ -309,6 +354,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
   @override
   void dispose() {
+    _entrance?.removeStatusListener(_refreshAfterEntrance);
     _lyricsProgress.dispose();
     _lyricsController.dispose();
     super.dispose();
@@ -318,7 +364,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     if (_isClosingRoute || !mounted) return;
     _isClosingRoute = true;
     final navigator = Navigator.of(context);
-    final route = ModalRoute.of(context);
+    final route = widget._route ?? ModalRoute.of(context);
     var didPop = false;
 
     try {
@@ -371,8 +417,8 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
   }
 
   Widget _dismissSurface(Widget child) {
-    final route = ModalRoute.of(context);
-    if (route is! FullPlayerRoute) return child;
+    final route = widget._route;
+    if (route == null) return child;
     return _FullPlayerDismissSurface(
       route: route,
       onDistanceChanged: (distance) => _dismissDistance = distance,
@@ -416,6 +462,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
             SongOptionsExtraAction(
               icon: AppIcons.tune,
               title: '歌词时间校准',
+              opensRoute: true,
               onPressed: () => showLyricCalibrationSheet(
                 context: context,
                 timingKey: timingKey,
@@ -425,6 +472,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
           SongOptionsExtraAction(
             icon: AppIcons.timer,
             title: '睡眠定时器',
+            opensRoute: true,
             onPressed: _openSleepTimer,
           ),
         ],
@@ -506,10 +554,38 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     final visuals = ref.watch(
       themedPlayerVisualsProvider(Theme.of(context).brightness),
     );
-    final modal = ModalRoute.of(context);
-    final route = modal is FullPlayerRoute ? modal : null;
+    final route = widget._route;
     final expansion = route?.animation ?? kAlwaysCompleteAnimation;
     final playing = ref.watch(playerProvider.select((s) => s.isPlaying));
+    // The spring only updates geometry. Keep the glass and Riverpod
+    // subscriptions stable across ticks, including the reverse gesture.
+    final lyricHint = IgnorePointer(
+      ignoring: _showLyrics,
+      child: FadeTransition(
+        opacity: ReverseAnimation(_lyricsProgress),
+        child: _LyricPreview(onTap: _toggleLyrics),
+      ),
+    );
+    final header = _dismissSurface(
+      _PlayerTopBar(
+        song: currentSong,
+        onClose: _closeToMini,
+        onOpenActions: () => _showSongActions(currentSong),
+        onOpenSleepTimer: _openSleepTimer,
+      ),
+    );
+    final actions = _TrackActions(
+      song: currentSong,
+      onOpenActions: () => _showSongActions(currentSong),
+    );
+    final controls = _StageControls.builder(
+      panelKey: route?.panelKey,
+      showLyrics: _showLyrics,
+      onSkip: _skipTrack,
+      onToggleLyrics: _toggleLyrics,
+      onOpenQueue: () => unawaited(showPlayQueueSheet(context: context)),
+      onOpenSleepTimer: _openSleepTimer,
+    );
     return PlayerPaletteTransition(
       visuals: visuals,
       role: EchoMediaSurfaceRole.stage,
@@ -535,37 +611,13 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
                   playing: playing,
                   origin: route?.origin,
                   direction: _trackDirection,
-                  lyricHint: IgnorePointer(
-                    ignoring: _showLyrics,
-                    child: FadeTransition(
-                      opacity: ReverseAnimation(_lyricsProgress),
-                      child: _LyricPreview(onTap: _toggleLyrics),
-                    ),
-                  ),
-                  header: _dismissSurface(
-                    _PlayerTopBar(
-                      song: currentSong,
-                      onClose: _closeToMini,
-                      onOpenActions: () => _showSongActions(currentSong),
-                      onOpenSleepTimer: _openSleepTimer,
-                    ),
-                  ),
+                  lyricHint: lyricHint,
+                  header: header,
+                  holdHeader: route?._dragging ?? false,
                   artwork: (size, growth, radius) =>
                       _buildMediaStage(currentSong, size, growth, radius),
-                  actions: _TrackActions(
-                    song: currentSong,
-                    onOpenActions: () => _showSongActions(currentSong),
-                  ),
-                  controls: (compact, visible) => _StageControls(
-                    visibleHeight: visible,
-                    compact: compact,
-                    showLyrics: _showLyrics,
-                    onSkip: _skipTrack,
-                    onToggleLyrics: _toggleLyrics,
-                    onOpenQueue: () =>
-                        unawaited(showPlayQueueSheet(context: context)),
-                    onOpenSleepTimer: _openSleepTimer,
-                  ),
+                  actions: actions,
+                  controls: controls,
                 ),
               );
             },
@@ -641,22 +693,48 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
 class _StageControls extends StatelessWidget {
   const _StageControls({
+    super.key,
     required this.visibleHeight,
     required this.compact,
-    this.onSkip,
-    this.showLyrics = false,
-    this.onToggleLyrics = FullPlayerPage._ignore,
-    this.onOpenQueue = FullPlayerPage._ignore,
-    this.onOpenSleepTimer = FullPlayerPage._ignore,
+    required this.transport,
+    required this.utility,
   });
 
   final double visibleHeight;
   final bool compact;
-  final bool showLyrics;
-  final Future<void> Function(int direction)? onSkip;
-  final VoidCallback onToggleLyrics;
-  final VoidCallback onOpenQueue;
-  final VoidCallback onOpenSleepTimer;
+  final Widget transport;
+  final Widget utility;
+
+  static Widget Function(bool, double) builder({
+    GlobalKey? panelKey,
+    Future<void> Function(int direction)? onSkip,
+    bool showLyrics = false,
+    VoidCallback onToggleLyrics = FullPlayerPage._ignore,
+    VoidCallback onOpenQueue = FullPlayerPage._ignore,
+    VoidCallback onOpenSleepTimer = FullPlayerPage._ignore,
+  }) {
+    const transportKey = ValueKey('full_player_transport_controls');
+    final regular = PlaybackControls(key: transportKey, onSkip: onSkip);
+    final small = PlaybackControls(
+      key: transportKey,
+      compact: true,
+      onSkip: onSkip,
+    );
+    final utility = _PlayerUtilityBar(
+      key: const ValueKey('full_player_utility_bar'),
+      showLyrics: showLyrics,
+      onOpenSleepTimer: onOpenSleepTimer,
+      onToggleLyrics: onToggleLyrics,
+      onOpenQueue: onOpenQueue,
+    );
+    return (compact, visible) => _StageControls(
+      key: panelKey,
+      visibleHeight: visible,
+      compact: compact,
+      transport: compact ? small : regular,
+      utility: utility,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -683,33 +761,22 @@ class _StageControls extends StatelessWidget {
       );
     }
 
-    return Column(
-      key: const ValueKey<String>('full_player_control_panel'),
-      children: <Widget>[
-        reveal(32, const ProgressBar()),
-        SizedBox(height: gap),
-        reveal(
-          PlayerStage.progressHeight +
-              gap +
-              PlayerStage.transportHeight(compact),
-          PlaybackControls(
-            key: const ValueKey<String>('full_player_transport_controls'),
-            compact: compact,
-            onSkip: onSkip,
+    return GlassBackdropGroup(
+      child: Column(
+        key: const ValueKey<String>('full_player_control_panel'),
+        children: <Widget>[
+          reveal(32, const ProgressBar()),
+          SizedBox(height: gap),
+          reveal(
+            PlayerStage.progressHeight +
+                gap +
+                PlayerStage.transportHeight(compact),
+            transport,
           ),
-        ),
-        SizedBox(height: gap),
-        reveal(
-          PlayerStage.controlHeight(compact) - 3,
-          _PlayerUtilityBar(
-            key: const ValueKey<String>('full_player_utility_bar'),
-            showLyrics: showLyrics,
-            onOpenSleepTimer: onOpenSleepTimer,
-            onToggleLyrics: onToggleLyrics,
-            onOpenQueue: onOpenQueue,
-          ),
-        ),
-      ],
+          SizedBox(height: gap),
+          reveal(PlayerStage.controlHeight(compact) - 3, utility),
+        ],
+      ),
     );
   }
 }
@@ -1337,6 +1404,9 @@ class PlaybackControls extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!Visibility.of(context)) {
+      return SizedBox(height: PlayerStage.transportHeight(compact));
+    }
     final state = ref.watch(
       playerProvider.select(
         (state) => (
@@ -1420,6 +1490,9 @@ class _PlayerUtilityBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!Visibility.of(context)) {
+      return const SizedBox(height: PlayerStage.utilityHeight);
+    }
     final state = ref.watch(
       playerProvider.select(
         (state) => (

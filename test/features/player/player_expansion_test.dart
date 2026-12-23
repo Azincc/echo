@@ -241,6 +241,53 @@ void main() {
     expect(state.position.pixels, 384);
   });
 
+  testWidgets('a tap paints the stage at the mini player on the first frame', (
+    tester,
+  ) async {
+    await pumpPlayer(tester);
+    final home = tester.getRect(find.byKey(const Key('mini-player-surface')));
+    final flight = find.byKey(const ValueKey('player-background-flight'));
+    await tester.tap(track);
+    await tester.pump();
+    // A PageRoute laid out by HeroController can exist without painting.
+    expect(flight, findsOneWidget);
+    expect(tester.getRect(flight), rectMoreOrLessEquals(home));
+    expect(ModalRoute.of(tester.element(flight))!.offstage, isFalse);
+    expect(
+      find.ancestor(
+        of: flight,
+        matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0),
+      ),
+      findsNothing,
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.getRect(flight).top, lessThan(home.top));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(track.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('revealing the lyric hint keeps the mounted controls', (
+    tester,
+  ) async {
+    await pumpPlayer(tester);
+    final buttons = find.byKey(const Key('full_player_transport_controls'));
+    await tester.tap(track);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 65));
+    final transport = tester.element(buttons);
+    await tester.pump(const Duration(milliseconds: 95));
+    expect(tester.element(buttons), same(transport));
+    await tester.pumpAndSettle();
+    expect(tester.element(buttons), same(transport));
+    await tester.tap(find.bySemanticsLabel('收起播放器'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(tester.element(buttons), same(transport));
+    await tester.pumpAndSettle();
+    expect(track.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('a diagonal skip never replaces the mini player with a preview', (
     tester,
   ) async {
@@ -414,6 +461,7 @@ void main() {
       );
       final before = tester.getRect(surface);
       final buttons = tester.getRect(transport);
+      final mountedTransport = tester.element(transport);
       final visibility = tester.widget<FadeTransition>(fade).opacity.value;
       expect(visibility, inExclusiveRange(.4, 1));
       expect(buttons.center.dy, lessThan(before.bottom));
@@ -431,6 +479,7 @@ void main() {
       expect(preview, findsNothing);
       expect(tester.getRect(surface), before);
       expect(tester.getRect(transport), buttons);
+      expect(tester.element(transport), same(mountedTransport));
       expect(
         tester.widget<FadeTransition>(fade).opacity.value,
         closeTo(visibility, .001),

@@ -127,17 +127,21 @@ class _AlbumOptionsSheet extends ConsumerWidget {
             EchoActionRow(
               icon: AppIcons.playlistAdd,
               title: '添加到歌单',
-              onPressed: () => _closeAndRun(context, () async {
-                final songs = await _loadAlbumSongs();
-                if (songs == null || songs.isEmpty || !hostContext.mounted) {
-                  return;
-                }
+              onPressed: () => openAfterEchoSheet(
+                context,
+                hostContext,
+                () async {
+                  final songs = await _loadAlbumSongs();
+                  if (songs == null || songs.isEmpty || !hostContext.mounted) {
+                    return;
+                  }
 
-                await showAddToPlaylistSheet(
-                  context: hostContext,
-                  songs: songs,
-                );
-              }),
+                  await showAddToPlaylistSheet(
+                    context: hostContext,
+                    songs: songs,
+                  );
+                },
+              ),
             ),
           ],
         ),
@@ -177,6 +181,7 @@ class _AlbumOptionsSheet extends ConsumerWidget {
     hostRef.invalidate(allAlbumsProvider);
     hostRef.invalidate(recentAlbumsProvider);
     hostRef.invalidate(frequentAlbumsProvider);
+    hostRef.invalidate(newestAlbumsProvider);
     hostRef.invalidate(albumDetailProvider(album.id));
     final artistId = album.artistId;
     if (artistId != null && artistId.trim().isNotEmpty) {
@@ -185,6 +190,7 @@ class _AlbumOptionsSheet extends ConsumerWidget {
   }
 
   void _closeAndRun(BuildContext sheetContext, Future<void> Function() action) {
+    if (ModalRoute.isCurrentOf(sheetContext) != true) return;
     Navigator.of(sheetContext).pop();
     Future<void>.microtask(() async {
       if (!hostContext.mounted) return;

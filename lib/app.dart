@@ -283,12 +283,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       // StatefulShellRoute 为主要导航结构
       StatefulShellRoute(
         navigatorContainerBuilder: buildEchoBranchContainer,
-        builder: (context, state, navigationShell) {
-          return MainScaffold(
+        pageBuilder: (context, state, navigationShell) => _echoRoutePage(
+          state,
+          MainScaffold(
             navigationShell: navigationShell,
             branchNavigatorKeys: _branchNavigatorKeys,
-          );
-        },
+          ),
+        ),
         branches: [
           // Tab 1: 音乐流
           StatefulShellBranch(

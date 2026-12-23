@@ -9,15 +9,24 @@ class PinyinUtils {
   static String getFirstChar(String str) {
     if (str.isEmpty) return '#';
 
-    String pinyin = PinyinUtils.getPinyin(str);
-    if (pinyin.isEmpty) return '#';
-
-    String firstChar = pinyin.substring(0, 1).toUpperCase();
-    if (RegExp('[A-Z]').hasMatch(firstChar)) {
-      return firstChar;
-    } else {
-      return '#';
+    var initial = str[0];
+    if (lp.ChineseHelper.isChinese(initial)) {
+      // Only the first word determines the index. Preserve the library's
+      // phrase lookup for polyphones such as 重庆, without transliterating
+      // the remainder of every album or artist name.
+      final text = lp.ChineseHelper.convertToSimplifiedChinese(str);
+      final phrase = lp.PinyinHelper.convertToMultiPinyin(
+        text,
+        '',
+        lp.PinyinFormat.WITHOUT_TONE,
+      );
+      final pinyin = phrase?.pinyin ?? getPinyin(text[0]);
+      if (pinyin.isEmpty) return '#';
+      initial = pinyin[0];
     }
+    final letter = initial.toUpperCase();
+    final code = letter.codeUnitAt(0);
+    return code >= 65 && code <= 90 ? letter : '#';
   }
 
   /// 获取字符串的拼音

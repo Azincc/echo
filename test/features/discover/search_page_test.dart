@@ -753,6 +753,12 @@ void main() {
 
     final albumRow = find.bySemanticsLabel('专辑 夜航与一张标题很长的现场专辑，歌手乙与城市室内乐团');
     await tester.ensureVisible(albumRow);
+    await tester.longPress(albumRow);
+    await tester.pumpAndSettle();
+    expect(find.text('收藏专辑'), findsOneWidget);
+    expect(find.byType(AlbumDetailPage), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tester.tap(albumRow);
     await tester.pumpAndSettle();
     expect(find.byType(AlbumDetailPage), findsOneWidget);

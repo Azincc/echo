@@ -44,7 +44,8 @@ class Album {
           : null,
       year: json['year'] as int?,
       genre: json['genre'] as String?,
-      starred: json['starred'] != null,
+      // Subsonic returns a timestamp, the local catalog stores a bool.
+      starred: json['starred'] != null && json['starred'] != false,
     );
   }
 

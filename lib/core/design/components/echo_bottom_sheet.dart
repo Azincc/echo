@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../theme/app_icons.dart';
@@ -63,6 +65,28 @@ Future<T?> showEchoBottomSheet<T>({
   return result;
 }
 
+/// Give the outgoing sheet its first frame before mounting a page. When
+/// switching sheets, let the first lens and its barrier leave entirely so
+/// neither backdrop samples the other one.
+Future<void> openAfterEchoSheet(
+  BuildContext sheetContext,
+  BuildContext hostContext,
+  FutureOr<void> Function() open, {
+  bool pushPage = false,
+}) async {
+  final sheet = ModalRoute.of(sheetContext);
+  if (sheet == null || !sheet.isCurrent || !hostContext.mounted) return;
+  final host = ModalRoute.of(hostContext);
+  Navigator.of(sheetContext).pop();
+  if (pushPage && sheet.reverseTransitionDuration != Duration.zero) {
+    await WidgetsBinding.instance.endOfFrame;
+  } else {
+    await sheet.completed;
+  }
+  if (!hostContext.mounted || host?.isCurrent == false) return;
+  await open();
+}
+
 /// Floating sheets sample the live route underneath using one optical layer.
 class EchoSheetSurface extends StatelessWidget {
   const EchoSheetSurface({super.key, required this.child});
@@ -78,7 +102,9 @@ class EchoSheetSurface extends StatelessWidget {
         kind: EchoGlassKind.sheet,
         radius: 28,
         clip: true,
-        child: child,
+        // Cache the static foreground while the lens samples its changing
+        // position. The backdrop itself must remain outside this boundary.
+        child: RepaintBoundary(child: child),
       ),
     );
   }

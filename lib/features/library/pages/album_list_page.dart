@@ -29,6 +29,10 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
   double _leadingEdge = 0;
   final _positions = ItemPositionsListener.create();
   final _currentTag = ValueNotifier('');
+  // ScrollablePositionedList lays out two extra screens even with a zero
+  // cache extent. Build those album covers after the first visible grid.
+  static const _cacheScreens = 3;
+  final _preparedScreens = ValueNotifier(1);
   List<Album>? _sourceAlbums;
   Map<String, List<Album>> _groups = {};
   List<String> _tags = const [];
@@ -46,7 +50,16 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
   void dispose() {
     _positions.itemPositions.removeListener(_updateCurrentTag);
     _currentTag.dispose();
+    _preparedScreens.dispose();
     super.dispose();
+  }
+
+  void _prepareNextScreen(Duration _) {
+    if (!mounted || _preparedScreens.value >= _cacheScreens) return;
+    _preparedScreens.value++;
+    if (_preparedScreens.value < _cacheScreens) {
+      WidgetsBinding.instance.addPostFrameCallback(_prepareNextScreen);
+    }
   }
 
   void _prepareRows(List<Album> albums, int columns) {
@@ -71,6 +84,9 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
         ));
       }
     }
+    if (_rows.isEmpty && rows.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(_prepareNextScreen);
+    }
     _rows = rows;
     _firstRowByTag = firstRowByTag;
   }
@@ -88,6 +104,7 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
   void _jumpToTag(String tag) {
     final index = _firstRowByTag[tag];
     if (index != null && _scrollController.isAttached) {
+      _preparedScreens.value = _cacheScreens;
       _scrollController.jumpTo(
         index: index,
         alignment: index == 0 ? 0 : _leadingEdge,
@@ -108,7 +125,14 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final albumsAsync = ref.watch(allAlbumsProvider);
+    // Start the fetch immediately. A network result must not replace the
+    // skeleton and lay out the grid in the middle of the page transition.
+    final entering = EchoPageRoute.isEntering(context);
+    final albumsAsync = ref.watch<AsyncValue<List<Album>>>(
+      entering
+          ? allAlbumsProvider.select((_) => const AsyncLoading<List<Album>>())
+          : allAlbumsProvider,
+    );
     final loadFailed = ref.watch(allAlbumsLoadFailedProvider);
     return VisibleRemoteRetryScope(
       debugLabel: 'album_list_page',
@@ -154,6 +178,17 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
                   child: EchoScrollBody(
                     builder: (context, view) {
                       _leadingEdge = view.alignment;
+                      // Each tile is at least as tall as its square cover,
+                      // even without an artist. Keep every visible row live.
+                      final rowExtent = math.max(
+                        1.0,
+                        (gridWidth + gap) / columns +
+                            context.echoSpacing.xs * 2,
+                      );
+                      final firstScreen = math.max(
+                        1,
+                        ((constraints.maxHeight - view.top) / rowExtent).ceil(),
+                      );
                       return ScrollablePositionedList.builder(
                         key: const ValueKey<String>('album-list-scroll'),
                         itemScrollController: _scrollController,
@@ -165,12 +200,27 @@ class _AlbumListPageState extends ConsumerState<AlbumListPage> {
                               context.echoSpacing.xxl +
                               context.echoShellBottomObstruction,
                         ),
-                        itemBuilder: (context, index) => _buildRow(
-                          context,
-                          _rows[index],
-                          columns,
-                          textScale >= 1.6,
-                        ),
+                        itemBuilder: (context, index) {
+                          final row = _buildRow(
+                            context,
+                            _rows[index],
+                            columns,
+                            textScale >= 1.6,
+                          );
+                          if (index < firstScreen ||
+                              _preparedScreens.value == _cacheScreens) {
+                            return row;
+                          }
+                          return ValueListenableBuilder<int>(
+                            valueListenable: _preparedScreens,
+                            child: row,
+                            builder: (_, screens, child) =>
+                                screens == _cacheScreens ||
+                                    index < firstScreen * screens
+                                ? child!
+                                : SizedBox(height: rowExtent),
+                          );
+                        },
                       );
                     },
                   ),

@@ -91,6 +91,15 @@ class EchoListeningCanvas extends StatelessWidget {
   final double strength;
   final Color background;
 
+  /// Prepare and retain just the active thumbnail's 64px texture. It reuses
+  /// the displayed frame, without requesting artwork or rebuilding the dock
+  /// when the texture becomes available.
+  static void prepare(WidgetRef ref, Object heroTag, String? artwork) {
+    final source = artwork?.trim();
+    if (source == null || source.isEmpty) return;
+    ref.watch(_textureProvider((heroTag, source)).future);
+  }
+
   @override
   Widget build(BuildContext context) {
     final source = artwork?.trim();

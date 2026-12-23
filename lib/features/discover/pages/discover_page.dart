@@ -17,6 +17,7 @@ import '../../../widgets/server_connection_pill.dart';
 import '../../../widgets/visible_remote_retry_scope.dart';
 import '../../library/pages/album_detail_page.dart';
 import '../../library/pages/library_page.dart';
+import '../../library/widgets/album_options_sheet.dart';
 import '../../library/widgets/library_assets_section.dart';
 import '../../library/widgets/library_collection_components.dart';
 import '../../settings/pages/app_settings_page.dart';
@@ -53,9 +54,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   @override
   Widget build(BuildContext context) {
-    final layout = ref.watch(homeLayoutProvider);
     final ready = !ref.watch(homeLayoutReadyProvider).isLoading;
     if (_editing case final entry?) {
+      final layout = ref.watch(homeLayoutProvider);
       return HomeInlineEditor(
         key: ObjectKey(layout),
         initial: layout,
@@ -68,13 +69,27 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         },
       );
     }
+    // Changing the recent segment must not rebuild every cached shelf or
+    // replace the segmented control while its thumb is still moving.
+    ref.watch(
+      homeLayoutProvider.select(
+        (layout) => (
+          layout.order,
+          layout.hidden,
+          layout.libraryMerged,
+          layout.displays,
+        ),
+      ),
+    );
+    final layout = ref.read(homeLayoutProvider);
     final sections = ready ? layout.visibleSections : const <HomeSection>[];
     final pins = ref.watch(currentHomePinsProvider);
     final inset = context.echoSpacing.xs;
     final gutter = context.echoPageHorizontalPadding - inset;
     final mix = ref.watch(mixChoiceProvider);
     bool local(HomeSection section) =>
-        (section == HomeSection.recentAlbums && layout.recentSongs) ||
+        (section == HomeSection.recentAlbums &&
+            ref.read(homeLayoutProvider).recentSongs) ||
         (section == HomeSection.randomSongs && mix.kind != MixKind.random);
 
     Future<void> refresh() async {
@@ -156,7 +171,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                               ? 0
                               : inset,
                         ).copyWith(bottom: context.echoSpacing.xl),
-                        child: local(section)
+                        child:
+                            section == HomeSection.recentAlbums ||
+                                local(section)
                             ? _sectionContent(context, section, layout)
                             : _buildSection(context, section, layout),
                       ),
@@ -182,7 +199,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   FutureProvider<Object?>? _discoverySource(HomeSection section) =>
       switch (section) {
-        HomeSection.recentAlbums => recentAlbumsProvider,
         HomeSection.randomSongs => randomSongsProvider,
         HomeSection.newestAlbums => newestAlbumsProvider,
         HomeSection.frequentAlbums => frequentAlbumsProvider,
@@ -191,15 +207,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   Refreshable<Future<Object?>>? _source(HomeSection section) =>
       switch (section) {
+        HomeSection.recentAlbums => recentAlbumsProvider.future,
         HomeSection.favorites => starredProvider.future,
         HomeSection.playlists => playlistsProvider.future,
         _ => _discoverySource(section)?.future,
       };
 
   bool _failed(HomeSection section, WidgetRef ref) => switch (section) {
-    HomeSection.recentAlbums =>
-      ref.read(recentAlbumsLoadFailedProvider) ||
-          ref.read(recentAlbumsProvider).hasError,
     HomeSection.randomSongs =>
       ref.read(randomSongsLoadFailedProvider) ||
           ref.read(randomSongsProvider).hasError,
@@ -247,10 +261,22 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final Widget content;
     switch (section) {
       case HomeSection.recentAlbums:
-        return _RecentSection(
-          songs: layout.recentSongs,
-          display: displayFor(layout.feedFor(section)!),
-          preview: preview,
+        if (preview) {
+          return _RecentSection(
+            songs: layout.recentSongs,
+            display: previewDisplay,
+            preview: true,
+          );
+        }
+        return Consumer(
+          builder: (_, ref, _) {
+            final recent = ref.watch(homeLayoutProvider);
+            return _RecentSection(
+              songs: recent.recentSongs,
+              display: recent.displayFor(recent.feedFor(section)!),
+              preview: false,
+            );
+          },
         );
       case HomeSection.newestAlbums:
         header = const EchoSectionHeader(title: '最近入库');
@@ -384,7 +410,7 @@ class _RecentSection extends ConsumerWidget {
         if (!songs)
           Padding(
             padding: gutter,
-            child: RecentAlbumsSection(display: display),
+            child: RecentAlbumsSection(display: display, preview: preview),
           )
         else
           history.whenEchoContent(
@@ -711,15 +737,20 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
 }
 
 class RecentAlbumsSection extends ConsumerWidget {
-  const RecentAlbumsSection({super.key, required this.display});
+  const RecentAlbumsSection({
+    super.key,
+    required this.display,
+    this.preview = false,
+  });
 
   final HomeDisplay display;
+  final bool preview;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final albumsAsync = ref.watch(recentAlbumsProvider);
     final loadFailed = ref.watch(recentAlbumsLoadFailedProvider);
-    return _AlbumAsyncSection(
+    final content = _AlbumAsyncSection(
       albumsAsync: albumsAsync,
       loadFailed: loadFailed,
       emptyTitle: '暂无最近播放',
@@ -728,6 +759,15 @@ class RecentAlbumsSection extends ConsumerWidget {
       onRetry: () => ref.invalidate(recentAlbumsProvider),
       section: HomeSection.recentAlbums,
       display: display,
+    );
+    if (preview) return content;
+    return VisibleRemoteRetryScope(
+      branchIndex: discoverBranchIndex,
+      debugLabel: HomeSection.recentAlbums.name,
+      isLoading: albumsAsync.isLoading,
+      shouldRetry: (_) => loadFailed || albumsAsync.hasError,
+      onRetry: (ref) => ref.invalidate(recentAlbumsProvider),
+      child: content,
     );
   }
 }
@@ -776,7 +816,7 @@ class NewestAlbumsSection extends ConsumerWidget {
   }
 }
 
-class _AlbumAsyncSection extends StatelessWidget {
+class _AlbumAsyncSection extends ConsumerWidget {
   const _AlbumAsyncSection({
     required this.albumsAsync,
     required this.loadFailed,
@@ -798,7 +838,11 @@ class _AlbumAsyncSection extends StatelessWidget {
   final HomeDisplay display;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    void showOptions(Album album) {
+      showAlbumOptionsSheet(context: context, ref: ref, album: album);
+    }
+
     return albumsAsync.whenEchoContent(
       skipLoadingOnRefresh: albumsAsync.valueOrNull?.isNotEmpty == true,
       data: (items) {
@@ -817,11 +861,13 @@ class _AlbumAsyncSection extends StatelessWidget {
             sectionLabel: section.label,
             heroTagFor: _coverTag,
             onAlbumPressed: (album) => _openAlbum(context, album),
+            onAlbumLongPress: showOptions,
           ),
           HomeStyle.shelf => DiscoverFrequentAlbumShelf(
             albums: albums,
             heroTagFor: _coverTag,
             onAlbumPressed: (album) => _openAlbum(context, album),
+            onAlbumLongPress: showOptions,
           ),
           HomeStyle.grid => CoverGrid(
             children: [
@@ -830,6 +876,7 @@ class _AlbumAsyncSection extends StatelessWidget {
                   album: album,
                   heroTag: _coverTag(album),
                   onPressed: () => _openAlbum(context, album),
+                  onLongPress: () => showOptions(album),
                   allowFullText:
                       MediaQuery.textScalerOf(context).scale(1) > 1.3,
                 ),
@@ -839,6 +886,7 @@ class _AlbumAsyncSection extends StatelessWidget {
             albums: albums,
             heroTagFor: _coverTag,
             onAlbumPressed: (album) => _openAlbum(context, album),
+            onAlbumLongPress: showOptions,
           ),
         };
       },

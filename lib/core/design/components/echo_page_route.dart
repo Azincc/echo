@@ -16,7 +16,8 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
     required super.builder,
     super.settings,
     super.fullscreenDialog,
-  }) : transitionDuration = context.echoMotion.resolve(
+  }) : _android = Theme.of(context).platform == TargetPlatform.android,
+       transitionDuration = context.echoMotion.resolve(
          context,
          context.echoMotion.scene,
        ),
@@ -29,10 +30,19 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
   final Duration transitionDuration;
 
   final Duration _reverseDuration;
+  final bool _android;
 
   @override
   Duration get reverseTransitionDuration =>
       _releasedPageTransform == null ? _reverseDuration : transitionDuration;
+
+  // The route controller is authoritative even on the Hero layout frame,
+  // when ModalRoute.animation temporarily reports a completed animation.
+  bool _entered = false;
+
+  static bool isEntering(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_EchoEntrance>()?.entering ??
+      false;
 
   bool _hasArtworkFlight = false;
   Matrix4? _releasedPageTransform;
@@ -48,11 +58,14 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
   ValueListenable<TickerModeData>? _tickerModeNotifier;
   Animation<double>? _parentSecondaryAnimation;
 
-  // Keep Android's commit fade on the outgoing page while the Navigator
-  // runs the confirmed pop (and its ordinary Hero flights).
+  // Android swaps the entire transition tree for predictive back. Only the
+  // route handling that gesture should switch. In particular, dragging the
+  // player must not reparent the library underneath it. Cupertino gestures
+  // are driven by the Navigator rather than handleStartBackGesture.
   @override
-  bool get popGestureInProgress =>
-      _releasedPageTransform != null || super.popGestureInProgress;
+  bool get popGestureInProgress => _android
+      ? _holdsUserGesture || _releasedPageTransform != null
+      : super.popGestureInProgress;
 
   void _attachBackGestureGuards() {
     if (_backGestureObserver == null) {
@@ -442,8 +455,12 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
             (parent.isCurrent && !parent.willHandlePopInternally));
   }
 
+  // Echo pages already keep their own cover transition mounted below.
+  // Delegating a second wrapper at the first nonzero frame would move the
+  // previous page's GlobalKey and rebuild its entire inherited subtree.
   @override
-  DelegatedTransitionBuilder get delegatedTransition => _coveredPageTransition;
+  DelegatedTransitionBuilder? get delegatedTransition =>
+      _android ? null : _coveredPageTransition;
 
   @override
   Widget buildTransitions(
@@ -452,6 +469,9 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    // Once revealed, keep the content intact through interactive backs,
+    // canceled pops and later pushes.
+    if (controller!.isCompleted) _entered = true;
     // Delay the Android fade until the previous page's labels are gone.
     // Interactive back and iOS keep the platform's exact gesture progress.
     final entering =
@@ -469,7 +489,10 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
         animation,
         secondaryAnimation,
         allowSnapshotting,
-        child,
+        _EchoEntrance(
+          entering: !_entered && transitionDuration != Duration.zero,
+          child: child,
+        ),
       ),
     );
   }
@@ -544,6 +567,16 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
       ),
     );
   }
+}
+
+class _EchoEntrance extends InheritedWidget {
+  const _EchoEntrance({required this.entering, required super.child});
+
+  final bool entering;
+
+  @override
+  bool updateShouldNotify(_EchoEntrance oldWidget) =>
+      entering != oldWidget.entering;
 }
 
 /// Declarative counterpart used by GoRouter page builders.

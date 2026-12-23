@@ -58,6 +58,7 @@ void main() {
         genre: '流行',
       );
 
+      final pendingDetail = Completer<AlbumDetail>();
       await tester.pumpWidget(
         ProviderScope(
           overrides: <Override>[
@@ -68,9 +69,9 @@ void main() {
               EmptyLibraryRepository(),
             ),
             connectivityMonitorProvider.overrideWithValue(connectivityMonitor),
-            albumDetailProvider(album.id).overrideWith(
-              (ref) async => AlbumDetail(album: album, songs: songs),
-            ),
+            albumDetailProvider(
+              album.id,
+            ).overrideWith((ref) => pendingDetail.future),
           ],
           child: MaterialApp(
             theme: AppTheme.light(),
@@ -79,14 +80,26 @@ void main() {
                 size: Size(390, 844),
                 padding: EdgeInsets.only(top: 44, bottom: 34),
               ),
-              child: AlbumDetailPage(albumId: album.id),
+              child: AlbumDetailPage(
+                albumId: album.id,
+                initialSong: songs.first,
+              ),
             ),
           ),
         ),
       );
+      await tester.pump();
+      final initialCover = tester.getRect(find.byType(MediaDetailArtwork));
+      expect(initialCover.shortestSide, 112);
+      expect(find.text(album.name), findsOneWidget);
+      expect(find.text('0 首'), findsNothing);
+      expect(find.text('0:00'), findsNothing);
+      expect(find.byType(MediaDetailLoadingSliver), findsOneWidget);
+      pendingDetail.complete(AlbumDetail(album: album, songs: songs));
       await tester.pumpAndSettle();
 
-      expect(tester.getSize(find.byType(MediaDetailArtwork)).shortestSide, 112);
+      expect(tester.getRect(find.byType(MediaDetailArtwork)), initialCover);
+      expect(find.text('5 首'), findsOneWidget);
 
       final thirdTrack = find.ancestor(
         of: find.text('第 3 首歌曲'),

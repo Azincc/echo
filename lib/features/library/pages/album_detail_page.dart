@@ -6,6 +6,7 @@ import '../../../core/design/echo_design.dart';
 import '../../../core/utils/toast_notifier.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/song.dart';
+import '../../../data/repositories/music_repository.dart' show AlbumDetail;
 import '../../../providers/auth_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/music_provider.dart';
@@ -20,16 +21,27 @@ import '../widgets/album_options_sheet.dart';
 import '../widgets/media_detail_components.dart';
 import '../widgets/media_detail_scaffold.dart';
 
+// The track supplies a display identity while loading. Statistics and
+// album actions always come from the album itself.
+typedef _AlbumHeading = ({
+  String name,
+  String? artist,
+  String? coverArt,
+  Album? album,
+});
+
 class AlbumDetailPage extends ConsumerStatefulWidget {
   const AlbumDetailPage({
     super.key,
     required this.albumId,
     this.initialAlbum,
+    this.initialSong,
     this.heroTag,
   });
 
   final String albumId;
   final Album? initialAlbum;
+  final Song? initialSong;
   final Object? heroTag;
 
   @override
@@ -39,14 +51,42 @@ class AlbumDetailPage extends ConsumerStatefulWidget {
 class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
   SongSortOption _sortOption = SongSortOption.defaultOrder;
 
+  _AlbumHeading? _heading(Album? album, bool loading) {
+    final source = album ?? (loading ? widget.initialAlbum : null);
+    if (source != null) {
+      return (
+        name: source.name,
+        artist: source.artist,
+        coverArt: source.coverArt,
+        album: source,
+      );
+    }
+    final song = widget.initialSong;
+    if (!loading || song == null || song.albumId != widget.albumId) return null;
+    final name = song.album?.trim();
+    if (name == null || name.isEmpty) return null;
+    return (
+      name: name,
+      artist: song.artist,
+      coverArt: song.coverArt,
+      album: null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final detailAsync = ref.watch(albumDetailProvider(widget.albumId));
+    final provider = albumDetailProvider(widget.albumId);
+    // Keep the same header and Hero target until the flight has landed.
+    // The provider still requests the tracks on the very first frame.
+    final detailAsync = ref.watch<AsyncValue<AlbumDetail?>>(
+      EchoPageRoute.isEntering(context)
+          ? provider.select((_) => const AsyncLoading<AlbumDetail?>())
+          : provider,
+    );
     final loadFailed = ref.watch(albumDetailLoadFailedProvider(widget.albumId));
     final detail = detailAsync.valueOrNull;
     final currentAlbum = detail?.album;
-    final album =
-        currentAlbum ?? (detailAsync.isLoading ? widget.initialAlbum : null);
+    final heading = _heading(currentAlbum, detailAsync.isLoading);
 
     return VisibleRemoteRetryScope(
       debugLabel: 'album_detail_page',
@@ -56,8 +96,8 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
       onRetry: (ref) => ref.invalidate(albumDetailProvider(widget.albumId)),
       child: MediaDetailScaffold(
         category: '专辑',
-        name: album?.name,
-        loadingView: album == null && detailAsync.isLoading
+        name: heading?.name,
+        loadingView: heading == null && detailAsync.isLoading
             ? const MediaDetailLoadingView()
             : null,
         actions: <Widget>[
@@ -79,7 +119,7 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
           ),
         ],
         bodyBuilder: (titleKey) {
-          if (album == null) {
+          if (heading == null) {
             return loadFailed || detailAsync.hasError
                 ? EchoErrorState(
                     title: '专辑加载失败',
@@ -104,7 +144,7 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                 songs,
                 startIndex: index,
                 albumQueue: albumQueue,
-                sourceLabel: '专辑 · ${album.name}',
+                sourceLabel: '专辑 · ${heading.name}',
               );
           final compact =
               MediaQuery.sizeOf(context).width < context.echoBreakpoints.medium;
@@ -118,19 +158,19 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                     SliverToBoxAdapter(child: SizedBox(height: view.top)),
                     SliverToBoxAdapter(
                       child: _AlbumIdentityHeader(
-                        album: album,
+                        heading: heading,
                         songCount: detail == null
-                            ? album.songCount
+                            ? heading.album?.songCount
                             : songs.length,
                         titleKey: titleKey,
                         heroTag: widget.heroTag,
                         onPlay: songs.isEmpty ? null : () => playFrom(0),
                         onToggleStarred: detail == null
                             ? null
-                            : () => _toggleStarred(album),
-                        onDownload: songs.isEmpty
+                            : () => _toggleStarred(detail.album),
+                        onDownload: detail == null || songs.isEmpty
                             ? null
-                            : () => _downloadAlbum(album, songs),
+                            : () => _downloadAlbum(detail.album, songs),
                       ),
                     ),
                     if (detail == null)
@@ -158,7 +198,7 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                             trailing: albumQueue && songs.length > 1
                                 ? _lastHeardTrack(
                                     ref,
-                                    albumId: album.id,
+                                    albumId: detail.album.id,
                                     songs: songs,
                                     onPlay: playFrom,
                                   )
@@ -319,7 +359,7 @@ Widget? _lastHeardTrack(
 
 class _AlbumIdentityHeader extends StatelessWidget {
   const _AlbumIdentityHeader({
-    required this.album,
+    required this.heading,
     required this.songCount,
     required this.titleKey,
     required this.onPlay,
@@ -328,9 +368,9 @@ class _AlbumIdentityHeader extends StatelessWidget {
     required this.onDownload,
   });
 
-  final Album album;
+  final _AlbumHeading heading;
   final Object? heroTag;
-  final int songCount;
+  final int? songCount;
   final Key titleKey;
   final VoidCallback? onPlay;
   final VoidCallback? onToggleStarred;
@@ -338,13 +378,14 @@ class _AlbumIdentityHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final starred = heading.album?.starred ?? false;
     final actions = EchoMediaActions(
       playLabel: '播放全部',
       onPlay: onPlay,
       secondaryActions: [
         EchoMediaAction.favorite(
-          label: album.starred ? '取消收藏专辑' : '收藏专辑',
-          selected: album.starred,
+          label: starred ? '取消收藏专辑' : '收藏专辑',
+          selected: starred,
           onPressed: onToggleStarred,
         ),
         EchoMediaAction(
@@ -355,7 +396,7 @@ class _AlbumIdentityHeader extends StatelessWidget {
       ],
     );
     return MediaDetailHeaderSurface(
-      coverArtId: album.coverArt,
+      coverArtId: heading.coverArt,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxWidth < context.echoBreakpoints.medium;
@@ -371,8 +412,8 @@ class _AlbumIdentityHeader extends StatelessWidget {
             final artwork = SizedBox.square(
               dimension: 112,
               child: MediaDetailArtwork(
-                coverArtId: album.coverArt,
-                semanticLabel: '${album.name} 封面',
+                coverArtId: heading.coverArt,
+                semanticLabel: '${heading.name} 封面',
                 heroTag: heroTag,
                 requestSize: 480,
               ),
@@ -386,7 +427,7 @@ class _AlbumIdentityHeader extends StatelessWidget {
                   Center(child: artwork),
                   SizedBox(height: context.echoSpacing.sm),
                   _AlbumInformation(
-                    album: album,
+                    heading: heading,
                     songCount: songCount,
                     titleKey: titleKey,
                     compact: true,
@@ -405,14 +446,14 @@ class _AlbumIdentityHeader extends StatelessWidget {
             child: AspectRatio(
               aspectRatio: 1,
               child: MediaDetailArtwork(
-                coverArtId: album.coverArt,
-                semanticLabel: '${album.name} 封面',
+                coverArtId: heading.coverArt,
+                semanticLabel: '${heading.name} 封面',
                 heroTag: heroTag,
               ),
             ),
           );
           final information = _AlbumInformation(
-            album: album,
+            heading: heading,
             songCount: songCount,
             titleKey: titleKey,
             actions: actions,
@@ -446,28 +487,29 @@ class _AlbumIdentityHeader extends StatelessWidget {
 
 class _AlbumInformation extends StatelessWidget {
   const _AlbumInformation({
-    required this.album,
+    required this.heading,
     required this.songCount,
     required this.titleKey,
     this.actions,
     this.compact = false,
   });
 
-  final Album album;
-  final int songCount;
+  final _AlbumHeading heading;
+  final int? songCount;
   final Key titleKey;
   final Widget? actions;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final artist = album.artist?.trim();
+    final artist = heading.artist?.trim();
+    final album = heading.album;
     final showFullText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final metadata = <String>[
-      if (album.year != null) '${album.year}',
-      if (album.genre?.trim().isNotEmpty == true) album.genre!.trim(),
-      '$songCount 首',
-      album.durationString,
+      if (album?.year case final year?) '$year',
+      if (album?.genre?.trim() case final genre? when genre.isNotEmpty) genre,
+      if (songCount != null) '$songCount 首',
+      if (album != null) album.durationString,
     ];
 
     return Column(
@@ -477,7 +519,7 @@ class _AlbumInformation extends StatelessWidget {
           key: titleKey,
           header: true,
           child: Text(
-            album.name,
+            heading.name,
             maxLines: compact && !showFullText ? 2 : null,
             overflow: compact && !showFullText
                 ? TextOverflow.ellipsis
@@ -513,6 +555,7 @@ class _AlbumInformation extends StatelessWidget {
           spacing: context.echoSpacing.xs,
           runSpacing: context.echoSpacing.xxs,
           children: <Widget>[
+            if (album == null) const EchoSkeleton.line(width: 100, height: 18),
             for (final item in metadata)
               Text(
                 item,

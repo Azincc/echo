@@ -31,11 +31,13 @@ class SongOptionsExtraAction {
     required this.title,
     required this.onPressed,
     this.isDestructive = false,
+    this.opensRoute = false,
   });
 
   final IconData icon;
   final String title;
   final bool isDestructive;
+  final bool opensRoute;
   final FutureOr<void> Function() onPressed;
 }
 
@@ -147,7 +149,9 @@ class _SongOptionsSheet extends ConsumerWidget {
             title: action.title,
             destructive: action.isDestructive,
             onPressed: () => unawaited(
-              _closeAndRun(context, () async => action.onPressed()),
+              action.opensRoute
+                  ? openAfterEchoSheet(context, hostContext, action.onPressed)
+                  : _closeAndRun(context, () async => action.onPressed()),
             ),
           ),
         );
@@ -223,10 +227,11 @@ class _SongOptionsSheet extends ConsumerWidget {
           icon: AppIcons.playlistAdd,
           title: '添加到歌单',
           onPressed: () => unawaited(
-            _closeAndRun(context, () async {
-              if (!hostContext.mounted) return;
-              await showAddToPlaylistSheet(context: hostContext, songs: [song]);
-            }),
+            openAfterEchoSheet(
+              context,
+              hostContext,
+              () => showAddToPlaylistSheet(context: hostContext, songs: [song]),
+            ),
           ),
         ),
         _SongOptionRow(
@@ -270,7 +275,7 @@ class _SongOptionsSheet extends ConsumerWidget {
           onPressed: !canOpenArtist
               ? null
               : () => unawaited(
-                  _closeAndRun(context, () async {
+                  openAfterEchoSheet(context, hostContext, () async {
                     await Navigator.of(hostContext).push<void>(
                       EchoPageRoute<void>(
                         context: hostContext,
@@ -278,7 +283,7 @@ class _SongOptionsSheet extends ConsumerWidget {
                             ArtistDetailPage(artistId: song.artistId!),
                       ),
                     );
-                  }),
+                  }, pushPage: true),
                 ),
           onLongPress: () {
             Clipboard.setData(ClipboardData(text: artistName));
@@ -291,14 +296,17 @@ class _SongOptionsSheet extends ConsumerWidget {
           onPressed: !canOpenAlbum
               ? null
               : () => unawaited(
-                  _closeAndRun(context, () async {
+                  openAfterEchoSheet(context, hostContext, () async {
                     await Navigator.of(hostContext).push<void>(
                       EchoPageRoute<void>(
                         context: hostContext,
-                        builder: (_) => AlbumDetailPage(albumId: song.albumId!),
+                        builder: (_) => AlbumDetailPage(
+                          albumId: song.albumId!,
+                          initialSong: song,
+                        ),
                       ),
                     );
-                  }),
+                  }, pushPage: true),
                 ),
           onLongPress: () {
             Clipboard.setData(ClipboardData(text: albumName));
@@ -321,15 +329,14 @@ class _SongOptionsSheet extends ConsumerWidget {
                 'artistId="${(song.artistId ?? '').trim()}"',
               );
               unawaited(
-                _closeAndRun(context, () async {
-                  if (!hostContext.mounted) return;
+                openAfterEchoSheet(context, hostContext, () async {
                   await Navigator.of(hostContext).push<bool>(
                     EchoPageRoute<bool>(
                       context: hostContext,
                       builder: (_) => SongMetadataEditPage(song: song),
                     ),
                   );
-                }),
+                }, pushPage: true),
               );
             },
           ),
@@ -350,7 +357,9 @@ class _SongOptionsSheet extends ConsumerWidget {
             title: action.title,
             destructive: action.isDestructive,
             onPressed: () => unawaited(
-              _closeAndRun(context, () async => action.onPressed()),
+              action.opensRoute
+                  ? openAfterEchoSheet(context, hostContext, action.onPressed)
+                  : _closeAndRun(context, () async => action.onPressed()),
             ),
           ),
         );
@@ -466,8 +475,9 @@ class _SongOptionsSheet extends ConsumerWidget {
     final isArtist = type == ExploreSearchType.artist;
     void openActions() {
       unawaited(
-        _closeAndRun(
+        openAfterEchoSheet(
           sheetContext,
+          hostContext,
           () => showExploreMetadataActions(
             hostContext,
             name: name,
@@ -490,8 +500,8 @@ class _SongOptionsSheet extends ConsumerWidget {
     BuildContext sheetContext,
     Future<void> Function() action,
   ) async {
+    if (ModalRoute.isCurrentOf(sheetContext) != true) return;
     Navigator.of(sheetContext).pop();
-    await Future<void>.delayed(Duration.zero);
     if (!hostContext.mounted) return;
     await action();
   }

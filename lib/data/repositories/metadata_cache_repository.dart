@@ -14,7 +14,7 @@ import 'music_repository.dart';
 class MetadataCacheRepository {
   static const _tag = 'META_CACHE';
   static const String _prefix = 'metadata_cache_v1';
-  final _allSongsWrites = <String, Future<void>>{};
+  final _catalogWrites = <String, Future<void>>{};
 
   String _key(String libraryId, String scope) =>
       '${_prefix}_${libraryId}_$scope';
@@ -94,51 +94,58 @@ class MetadataCacheRepository {
     return list.map((e) => Album.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<void> cacheAllSongs(String libraryId, List<Song> songs) {
-    final previous = _allSongsWrites[libraryId] ?? Future<void>.value();
+  Future<void> cacheAllSongs(String libraryId, List<Song> songs) =>
+      _writeCatalog(libraryId, 'songs', songs);
+
+  Future<List<Song>?> getAllSongs(String libraryId) =>
+      _readCatalog(libraryId, 'songs', _decodeAllSongs);
+
+  Future<void> cacheAllAlbums(String libraryId, List<Album> albums) =>
+      _writeCatalog(libraryId, 'albums', albums);
+
+  Future<List<Album>?> getAllAlbums(String libraryId) =>
+      _readCatalog(libraryId, 'albums', _decodeAllAlbums);
+
+  // Encode away from the UI isolate. Serialize writes only for the same
+  // library and catalog, so a later refresh always wins.
+  Future<void> _writeCatalog(
+    String libraryId,
+    String field,
+    List<Object> items,
+  ) {
+    final key = _key(libraryId, 'all_$field');
+    final previous = _catalogWrites[key] ?? Future<void>.value();
     final write = previous.then((_) async {
       try {
-        final raw = await compute(_encodeAllSongs, songs);
+        final raw = await compute(_encodeCatalog, (field, items));
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_key(libraryId, 'all_songs'), raw);
+        await prefs.setString(key, raw);
       } catch (e) {
-        Logger.warnWithTag(_tag, 'failed to cache songs for $libraryId', e);
+        Logger.warnWithTag(_tag, 'failed to cache $field for $libraryId', e);
       }
     });
-    _allSongsWrites[libraryId] = write;
+    _catalogWrites[key] = write;
     return write.whenComplete(() {
-      if (identical(_allSongsWrites[libraryId], write)) {
-        _allSongsWrites.remove(libraryId);
-      }
+      if (identical(_catalogWrites[key], write)) _catalogWrites.remove(key);
     });
   }
 
-  Future<List<Song>?> getAllSongs(String libraryId) async {
+  Future<List<T>?> _readCatalog<T>(
+    String libraryId,
+    String field,
+    List<T>? Function(String) decode,
+  ) async {
+    final key = _key(libraryId, 'all_$field');
     try {
-      await _allSongsWrites[libraryId];
+      await _catalogWrites[key];
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_key(libraryId, 'all_songs'));
+      final raw = prefs.getString(key);
       if (raw == null || raw.isEmpty) return null;
-      return await compute(_decodeAllSongs, raw);
+      return await compute(decode, raw);
     } catch (e) {
-      Logger.warnWithTag(_tag, 'failed to read songs for $libraryId', e);
+      Logger.warnWithTag(_tag, 'failed to read $field for $libraryId', e);
       return null;
     }
-  }
-
-  Future<void> cacheAllAlbums(String libraryId, List<Album> albums) async {
-    await _saveMap(libraryId, 'all_albums', {
-      'albums': albums.map((e) => e.toJson()).toList(),
-      'cachedAt': DateTime.now().millisecondsSinceEpoch,
-    });
-  }
-
-  Future<List<Album>?> getAllAlbums(String libraryId) async {
-    final map = await _readMap(libraryId, 'all_albums');
-    if (map == null) return null;
-    final list = map['albums'] as List?;
-    if (list == null) return null;
-    return list.map((e) => Album.fromJson(e as Map<String, dynamic>)).toList();
   }
 
   Future<void> cacheAlbumDetail(String libraryId, AlbumDetail detail) async {
@@ -398,10 +405,16 @@ class MetadataCacheRepository {
   }
 }
 
-String _encodeAllSongs(List<Song> songs) => jsonEncode({
-  'songs': songs,
+String _encodeCatalog((String, List<Object>) catalog) => jsonEncode({
+  catalog.$1: catalog.$2,
   'cachedAt': DateTime.now().millisecondsSinceEpoch,
 });
+
+List<Album>? _decodeAllAlbums(String raw) {
+  final map = jsonDecode(raw) as Map<String, dynamic>;
+  final rows = map['albums'] as List?;
+  return rows?.cast<Map<String, dynamic>>().map(Album.fromJson).toList();
+}
 
 List<Song>? _decodeAllSongs(String raw) {
   final map = jsonDecode(raw) as Map<String, dynamic>;

@@ -8,6 +8,7 @@ import '../../../core/design/echo_design.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/palette_provider.dart';
 import '../../../providers/player_provider.dart';
+import '../../../widgets/echo_listening_canvas.dart';
 import '../pages/full_player_page.dart';
 import 'play_queue_sheet.dart';
 import 'player_cover_art.dart';
@@ -29,8 +30,17 @@ class MiniPlayer extends ConsumerStatefulWidget {
 }
 
 class _MiniPlayerState extends ConsumerState<MiniPlayer> {
-  FullPlayerRoute? _activeRoute;
-  bool get _inStage => _activeRoute != null;
+  final _activeRoute = ValueNotifier<FullPlayerRoute?>(null);
+
+  // A committed pull moves the live controls from the portal to the route.
+  // Never reuse a departing route's key for a subsequent gesture.
+  GlobalKey _panelKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _activeRoute.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,39 +75,44 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     final currentSong = playerState.currentSong;
     if (currentSong == null) return const SizedBox.shrink();
 
-    return IgnorePointer(
-      ignoring: _inStage,
-      child: Opacity(
-        opacity: _inStage ? 0 : 1,
-        child: MiniPlayerView(
+    if (EchoGlass.qualityOf(context) != null) {
+      EchoListeningCanvas.prepare(ref, playerCoverHeroTag, snapshot.artwork);
+    }
+    // The route only changes visibility. Keep the original dock controls
+    // and artwork out of the first and last animation frames' build work.
+    return ValueListenableBuilder<FullPlayerRoute?>(
+      valueListenable: _activeRoute,
+      builder: (_, route, child) => IgnorePointer(
+        ignoring: route != null,
+        child: Opacity(opacity: route == null ? 1 : 0, child: child),
+      ),
+      child: MiniPlayerView(
+        playerState: playerState,
+        mediaVisuals: visuals,
+        onOpenPlayer: () => _openFullPlayer(0),
+        onExpand: _openFullPlayer,
+        onTogglePlayPause: () =>
+            ref.read(playerProvider.notifier).togglePlayPause(),
+        onPrevious: () => ref.read(playerProvider.notifier).previous(),
+        onNext: () => ref.read(playerProvider.notifier).next(),
+        previewBuilder: FullPlayerPage.previewBuilder(
+          panelKey: _panelKey,
+          song: currentSong,
+          visuals: visuals,
+          playing: playerState.isPlaying,
+        ),
+        onOpenActions: () => _showPlayerActions(
+          context: context,
+          ref: ref,
           playerState: playerState,
-          mediaVisuals: visuals,
-          onOpenPlayer: () => _openFullPlayer(0),
-          onExpand: _openFullPlayer,
-          onTogglePlayPause: () =>
-              ref.read(playerProvider.notifier).togglePlayPause(),
-          onPrevious: () => ref.read(playerProvider.notifier).previous(),
-          onNext: () => ref.read(playerProvider.notifier).next(),
-          previewBuilder: (origin, progress) => FullPlayerPage.preview(
-            song: currentSong,
-            visuals: visuals,
-            playing: playerState.isPlaying,
-            origin: origin,
-            progress: progress,
-          ),
-          onOpenActions: () => _showPlayerActions(
-            context: context,
-            ref: ref,
-            playerState: playerState,
-            song: currentSong,
-          ),
+          song: currentSong,
         ),
       ),
     );
   }
 
   void _openFullPlayer(double progress) {
-    if (_inStage) return;
+    if (_activeRoute.value != null) return;
     final nav = Navigator.of(context);
     Rect? measure() {
       if (!mounted) return null;
@@ -119,16 +134,17 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     final route = FullPlayerRoute(
       duration: context.echoMotion.resolve(context, context.echoMotion.scene),
       initialExpansion: progress,
+      panelKey: progress > 0 ? _panelKey : null,
       measureOrigin: measure,
       depth: PlayerDepthScope.of(context),
     );
     void restoreMini() {
-      if (mounted && identical(_activeRoute, route)) {
-        setState(() => _activeRoute = null);
-      }
+      if (!mounted || !identical(_activeRoute.value, route)) return;
+      if (route.panelKey != null) setState(() => _panelKey = GlobalKey());
+      _activeRoute.value = null;
     }
 
-    setState(() => _activeRoute = route);
+    _activeRoute.value = route;
     unawaited(nav.push(route));
     route.animation?.addStatusListener((status) {
       if (status == AnimationStatus.dismissed) restoreMini();
@@ -147,6 +163,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
       BuildContext sheetContext,
       FutureOr<void> Function() action,
     ) {
+      if (ModalRoute.isCurrentOf(sheetContext) != true) return;
       Navigator.of(sheetContext).pop();
       Future<void>.microtask(() async {
         if (!context.mounted) return;
@@ -195,16 +212,18 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                 EchoActionRow(
                   icon: AppIcons.queue,
                   title: '查看播放队列',
-                  onPressed: () => closeThen(
+                  onPressed: () => openAfterEchoSheet(
                     sheetContext,
+                    context,
                     () => showPlayQueueSheet(context: context),
                   ),
                 ),
                 EchoActionRow(
                   icon: AppIcons.more,
                   title: '曲目操作',
-                  onPressed: () => closeThen(
+                  onPressed: () => openAfterEchoSheet(
                     sheetContext,
+                    context,
                     () => showSongOptionsSheet(context: context, song: song),
                   ),
                 ),

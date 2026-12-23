@@ -43,6 +43,18 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   late final TextEditingController _searchAlbumController;
   late final TextEditingController _searchArtistController;
 
+  // The summary and search values travel with the page. Attach the native
+  // search editors after the entrance, then each offscreen form group in
+  // order. Keep the fields mounted together for validation and traversal.
+  static const _sectionCount = 5;
+  final _sections = ValueNotifier<int>(0);
+  bool _deferred = false;
+  bool _started = false;
+
+  bool get _splitLayout =>
+      context.echoWindowClass == EchoWindowClass.expanded &&
+      MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+
   bool _isLoading = false;
   bool _isSearching = false;
   bool _hasSearched = false;
@@ -104,7 +116,32 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    if (!_splitLayout && EchoPageRoute.isEntering(context)) {
+      _deferred = true;
+      return;
+    }
+    _started = true;
+    if (_deferred) {
+      _attachNextSection();
+    } else {
+      _sections.value = _sectionCount;
+    }
+  }
+
+  void _attachNextSection() {
+    if (!mounted || _sections.value >= _sectionCount) return;
+    _sections.value++;
+    if (_sections.value < _sectionCount) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _attachNextSection());
+    }
+  }
+
+  @override
   void dispose() {
+    _sections.dispose();
     _titleController.dispose();
     _artistController.dispose();
     _albumController.dispose();
@@ -838,11 +875,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
             _selectedCandidateIndex! < response.candidates.length
         ? response.candidates[_selectedCandidateIndex!]
         : null;
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final splitLayout =
-        context.echoWindowClass == EchoWindowClass.expanded && textScale <= 1.3;
     final sourceColumn = _buildSourceColumn(response, selectedCandidate);
-    final editorColumn = _buildMetadataForm();
 
     return SafeArea(
       top: false,
@@ -865,13 +898,13 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
               key: _formKey,
               child: FocusTraversalGroup(
                 policy: OrderedTraversalPolicy(),
-                child: splitLayout
+                child: _splitLayout
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           SizedBox(width: 360, child: sourceColumn),
                           SizedBox(width: context.echoSpacing.xl),
-                          Expanded(child: editorColumn),
+                          Expanded(child: _buildMetadataForm()),
                         ],
                       )
                     : Column(
@@ -881,7 +914,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
                           SizedBox(height: context.echoSpacing.xl),
                           const EchoDivider(),
                           SizedBox(height: context.echoSpacing.xl),
-                          editorColumn,
+                          _buildMetadataForm(),
                         ],
                       ),
               ),
@@ -915,7 +948,12 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
           description: '单曲名称、专辑名称和艺术家可以任意组合。',
         ),
         SizedBox(height: context.echoSpacing.md),
-        _buildSearchControls(),
+        ValueListenableBuilder<int>(
+          valueListenable: _sections,
+          child: _buildSearchControls(),
+          builder: (_, count, child) =>
+              count == 0 ? _buildSearchControls(preview: true) : child!,
+        ),
         if (_isSearching ||
             _searchErrorText != null ||
             _hasSearched) ...<Widget>[
@@ -958,7 +996,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     );
   }
 
-  Widget _buildSearchControls() {
+  Widget _buildSearchControls({bool preview = false}) {
     final validationMessage = _searchValidationMessage;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1001,6 +1039,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.md),
         _buildSearchTextField(
+          preview: preview,
           controller: _searchTitleController,
           label: '单曲名称',
           icon: AppIcons.music,
@@ -1008,6 +1047,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.sm),
         _buildSearchTextField(
+          preview: preview,
           controller: _searchAlbumController,
           label: '专辑名称',
           icon: AppIcons.albumOutline,
@@ -1015,6 +1055,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.sm),
         _buildSearchTextField(
+          preview: preview,
           controller: _searchArtistController,
           label: '艺术家',
           icon: AppIcons.people,
@@ -1040,6 +1081,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   }
 
   Widget _buildSearchTextField({
+    required bool preview,
     required TextEditingController controller,
     required String label,
     required IconData icon,
@@ -1053,6 +1095,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
       leadingIcon: icon,
       helperText: helperText,
       enabled: selected && !_isSearching && !_isSubmitting,
+      deferEditor: preview,
       textInputAction: TextInputAction.search,
       onChanged: _handleSearchFieldChanged,
       onSubmitted: (_) {
@@ -1226,9 +1269,8 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   }
 
   Widget _buildMetadataForm() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
+    final sections = <List<Widget>>[
+      [
         const EchoSectionHeader(
           title: '最终提交内容',
           description: '这里显示的值将写入音频文件，标题与歌手为必填项。',
@@ -1267,6 +1309,8 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
           leadingIcon: AppIcons.people,
           textInputAction: TextInputAction.next,
         ),
+      ],
+      [
         SizedBox(height: context.echoSpacing.xl),
         const EchoDivider(),
         SizedBox(height: context.echoSpacing.xl),
@@ -1280,6 +1324,8 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
           leadingIcon: AppIcons.equalizer,
           textInputAction: TextInputAction.next,
         ),
+      ],
+      [
         SizedBox(height: context.echoSpacing.xl),
         const EchoDivider(),
         SizedBox(height: context.echoSpacing.xl),
@@ -1289,6 +1335,8 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.md),
         _buildCoverEditor(),
+      ],
+      [
         SizedBox(height: context.echoSpacing.xl),
         const EchoDivider(),
         SizedBox(height: context.echoSpacing.xl),
@@ -1330,6 +1378,17 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
           textInputAction: TextInputAction.newline,
         ),
       ],
+    ];
+    assert(sections.length + 1 == _sectionCount);
+    return ValueListenableBuilder<int>(
+      valueListenable: _sections,
+      builder: (_, count, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (count > 1)
+            for (final section in sections.take(count - 1)) ...section,
+        ],
+      ),
     );
   }
 
@@ -1432,7 +1491,11 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   Widget _buildSaveBar(BuildContext context) {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final canSubmit =
-        !_isLoading && !_isSearching && !_isSubmitting && _response != null;
+        !_isLoading &&
+        !_isSearching &&
+        !_isSubmitting &&
+        _response != null &&
+        _errorText == null;
     final statusText = _saveStatusText();
     final statusIcon = _isSearching || _isSubmitting
         ? AppIcons.timer
@@ -1448,12 +1511,15 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         : _isDirty
         ? context.echoColors.accent
         : context.echoColors.muted;
-    final saveButton = EchoButton.primary(
-      label: _isSubmitting ? '正在写入文件' : '应用到文件',
-      leadingIcon: _isSubmitting ? null : AppIcons.save,
-      expand: true,
-      enableHaptics: true,
-      onPressed: canSubmit ? _submit : null,
+    final saveButton = ValueListenableBuilder<int>(
+      valueListenable: _sections,
+      builder: (_, count, _) => EchoButton.primary(
+        label: _isSubmitting ? '正在写入文件' : '应用到文件',
+        leadingIcon: _isSubmitting ? null : AppIcons.save,
+        expand: true,
+        enableHaptics: true,
+        onPressed: canSubmit && count == _sectionCount ? _submit : null,
+      ),
     );
 
     return AnimatedPadding(

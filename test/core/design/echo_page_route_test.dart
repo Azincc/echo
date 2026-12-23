@@ -36,6 +36,59 @@ void main() {
   });
 
   testWidgets(
+    'Android keeps the covered shell mounted through other routes and drags',
+    (tester) async {
+      final key = GlobalKey<NavigatorState>();
+      var builds = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Navigator(
+            key: key,
+            pages: [
+              EchoTransitionPage<void>(
+                child: Builder(
+                  builder: (context) {
+                    builds++;
+                    return ColoredBox(color: Theme.of(context).canvasColor);
+                  },
+                ),
+              ),
+            ],
+            onDidRemovePage: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final initial = builds;
+      final nav = key.currentState!;
+      nav.push(
+        EchoPageRoute<void>(
+          context: nav.context,
+          builder: (_) => const Text('detail'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(builds, initial);
+
+      // Match the player's dismissal, which holds the Navigator gesture
+      // until the outgoing route's spring has settled.
+      nav.push(
+        RawDialogRoute<void>(pageBuilder: (_, _, _) => const Text('player')),
+      );
+      await tester.pumpAndSettle();
+      nav.didStartUserGesture();
+      nav.pop();
+      await tester.pumpAndSettle();
+      nav.didStopUserGesture();
+      await tester.pumpAndSettle();
+      expect(builds, initial);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'an edge swipe reveals the previous page and can be canceled or committed',
     (tester) async {
       final route = await _pushDetail(tester);

@@ -20,6 +20,7 @@ class PlayerStage extends StatelessWidget {
     required this.progress,
     required this.origin,
     this.preview = false,
+    this.holdHeader = false,
     this.header,
     this.actions,
     this.controls,
@@ -34,6 +35,7 @@ class PlayerStage extends StatelessWidget {
   final double progress;
   final Rect? origin;
   final bool preview;
+  final bool holdHeader;
   final Widget? header;
   final Widget? actions;
   final Widget Function(bool compact, double visibleHeight)? controls;
@@ -42,7 +44,7 @@ class PlayerStage extends StatelessWidget {
   final int direction;
 
   static const double _headerHeight = 56;
-  static const double _utilityHeight = 56;
+  static const double utilityHeight = 56;
   static const double actionSize = 48;
   // Four utility buttons and their two 6 dp insets in a folded dock.
   static const double _minimumPanelWidth = 4 * actionSize + 12;
@@ -57,7 +59,7 @@ class PlayerStage extends StatelessWidget {
       progressHeight +
       controlGap(compact) * 2 +
       transportHeight(compact) +
-      _utilityHeight;
+      utilityHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +227,10 @@ class PlayerStage extends StatelessWidget {
                 minWidth: actionWidth,
                 maxWidth: actionWidth,
                 alignment: AlignmentDirectional.centerEnd,
-                child: Opacity(opacity: actionsT, child: actions),
+                child: Opacity(
+                  opacity: actionsT,
+                  child: actionsT == 0 ? null : actions,
+                ),
               ),
             ),
           ],
@@ -258,7 +263,8 @@ class PlayerStage extends StatelessWidget {
           flightShuttleBuilder: playerBackgroundFlightShuttleBuilder,
           child: backdrop,
         ),
-        if (header != null)
+        // A fully faded header may still own the active dismiss gesture.
+        if (header != null && (holdHeader || headerOpacity > 0))
           Positioned(
             top: math.min(safe.top * chrome, y - _headerHeight),
             left: safe.left,
@@ -298,7 +304,10 @@ class PlayerStage extends StatelessWidget {
             height: 48,
             child: Opacity(opacity: headerOpacity, child: lyricHint),
           ),
+        // Inserting/removing the optional lyric line must not recycle the
+        // identity and the complete transport as another Positioned child.
         PositionedDirectional(
+          key: const ValueKey('player-stage-details'),
           start: wide ? labelStart : 0,
           end: wide ? labelEnd : 0,
           top: wide && stage ? top : labelTop,
@@ -314,10 +323,14 @@ class PlayerStage extends StatelessWidget {
                     ),
                     child: identity,
                   ),
-            panel: controls?.call(
-              compact,
-              stage ? panelHeight + 24 : visiblePanelHeight,
-            ),
+            // The panel is transparent below the start of its fade. Leave
+            // the first frame to the artwork and the mini-player glyphs.
+            panel: t <= .08
+                ? null
+                : controls?.call(
+                    compact,
+                    stage ? panelHeight + 24 : visiblePanelHeight,
+                  ),
             panelWidth: panelWidth,
             progress: t,
             panelHeight: panelHeight,

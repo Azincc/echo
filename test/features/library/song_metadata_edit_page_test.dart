@@ -152,6 +152,67 @@ TextEditingController _controllerFor(WidgetTester tester, String label) {
 
 void main() {
   testWidgets(
+    'phone editor opens from a sheet and only enables a complete form',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: Builder(
+                builder: (host) => TextButton(
+                  onPressed: () => showEchoBottomSheet<void>(
+                    context: host,
+                    builder: (sheet) => TextButton(
+                      onPressed: () =>
+                          openAfterEchoSheet(sheet, host, () async {
+                            await Navigator.of(host).push(
+                              EchoPageRoute<bool>(
+                                context: host,
+                                builder: (_) =>
+                                    SongMetadataEditPage(song: _song),
+                              ),
+                            );
+                          }, pushPage: true),
+                      child: const Text('编辑'),
+                    ),
+                  ),
+                  child: const Text('操作'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('编辑'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      await tester.pump(const Duration(milliseconds: 32));
+      EchoButton submit() => tester.widget<EchoButton>(
+        find.byWidgetPredicate((w) => w is EchoButton && w.label == '应用到文件'),
+      );
+      expect(find.text('当前歌曲元数据'), findsOneWidget);
+      expect(_echoField('歌词'), findsNothing);
+      expect(find.byType(EditableText), findsNothing);
+      expect(submit().onPressed, isNull);
+      final preview = tester.getSize(_echoField('单曲名称'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_echoField('单曲名称')), preview);
+      expect(_controllerFor(tester, '标题').text, _song.title);
+      expect(_echoField('歌词'), findsOneWidget);
+      expect(submit().onPressed, isNotNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('操作'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'opens from the local song model without calling candidate services',
     (tester) async {
       final client = _FakeEmbedServiceClient();

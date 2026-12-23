@@ -58,7 +58,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     if (_editing case final entry?) {
       final layout = ref.watch(homeLayoutProvider);
       return HomeInlineEditor(
-        key: ObjectKey(layout),
+        key: const ValueKey('home-inline-editor'),
         initial: layout,
         preview: (draft, section, display) =>
             _sectionContent(context, section, draft, previewDisplay: display),

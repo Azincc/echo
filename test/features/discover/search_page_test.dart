@@ -772,6 +772,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ArtistDetailPage), findsOneWidget);
   });
+
+  testWidgets(
+    'search editor and autofocus wait until EchoPageRoute entrance settles',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final player = _RecordingPlayerNotifier(PlayerState());
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            activeLibraryProvider.overrideWithValue(null),
+            embedServiceClientProvider.overrideWithValue(_NoExternalTracks()),
+            offlineDownloadJobsProvider.overrideWith(
+              (_) => const Stream.empty(),
+            ),
+            searchProvider.overrideWith((ref, query) async => result()),
+            playerProvider.overrideWith((ref) => player),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: Builder(
+                builder: (host) => TextButton(
+                  onPressed: () {
+                    Navigator.of(host).push(
+                      EchoPageRoute<void>(
+                        context: host,
+                        builder: (_) => const SearchPage(),
+                      ),
+                    );
+                  },
+                  child: const Text('去搜索'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('去搜索'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+
+      expect(find.byType(SearchPage), findsOneWidget);
+      expect(find.text('歌曲、专辑、歌手或歌单'), findsOneWidget);
+      expect(find.byType(EditableText), findsNothing);
+
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+
+      expect(find.byType(EditableText), findsOneWidget);
+      final editable = tester.widget<EditableText>(find.byType(EditableText));
+      expect(editable.focusNode.hasFocus, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _pumpSearchPage(

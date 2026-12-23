@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -44,13 +45,16 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   late final TextEditingController _searchArtistController;
 
   // Split the sheet handoff over the route's layout and reveal frames.
-  // The summary goes first, then a read-only search preview. Native editors
-  // attach in groups after the transition, in validation/traversal order.
+  // The summary goes first, then read-only search previews. Sections and
+  // single-line EditableText widgets mount at most one per frame afterward.
   static const _summaryOnly = -1;
-  static const _searchPreview = 0;
-  static const _sectionCount = 5;
+  static const _searchOnly = 0;
+  static const _sectionCount = 6;
+  static const _editorCount = 14;
   final _sections = ValueNotifier<int>(_summaryOnly);
+  final _editorStage = ValueNotifier<int>(0);
   bool _deferred = false;
+  bool _deferredEditors = false;
   bool _started = false;
 
   bool get _splitLayout =>
@@ -121,36 +125,62 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
-    if (!_splitLayout && EchoPageRoute.isEntering(context)) {
-      if (!_deferred) {
-        _deferred = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_started) _sections.value = _searchPreview;
-        });
+    if (EchoPageRoute.isEntering(context)) {
+      if (!_splitLayout) {
+        if (!_deferred) {
+          _deferred = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_started) _sections.value = _searchOnly;
+          });
+        }
+      } else if (!_deferredEditors) {
+        _deferredEditors = true;
+        _sections.value = _sectionCount;
       }
       return;
     }
     _started = true;
     if (_deferred) {
-      // An interrupted entrance can complete before the preview frame.
-      _sections.value = _searchPreview;
-      _attachNextSection();
+      // Schedule incremental attachment on quiet post-entrance frames instead
+      // of synchronously upgrading multiple TextFields on transition finish.
+      _sections.value = _searchOnly;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _advanceIncrementalMount(),
+      );
+    } else if (_deferredEditors) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _advanceIncrementalMount(),
+      );
     } else {
       _sections.value = _sectionCount;
+      _editorStage.value = _editorCount;
     }
   }
 
-  void _attachNextSection() {
-    if (!mounted || _sections.value >= _sectionCount) return;
-    _sections.value++;
+  void _advanceIncrementalMount() {
+    if (!mounted) return;
     if (_sections.value < _sectionCount) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _attachNextSection());
+      final nextSection = _sections.value + 1;
+      _sections.value = nextSection;
+      // Sections 5 and 6 mount multi-line TextFields directly, so leave
+      // _editorStage unchanged on those two frames to keep 1 editor per frame.
+      if (nextSection <= 4 && _editorStage.value < _editorCount) {
+        _editorStage.value++;
+      }
+    } else if (_editorStage.value < _editorCount) {
+      _editorStage.value++;
+    }
+    if (_sections.value < _sectionCount || _editorStage.value < _editorCount) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _advanceIncrementalMount(),
+      );
     }
   }
 
   @override
   void dispose() {
     _sections.dispose();
+    _editorStage.dispose();
     _titleController.dispose();
     _artistController.dispose();
     _albumController.dispose();
@@ -959,12 +989,9 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         SizedBox(height: context.echoSpacing.md),
         ValueListenableBuilder<int>(
           valueListenable: _sections,
-          child: _buildSearchControls(),
-          builder: (_, count, child) => switch (count) {
-            _summaryOnly => const SizedBox.shrink(),
-            _searchPreview => _buildSearchControls(preview: true),
-            _ => child!,
-          },
+          builder: (_, count, _) => count == _summaryOnly
+              ? const SizedBox.shrink()
+              : _buildSearchControls(),
         ),
         if (_isSearching ||
             _searchErrorText != null ||
@@ -1008,7 +1035,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     );
   }
 
-  Widget _buildSearchControls({bool preview = false}) {
+  Widget _buildSearchControls() {
     final validationMessage = _searchValidationMessage;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1051,7 +1078,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.md),
         _buildSearchTextField(
-          preview: preview,
+          slot: 0,
           controller: _searchTitleController,
           label: '单曲名称',
           icon: AppIcons.music,
@@ -1059,7 +1086,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.sm),
         _buildSearchTextField(
-          preview: preview,
+          slot: 1,
           controller: _searchAlbumController,
           label: '专辑名称',
           icon: AppIcons.albumOutline,
@@ -1067,7 +1094,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.sm),
         _buildSearchTextField(
-          preview: preview,
+          slot: 2,
           controller: _searchArtistController,
           label: '艺术家',
           icon: AppIcons.people,
@@ -1093,7 +1120,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   }
 
   Widget _buildSearchTextField({
-    required bool preview,
+    required int slot,
     required TextEditingController controller,
     required String label,
     required IconData icon,
@@ -1101,20 +1128,24 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     String? helperText,
   }) {
     final selected = _searchDimensions.contains(dimension);
-    return EchoTextField(
-      controller: controller,
-      label: label,
-      leadingIcon: icon,
-      helperText: helperText,
-      enabled: selected && !_isSearching && !_isSubmitting,
-      deferEditor: preview,
-      textInputAction: TextInputAction.search,
-      onChanged: _handleSearchFieldChanged,
-      onSubmitted: (_) {
-        if (_searchValidationMessage == null && !_isSearching) {
-          _searchMetadata();
-        }
-      },
+    return _StagedEditorGate(
+      stage: _editorStage,
+      slot: slot,
+      builder: (_, deferEditor) => EchoTextField(
+        controller: controller,
+        label: label,
+        leadingIcon: icon,
+        helperText: helperText,
+        enabled: selected && !_isSearching && !_isSubmitting,
+        deferEditor: deferEditor,
+        textInputAction: TextInputAction.search,
+        onChanged: _handleSearchFieldChanged,
+        onSubmitted: (_) {
+          if (_searchValidationMessage == null && !_isSearching) {
+            _searchMetadata();
+          }
+        },
+      ),
     );
   }
 
@@ -1291,6 +1322,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         const _EditorGroupHeader(title: '歌曲身份', description: '确认歌曲、歌手与专辑归属。'),
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
+          editorSlot: 3,
           controller: _titleController,
           label: '标题',
           leadingIcon: AppIcons.music,
@@ -1300,6 +1332,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
+          editorSlot: 4,
           controller: _artistController,
           label: '歌手',
           leadingIcon: AppIcons.people,
@@ -1309,6 +1342,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
+          editorSlot: 5,
           controller: _albumController,
           label: '专辑',
           leadingIcon: AppIcons.albumOutline,
@@ -1316,6 +1350,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
+          editorSlot: 6,
           controller: _albumArtistController,
           label: '专辑歌手',
           leadingIcon: AppIcons.people,
@@ -1331,6 +1366,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         _buildNumberFields(),
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
+          editorSlot: 10,
           controller: _genreController,
           label: '流派',
           leadingIcon: AppIcons.equalizer,
@@ -1358,6 +1394,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
+          editorSlot: 12,
           controller: _composerController,
           label: '作曲',
           leadingIcon: AppIcons.editNote,
@@ -1365,11 +1402,14 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
+          editorSlot: 13,
           controller: _labelController,
           label: '厂牌',
           leadingIcon: AppIcons.bookmark,
           textInputAction: TextInputAction.next,
         ),
+      ],
+      [
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
           controller: _commentController,
@@ -1379,6 +1419,8 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
           maxLines: 4,
           textInputAction: TextInputAction.newline,
         ),
+      ],
+      [
         SizedBox(height: context.echoSpacing.md),
         _buildTextField(
           controller: _lyricsController,
@@ -1391,14 +1433,14 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         ),
       ],
     ];
-    assert(sections.length + 1 == _sectionCount);
+    assert(sections.length == _sectionCount);
     return ValueListenableBuilder<int>(
       valueListenable: _sections,
       builder: (_, count, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (count > 1)
-            for (final section in sections.take(count - 1)) ...section,
+          if (count > 0)
+            for (final section in sections.take(count)) ...section,
         ],
       ),
     );
@@ -1407,6 +1449,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   Widget _buildNumberFields() {
     final fields = <Widget>[
       _buildTextField(
+        editorSlot: 7,
         controller: _trackNumberController,
         label: '曲号',
         leadingIcon: AppIcons.queue,
@@ -1415,6 +1458,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         validator: _optionalNumberValidator,
       ),
       _buildTextField(
+        editorSlot: 8,
         controller: _discNumberController,
         label: '碟号',
         leadingIcon: AppIcons.albumOutline,
@@ -1423,6 +1467,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         validator: _optionalNumberValidator,
       ),
       _buildTextField(
+        editorSlot: 9,
         controller: _yearController,
         label: '年份',
         leadingIcon: AppIcons.time,
@@ -1465,6 +1510,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   Widget _buildCoverEditor() {
     final preview = _FinalCoverPreview(url: _coverUrlController.text.trim());
     final field = _buildTextField(
+      editorSlot: 11,
       controller: _coverUrlController,
       label: '封面 URL',
       leadingIcon: AppIcons.image,
@@ -1611,6 +1657,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   }
 
   Widget _buildTextField({
+    int? editorSlot,
     required TextEditingController controller,
     required String label,
     required IconData leadingIcon,
@@ -1622,12 +1669,13 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     int? minLines,
     int maxLines = 1,
   }) {
-    return EchoTextField(
+    Widget buildField(bool deferEditor) => EchoTextField(
       controller: controller,
       label: label,
       leadingIcon: leadingIcon,
       helperText: helperText,
       enabled: !_isSubmitting,
+      deferEditor: deferEditor,
       keyboardType: keyboardType,
       validator: validator,
       onChanged: onChanged ?? _handleFieldChanged,
@@ -1644,7 +1692,63 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
               }
             },
     );
+    if (editorSlot == null || maxLines != 1) return buildField(false);
+    return _StagedEditorGate(
+      stage: _editorStage,
+      slot: editorSlot,
+      builder: (_, deferEditor) => buildField(deferEditor),
+    );
   }
+}
+
+class _StagedEditorGate extends StatefulWidget {
+  const _StagedEditorGate({
+    required this.stage,
+    required this.slot,
+    required this.builder,
+  });
+
+  final ValueListenable<int> stage;
+  final int slot;
+  final Widget Function(BuildContext context, bool deferEditor) builder;
+
+  @override
+  State<_StagedEditorGate> createState() => _StagedEditorGateState();
+}
+
+class _StagedEditorGateState extends State<_StagedEditorGate> {
+  late bool _active = widget.stage.value > widget.slot;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_active) widget.stage.addListener(_handleStage);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StagedEditorGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stage != widget.stage || oldWidget.slot != widget.slot) {
+      oldWidget.stage.removeListener(_handleStage);
+      _active = widget.stage.value > widget.slot;
+      if (!_active) widget.stage.addListener(_handleStage);
+    }
+  }
+
+  void _handleStage() {
+    if (_active || widget.stage.value <= widget.slot) return;
+    widget.stage.removeListener(_handleStage);
+    if (mounted) setState(() => _active = true);
+  }
+
+  @override
+  void dispose() {
+    widget.stage.removeListener(_handleStage);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, !_active);
 }
 
 class _SearchDimensionToggle extends StatelessWidget {

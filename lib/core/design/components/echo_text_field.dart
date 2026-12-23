@@ -77,8 +77,28 @@ class _EchoTextFieldState extends State<EchoTextField> {
       GlobalKey<FormFieldState<String>>();
   FocusNode? _ownedFocusNode;
   late String _resetValue;
+  bool _editorActivated = false;
+  bool _pendingAutoFocus = false;
 
   FocusNode get _focusNode => widget.focusNode ?? _ownedFocusNode!;
+
+  void _activateEditor({bool requestFocus = false}) {
+    if (!widget.enabled) return;
+    if (_editorActivated && !requestFocus) return;
+    setState(() {
+      _editorActivated = true;
+      if (requestFocus) _pendingAutoFocus = true;
+    });
+    if (requestFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _pendingAutoFocus = false;
+        if (widget.enabled && !_focusNode.hasFocus) {
+          _focusNode.requestFocus();
+        }
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -91,6 +111,11 @@ class _EchoTextFieldState extends State<EchoTextField> {
   @override
   void didUpdateWidget(covariant EchoTextField oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!oldWidget.deferEditor && widget.deferEditor) {
+      _editorActivated = false;
+    } else if (oldWidget.deferEditor && !widget.deferEditor) {
+      _pendingAutoFocus = false;
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_syncFormValue);
       _resetValue = widget.controller.text;
@@ -147,7 +172,6 @@ class _EchoTextFieldState extends State<EchoTextField> {
     final colors = context.echoColors;
     final typography = context.echoTypography;
     final spacing = context.echoSpacing;
-    final motion = context.echoMotion;
     final search = widget.isSearch;
     final highContrast = MediaQuery.highContrastOf(context);
     final hint = widget.hintText ?? (search ? widget.label : null);
@@ -177,6 +201,7 @@ class _EchoTextFieldState extends State<EchoTextField> {
             final hasError = field.errorText != null;
             final preview =
                 widget.deferEditor &&
+                !_editorActivated &&
                 !widget.obscureText &&
                 !widget.autofocus &&
                 widget.maxLines == 1 &&
@@ -204,150 +229,190 @@ class _EchoTextFieldState extends State<EchoTextField> {
                   : SystemMouseCursors.basic,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: widget.enabled ? _focusNode.requestFocus : null,
+                onTap: widget.enabled
+                    ? () => preview
+                          ? _activateEditor(requestFocus: true)
+                          : _focusNode.requestFocus()
+                    : null,
                 excludeFromSemantics: true,
-                child: AnimatedContainer(
-                  duration: motion.resolve(context, motion.state),
-                  curve: motion.easeOut,
+                child: ConstrainedBox(
                   constraints: BoxConstraints(
                     minHeight: context.echoInteraction.inputHeight,
                   ),
-                  padding: const EdgeInsets.all(1),
-                  decoration: BoxDecoration(
-                    color: search ? Colors.transparent : background,
-                    borderRadius: radius,
-                  ),
-                  foregroundDecoration: BoxDecoration(
-                    borderRadius: radius,
-                    border: Border.all(
-                      color: borderColor,
-                      width: hasError || highContrast || (focused && !search)
-                          ? 2
-                          : 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: search ? Colors.transparent : background,
+                      borderRadius: radius,
                     ),
-                  ),
-                  child: Focus(
-                    canRequestFocus: widget.enabled,
-                    descendantsAreFocusable: widget.enabled,
-                    child: Row(
-                      crossAxisAlignment: widget.maxLines == 1
-                          ? CrossAxisAlignment.center
-                          : CrossAxisAlignment.start,
-                      children: <Widget>[
-                        if (widget.leadingIcon != null) ...<Widget>[
-                          Padding(
-                            padding: EdgeInsetsDirectional.only(
-                              start: search ? spacing.md : spacing.sm,
-                              top: widget.maxLines == 1 ? 0 : spacing.sm,
-                            ),
-                            child: ExcludeSemantics(
-                              child: Icon(
-                                widget.leadingIcon,
-                                size: 20,
-                                color: focused ? colors.ink : colors.muted,
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: spacing.xs),
-                        ] else
-                          SizedBox(width: spacing.md),
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(vertical: spacing.sm),
-                            child: Semantics(
-                              textField: true,
-                              enabled: widget.enabled,
-                              readOnly: !widget.enabled,
-                              obscured: widget.obscureText,
-                              label: widget.label,
-                              child: DefaultSelectionStyle(
-                                cursorColor: colors.accent,
-                                selectionColor: colors.accent.withValues(
-                                  alpha: 0.24,
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        borderRadius: radius,
+                        border: Border.all(
+                          color: borderColor,
+                          width:
+                              hasError || highContrast || (focused && !search)
+                              ? 2
+                              : 1,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(1),
+                        child: Focus(
+                          focusNode: preview ? _focusNode : null,
+                          canRequestFocus: widget.enabled,
+                          descendantsAreFocusable: !preview && widget.enabled,
+                          onFocusChange: preview
+                              ? (hasFocus) {
+                                  if (hasFocus) {
+                                    _activateEditor(requestFocus: true);
+                                  }
+                                }
+                              : null,
+                          child: Row(
+                            crossAxisAlignment: widget.maxLines == 1
+                                ? CrossAxisAlignment.center
+                                : CrossAxisAlignment.start,
+                            children: <Widget>[
+                              if (widget.leadingIcon != null) ...<Widget>[
+                                Padding(
+                                  padding: EdgeInsetsDirectional.only(
+                                    start: search ? spacing.md : spacing.sm,
+                                    top: widget.maxLines == 1 ? 0 : spacing.sm,
+                                  ),
+                                  child: ExcludeSemantics(
+                                    child: Icon(
+                                      widget.leadingIcon,
+                                      size: 20,
+                                      color: focused
+                                          ? colors.ink
+                                          : colors.muted,
+                                    ),
+                                  ),
                                 ),
-                                child: ValueListenableBuilder<TextEditingValue>(
-                                  valueListenable: widget.controller,
-                                  // 仅借用 Flutter 的原生文本选择、菜单和手势；
-                                  // Echo 的可见轮廓仍由外层组件完整控制。
-                                  child: preview
-                                      ? null
-                                      : TextField(
-                                          controller: widget.controller,
-                                          focusNode: _focusNode,
-                                          decoration: null,
-                                          contextMenuBuilder:
-                                              buildEchoEditingMenu,
-                                          style: textStyle,
-                                          cursorColor: colors.accent,
-                                          keyboardType: widget.keyboardType,
-                                          textInputAction:
-                                              widget.textInputAction,
-                                          textCapitalization:
-                                              widget.textCapitalization,
-                                          maxLines: widget.maxLines,
-                                          minLines: widget.minLines,
-                                          autofocus: widget.autofocus,
-                                          enabled: widget.enabled,
-                                          readOnly: !widget.enabled,
-                                          showCursor: widget.enabled
-                                              ? null
-                                              : false,
-                                          obscureText: widget.obscureText,
-                                          autocorrect: widget.autocorrect,
-                                          enableSuggestions:
-                                              widget.enableSuggestions,
-                                          enableInteractiveSelection:
-                                              widget.enabled,
-                                          autofillHints: widget.autofillHints,
-                                          inputFormatters:
-                                              widget.inputFormatters,
-                                          onChanged: widget.onChanged,
-                                          onSubmitted: widget.onSubmitted,
-                                          keyboardAppearance:
-                                              MediaQuery.platformBrightnessOf(
-                                                context,
-                                              ),
-                                        ),
-                                  builder: (context, value, editor) {
-                                    return Stack(
-                                      alignment:
-                                          AlignmentDirectional.centerStart,
-                                      children: <Widget>[
-                                        if (value.text.isEmpty && hint != null)
-                                          IgnorePointer(
-                                            child: Text(
-                                              hint,
-                                              maxLines: widget.maxLines,
-                                              overflow: widget.maxLines == 1
-                                                  ? TextOverflow.ellipsis
-                                                  : null,
-                                              style: typography.body.copyWith(
-                                                color: colors.muted,
-                                              ),
-                                            ),
+                                SizedBox(width: spacing.xs),
+                              ] else
+                                SizedBox(width: spacing.md),
+                              Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    vertical: spacing.sm,
+                                  ),
+                                  child: Semantics(
+                                    textField: true,
+                                    enabled: widget.enabled,
+                                    readOnly: !widget.enabled,
+                                    obscured: widget.obscureText,
+                                    label: widget.label,
+                                    child: DefaultSelectionStyle(
+                                      cursorColor: colors.accent,
+                                      selectionColor: colors.accent.withValues(
+                                        alpha: 0.24,
+                                      ),
+                                      child:
+                                          ValueListenableBuilder<
+                                            TextEditingValue
+                                          >(
+                                            valueListenable: widget.controller,
+                                            // 仅借用 Flutter 的原生文本选择、菜单和手势；
+                                            // Echo 的可见轮廓仍由外层组件完整控制。
+                                            child: preview
+                                                ? null
+                                                : TextField(
+                                                    controller:
+                                                        widget.controller,
+                                                    focusNode: _focusNode,
+                                                    decoration: null,
+                                                    contextMenuBuilder:
+                                                        buildEchoEditingMenu,
+                                                    style: textStyle,
+                                                    cursorColor: colors.accent,
+                                                    keyboardType:
+                                                        widget.keyboardType,
+                                                    textInputAction:
+                                                        widget.textInputAction,
+                                                    textCapitalization: widget
+                                                        .textCapitalization,
+                                                    maxLines: widget.maxLines,
+                                                    minLines: widget.minLines,
+                                                    autofocus:
+                                                        widget.autofocus ||
+                                                        _pendingAutoFocus,
+                                                    enabled: widget.enabled,
+                                                    readOnly: !widget.enabled,
+                                                    showCursor: widget.enabled
+                                                        ? null
+                                                        : false,
+                                                    obscureText:
+                                                        widget.obscureText,
+                                                    autocorrect:
+                                                        widget.autocorrect,
+                                                    enableSuggestions: widget
+                                                        .enableSuggestions,
+                                                    enableInteractiveSelection:
+                                                        widget.enabled,
+                                                    autofillHints:
+                                                        widget.autofillHints,
+                                                    inputFormatters:
+                                                        widget.inputFormatters,
+                                                    onChanged: widget.onChanged,
+                                                    onSubmitted:
+                                                        widget.onSubmitted,
+                                                    keyboardAppearance:
+                                                        MediaQuery.platformBrightnessOf(
+                                                          context,
+                                                        ),
+                                                  ),
+                                            builder: (context, value, editor) {
+                                              return Stack(
+                                                alignment: AlignmentDirectional
+                                                    .centerStart,
+                                                children: <Widget>[
+                                                  if (value.text.isEmpty &&
+                                                      hint != null)
+                                                    IgnorePointer(
+                                                      child: Text(
+                                                        hint,
+                                                        maxLines:
+                                                            widget.maxLines,
+                                                        overflow:
+                                                            widget.maxLines == 1
+                                                            ? TextOverflow
+                                                                  .ellipsis
+                                                            : null,
+                                                        style: typography.body
+                                                            .copyWith(
+                                                              color:
+                                                                  colors.muted,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  editor ??
+                                                      Text(
+                                                        value.text,
+                                                        style: textStyle,
+                                                        maxLines: 1,
+                                                        softWrap: false,
+                                                        overflow:
+                                                            TextOverflow.clip,
+                                                      ),
+                                                ],
+                                              );
+                                            },
                                           ),
-                                        editor ??
-                                            Text(
-                                              value.text,
-                                              style: textStyle,
-                                              maxLines: 1,
-                                              softWrap: false,
-                                              overflow: TextOverflow.clip,
-                                            ),
-                                      ],
-                                    );
-                                  },
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                              if (widget.trailing != null) ...<Widget>[
+                                SizedBox(width: spacing.xs),
+                                widget.trailing!,
+                              ] else
+                                SizedBox(width: spacing.md),
+                            ],
                           ),
                         ),
-                        if (widget.trailing != null) ...<Widget>[
-                          SizedBox(width: spacing.xs),
-                          widget.trailing!,
-                        ] else
-                          SizedBox(width: spacing.md),
-                      ],
+                      ),
                     ),
                   ),
                 ),

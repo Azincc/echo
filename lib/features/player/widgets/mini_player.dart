@@ -95,12 +95,16 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
             ref.read(playerProvider.notifier).togglePlayPause(),
         onPrevious: () => ref.read(playerProvider.notifier).previous(),
         onNext: () => ref.read(playerProvider.notifier).next(),
-        previewBuilder: FullPlayerPage.previewBuilder(
-          panelKey: _panelKey,
-          song: currentSong,
-          visuals: visuals,
-          playing: playerState.isPlaying,
-        ),
+        previewBuilder: () {
+          Widget Function(Rect origin, double progress)? builder;
+          return (origin, progress) =>
+              (builder ??= FullPlayerPage.previewBuilder(
+                panelKey: _panelKey,
+                song: currentSong,
+                visuals: visuals,
+                playing: playerState.isPlaying,
+              ))(origin, progress);
+        }(),
         onOpenActions: () => _showPlayerActions(
           context: context,
           ref: ref,

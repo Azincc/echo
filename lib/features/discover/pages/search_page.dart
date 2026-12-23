@@ -38,6 +38,29 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   String _draftQuery = '';
   String _query = '';
   late bool _explore = widget.explore;
+  bool _routeEntering = false;
+  bool _deferredFocus = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final entering = EchoPageRoute.isEntering(context);
+    if (entering) {
+      _routeEntering = true;
+      return;
+    }
+    if (_routeEntering && !_deferredFocus) {
+      _routeEntering = false;
+      _deferredFocus = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final showExplore = _explore && ref.read(_exploreAvailable);
+        if (!showExplore && !_searchFocusNode.hasFocus) {
+          _searchFocusNode.requestFocus();
+        }
+      });
+    }
+  }
 
   @override
   void didUpdateWidget(SearchPage oldWidget) {
@@ -208,6 +231,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 child: ValueListenableBuilder<TextEditingValue>(
                   valueListenable: _searchController,
                   builder: (context, value, child) {
+                    final entering = EchoPageRoute.isEntering(context);
                     return EchoTextField(
                       controller: _searchController,
                       focusNode: _searchFocusNode,
@@ -222,7 +246,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                           : '歌曲、专辑、歌手或歌单',
                       isSearch: true,
                       leadingIcon: AppIcons.search,
-                      autofocus: !showExplore,
+                      deferEditor: entering,
+                      autofocus: !showExplore && !entering,
                       textInputAction: TextInputAction.search,
                       onChanged: _scheduleSearch,
                       onSubmitted: _submitSearch,

@@ -60,12 +60,14 @@ class EchoPlayerBackdrop extends StatelessWidget {
     required this.mode,
     this.expansion = 0,
     this.artwork,
+    this.atmosphere = true,
   });
 
   final EchoMediaVisuals visuals;
   final EchoPlayerBackdropMode mode;
   final double expansion;
   final String? artwork;
+  final bool atmosphere;
 
   /// Context-free material used when no token scope is available.
   BoxDecoration get decoration => _PlayerBackdropSpec(
@@ -99,12 +101,15 @@ class EchoPlayerBackdrop extends StatelessWidget {
             frame: frame,
             progress: stage ? 1 : expansion,
             moving: stage,
+            atmosphere: atmosphere,
           ),
         );
       }
       final backdrop = DecoratedBox(
         decoration: decorationFor(context, frame),
-        child: mode == EchoPlayerBackdropMode.stage || expansion > 0
+        child:
+            atmosphere &&
+                (mode == EchoPlayerBackdropMode.stage || expansion > 0)
             ? PlayerAtmosphere(
                 visuals: frame,
                 moving: false,
@@ -133,12 +138,14 @@ class _StageBackground extends StatelessWidget {
     required this.frame,
     required this.progress,
     required this.moving,
+    this.atmosphere = true,
   });
 
   final String? artwork;
   final EchoMediaVisuals frame;
   final double progress;
   final bool moving;
+  final bool atmosphere;
 
   @override
   Widget build(BuildContext context) {
@@ -154,11 +161,13 @@ class _StageBackground extends StatelessWidget {
       artwork: artwork,
       background: Color.lerp(frame.miniSurface, base, reveal)!,
       strength: .16 * reveal,
-      child: PlayerAtmosphere(
-        visuals: frame,
-        moving: moving && artwork?.isNotEmpty == true,
-        intensity: reveal,
-      ),
+      child: atmosphere
+          ? PlayerAtmosphere(
+              visuals: frame,
+              moving: moving && artwork?.isNotEmpty == true,
+              intensity: reveal,
+            )
+          : const SizedBox.expand(),
     );
   }
 }
@@ -422,6 +431,7 @@ Widget playerBackgroundFlightShuttleBuilder(
                 frame: EchoMediaVisuals.lerp(from, to, progress),
                 progress: t,
                 moving: false,
+                atmosphere: false,
               ),
             ),
           ),

@@ -1,4 +1,4 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show Canvas, ColorFilter, ImageFilter, Paint, PictureRecorder;
 
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -21,6 +21,8 @@ class EchoGlassHost extends StatefulWidget {
 }
 
 class _EchoGlassHostState extends State<EchoGlassHost> {
+  static bool _pipelinesWarmed = false;
+
   bool _failed = false;
   bool _started = false;
 
@@ -40,9 +42,88 @@ class _EchoGlassHostState extends State<EchoGlassHost> {
             ? GlassWarmUpMode.auto
             : GlassWarmUpMode.never,
       );
+      if (mounted && !_pipelinesWarmed && !EchoGlass.useSolid(context)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _pipelinesWarmed || EchoGlass.useSolid(context)) {
+            return;
+          }
+          _warmRasterPipelines();
+        });
+      }
     } catch (error) {
       debugPrint('Glass shaders unavailable. Using solid surfaces. $error');
       if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  // Warm the radial atmosphere shader, Gaussian blur, and saturated cover
+  // filter on a tiny offscreen surface once so first player expansion avoids
+  // cold Impeller/Skia pipeline compilation mid-flight.
+  void _warmRasterPipelines() {
+    _pipelinesWarmed = true;
+    try {
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      const area = Rect.fromLTWH(0, 0, 16, 16);
+      canvas.drawRect(
+        area,
+        Paint()
+          ..shader = const RadialGradient(
+            radius: .5,
+            colors: [Color(0x66FFFFFF), Color(0x00000000)],
+            stops: [0, 1],
+          ).createShader(area),
+      );
+      canvas.drawRect(
+        area,
+        Paint()
+          ..shader = const RadialGradient(
+            radius: .5,
+            colors: [Color(0x66FFFFFF), Color(0x33FFFFFF), Color(0x00000000)],
+            stops: [0, .48, 1],
+          ).createShader(area),
+      );
+      final atmosphereBlur = Paint()
+        ..imageFilter = ImageFilter.blur(sigmaX: 16, sigmaY: 16);
+      canvas.saveLayer(area, atmosphereBlur);
+      canvas.drawRect(area, Paint()..color = const Color(0x40FFFFFF));
+      canvas.restore();
+      final artworkFilter = Paint()
+        ..colorFilter = const ColorFilter.matrix(<double>[
+          1.15,
+          -0.08,
+          -0.08,
+          0,
+          0,
+          -0.08,
+          1.15,
+          -0.08,
+          0,
+          0,
+          -0.08,
+          -0.08,
+          1.15,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ])
+        ..imageFilter = ImageFilter.blur(sigmaX: 3.5, sigmaY: 3.5);
+      canvas.saveLayer(area, artworkFilter);
+      canvas.drawRect(area, Paint()..color = const Color(0x40000000));
+      canvas.restore();
+      final picture = recorder.endRecording();
+      try {
+        final image = picture.toImageSync(16, 16);
+        image.dispose();
+      } finally {
+        picture.dispose();
+      }
+    } catch (_) {
+      // Best-effort pipeline warmup; never fail on headless/software tests.
     }
   }
 

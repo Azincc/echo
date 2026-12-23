@@ -20,6 +20,7 @@ class PlayerStage extends StatelessWidget {
     required this.progress,
     required this.origin,
     this.preview = false,
+    this.settled = true,
     this.holdHeader = false,
     this.header,
     this.actions,
@@ -35,6 +36,7 @@ class PlayerStage extends StatelessWidget {
   final double progress;
   final Rect? origin;
   final bool preview;
+  final bool settled;
   final bool holdHeader;
   final Widget? header;
   final Widget? actions;
@@ -199,8 +201,8 @@ class PlayerStage extends StatelessWidget {
         ? actionSize
         : actionSize * 2 + context.echoSpacing.xxs;
     final actionsT = const Interval(
-      .17,
-      .38,
+      .20,
+      .42,
       curve: Curves.easeOut,
     ).transform(t);
     final miniSubtitle = scale.scale(1) <= (slim ? 1.18 : 1.4);
@@ -215,6 +217,7 @@ class PlayerStage extends StatelessWidget {
               song: song,
               useHero: !preview,
               showSubtitle: showSubtitle,
+              allowMarquee: settled,
               expansion: grow,
               direction: direction,
             ),
@@ -238,8 +241,8 @@ class PlayerStage extends StatelessWidget {
       ),
     );
     final headerOpacity = const Interval(
-      .40,
-      .96,
+      .52,
+      1.0,
       curve: Curves.easeInOut,
     ).transform(t);
     final backdrop = EchoPlayerBackdrop(
@@ -247,6 +250,7 @@ class PlayerStage extends StatelessWidget {
       artwork: song.artworkReference,
       mode: stage ? EchoPlayerBackdropMode.stage : EchoPlayerBackdropMode.mini,
       expansion: stage ? 0 : t,
+      atmosphere: !preview && settled,
     );
     final content = Stack(
       key: preview
@@ -256,12 +260,16 @@ class PlayerStage extends StatelessWidget {
             ),
       fit: StackFit.expand,
       children: [
-        Hero(
-          tag: playerBackgroundHeroTag,
-          createRectTween: playerBackgroundRectTween,
-          transitionOnUserGestures: true,
-          flightShuttleBuilder: playerBackgroundFlightShuttleBuilder,
-          child: backdrop,
+        ClipRRect(
+          clipBehavior: stage ? Clip.none : Clip.antiAlias,
+          borderRadius: BorderRadius.circular(edge),
+          child: Hero(
+            tag: playerBackgroundHeroTag,
+            createRectTween: playerBackgroundRectTween,
+            transitionOnUserGestures: true,
+            flightShuttleBuilder: playerBackgroundFlightShuttleBuilder,
+            child: backdrop,
+          ),
         ),
         // A fully faded header may still own the active dismiss gesture.
         if (header != null && (holdHeader || headerOpacity > 0))
@@ -392,10 +400,9 @@ class PlayerStage extends StatelessWidget {
           ),
         Positioned.fromRect(
           rect: card,
-          child: ClipRRect(
+          child: ClipRect(
             key: const ValueKey('player-background-flight'),
-            clipBehavior: stage ? Clip.none : Clip.antiAlias,
-            borderRadius: BorderRadius.circular(edge),
+            clipBehavior: stage ? Clip.none : Clip.hardEdge,
             child: PlayerAtmosphereScope(
               enabled: playing && !preview && stage,
               child: content,
@@ -446,7 +453,7 @@ class _StageDetails extends StatelessWidget {
                     curve: Curves.easeOut,
                   ).transform(progress),
                 ),
-                child: panel,
+                child: RepaintBoundary(child: panel),
               ),
             ),
           ),
@@ -474,6 +481,7 @@ class PlayerIdentity extends StatelessWidget {
     required this.song,
     required this.useHero,
     required this.showSubtitle,
+    this.allowMarquee = true,
     this.expansion = 0,
     this.direction = 1,
   });
@@ -481,6 +489,7 @@ class PlayerIdentity extends StatelessWidget {
   final Song song;
   final bool useHero;
   final bool showSubtitle;
+  final bool allowMarquee;
   final double expansion;
   final int direction;
 
@@ -550,7 +559,7 @@ class PlayerIdentity extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         line(
-          expansion == 1
+          expansion == 1 && allowMarquee
               ? PlayerTitle(
                   title,
                   style: titleStyle,

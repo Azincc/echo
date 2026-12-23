@@ -310,6 +310,70 @@ void main() {
     );
     expect(find.bySemanticsLabel('清空地址'), findsOneWidget);
   });
+
+  testWidgets(
+    'deferEditor renders preview text and activates EditableText on tap',
+    (tester) async {
+      final controller = TextEditingController(text: '初始值');
+      final focusNode = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+
+      await tester.pumpWidget(
+        testApp(
+          EchoTextField(
+            controller: controller,
+            focusNode: focusNode,
+            label: '名称',
+            deferEditor: true,
+          ),
+        ),
+      );
+
+      expect(find.byType(EditableText), findsNothing);
+      expect(find.text('初始值'), findsOneWidget);
+      expect(focusNode.hasFocus, isFalse);
+
+      await tester.tap(find.byType(EchoTextField));
+      await tester.pump();
+
+      expect(find.byType(EditableText), findsOneWidget);
+      expect(focusNode.hasFocus, isTrue);
+
+      await tester.enterText(find.byType(EditableText), '已编辑');
+      await tester.pump();
+      expect(controller.text, '已编辑');
+    },
+  );
+
+  testWidgets('deferEditor activates EditableText on programmatic focus', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    final focusNode = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
+
+    await tester.pumpWidget(
+      testApp(
+        EchoTextField(
+          controller: controller,
+          focusNode: focusNode,
+          label: '名称',
+          deferEditor: true,
+        ),
+      ),
+    );
+
+    expect(find.byType(EditableText), findsNothing);
+
+    focusNode.requestFocus();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(EditableText), findsOneWidget);
+    expect(focusNode.hasFocus, isTrue);
+  });
 }
 
 String _renderedText(WidgetTester tester) {

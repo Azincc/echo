@@ -539,6 +539,24 @@ void main() {
     expect(find.byType(FullPlayerPage), findsOneWidget);
   });
 
+  testWidgets('atmosphere defers during entrance and settles after flight', (
+    tester,
+  ) async {
+    await pumpPlayer(tester);
+    final atmosphere = find.byKey(const ValueKey('player-atmosphere'));
+    expect(atmosphere, findsNothing);
+
+    await tester.tap(track);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+    expect(atmosphere, findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(atmosphere, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('reduced motion keeps fixed chrome and drag shortcut', (
     tester,
   ) async {

@@ -278,6 +278,7 @@ class FullPlayerPage extends ConsumerStatefulWidget {
     final controls = _StageControls.builder(panelKey: panelKey);
     return (origin, progress) => PlayerStage(
       preview: true,
+      settled: false,
       song: song,
       visuals: visuals,
       playing: playing,
@@ -323,25 +324,51 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
   }
 
   Animation<double>? _entrance;
+  late bool _settled = widget._route == null;
+  late bool _lyricsReady = widget._route == null;
+  bool _settling = false;
   bool _refreshed = false;
 
-  void _refreshAfterEntrance(AnimationStatus status) {
-    if (status != AnimationStatus.completed || _refreshed) return;
+  void _scheduleOnlineRefresh() {
+    if (_refreshed) return;
     _refreshed = true;
-    _entrance?.removeStatusListener(_refreshAfterEntrance);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || widget._route?.isActive == false) return;
       ref.read(playerProvider.notifier).refreshCurrentSongWhenOnline();
     });
   }
 
+  void _handleEntranceStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || _settling) return;
+    _settling = true;
+    _entrance?.removeStatusListener(_handleEntranceStatus);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget._route?.isActive == false) return;
+      setState(() => _settled = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget._route?.isActive == false) return;
+        setState(() => _lyricsReady = true);
+        _scheduleOnlineRefresh();
+      });
+    });
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_refreshed && _entrance == null) {
+    if (_entrance == null) {
       _entrance = widget._route?.animation ?? kAlwaysCompleteAnimation;
-      _entrance!.addStatusListener(_refreshAfterEntrance);
-      _refreshAfterEntrance(_entrance!.status);
+      if (context.echoReduceMotion) {
+        _settled = true;
+        _lyricsReady = true;
+      }
+      if (_entrance!.isCompleted && (_settled && _lyricsReady)) {
+        _settling = true;
+        _scheduleOnlineRefresh();
+      } else {
+        _entrance!.addStatusListener(_handleEntranceStatus);
+        _handleEntranceStatus(_entrance!.status);
+      }
     }
     final motion = context.echoMotion;
     final stateDuration = motion.resolve(context, motion.state);
@@ -354,7 +381,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
 
   @override
   void dispose() {
-    _entrance?.removeStatusListener(_refreshAfterEntrance);
+    _entrance?.removeStatusListener(_handleEntranceStatus);
     _lyricsProgress.dispose();
     _lyricsController.dispose();
     super.dispose();
@@ -559,13 +586,15 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
     final playing = ref.watch(playerProvider.select((s) => s.isPlaying));
     // The spring only updates geometry. Keep the glass and Riverpod
     // subscriptions stable across ticks, including the reverse gesture.
-    final lyricHint = IgnorePointer(
-      ignoring: _showLyrics,
-      child: FadeTransition(
-        opacity: ReverseAnimation(_lyricsProgress),
-        child: _LyricPreview(onTap: _toggleLyrics),
-      ),
-    );
+    final lyricHint = _lyricsReady
+        ? IgnorePointer(
+            ignoring: _showLyrics,
+            child: FadeTransition(
+              opacity: ReverseAnimation(_lyricsProgress),
+              child: _LyricPreview(onTap: _toggleLyrics),
+            ),
+          )
+        : null;
     final header = _dismissSurface(
       _PlayerTopBar(
         song: currentSong,
@@ -609,6 +638,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
                   visuals: visuals,
                   progress: progress,
                   playing: playing,
+                  settled: _settled,
                   origin: route?.origin,
                   direction: _trackDirection,
                   lyricHint: lyricHint,
@@ -659,6 +689,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
                           expansion: growth,
                           compactRadius: radius,
                           direction: _trackDirection,
+                          allowFullResolution: _settled,
                           onSkip: _skipTrack,
                         ),
                       ),
@@ -714,12 +745,8 @@ class _StageControls extends StatelessWidget {
     VoidCallback onOpenSleepTimer = FullPlayerPage._ignore,
   }) {
     const transportKey = ValueKey('full_player_transport_controls');
-    final regular = PlaybackControls(key: transportKey, onSkip: onSkip);
-    final small = PlaybackControls(
-      key: transportKey,
-      compact: true,
-      onSkip: onSkip,
-    );
+    PlaybackControls? regular;
+    PlaybackControls? small;
     final utility = _PlayerUtilityBar(
       key: const ValueKey('full_player_utility_bar'),
       showLyrics: showLyrics,
@@ -731,7 +758,13 @@ class _StageControls extends StatelessWidget {
       key: panelKey,
       visibleHeight: visible,
       compact: compact,
-      transport: compact ? small : regular,
+      transport: compact
+          ? (small ??= PlaybackControls(
+              key: transportKey,
+              compact: true,
+              onSkip: onSkip,
+            ))
+          : (regular ??= PlaybackControls(key: transportKey, onSkip: onSkip)),
       utility: utility,
     );
   }
@@ -761,21 +794,23 @@ class _StageControls extends StatelessWidget {
       );
     }
 
-    return GlassBackdropGroup(
-      child: Column(
-        key: const ValueKey<String>('full_player_control_panel'),
-        children: <Widget>[
-          reveal(32, const ProgressBar()),
-          SizedBox(height: gap),
-          reveal(
-            PlayerStage.progressHeight +
-                gap +
-                PlayerStage.transportHeight(compact),
-            transport,
-          ),
-          SizedBox(height: gap),
-          reveal(PlayerStage.controlHeight(compact) - 3, utility),
-        ],
+    return RepaintBoundary(
+      child: GlassBackdropGroup(
+        child: Column(
+          key: const ValueKey<String>('full_player_control_panel'),
+          children: <Widget>[
+            reveal(32, const ProgressBar()),
+            SizedBox(height: gap),
+            reveal(
+              PlayerStage.progressHeight +
+                  gap +
+                  PlayerStage.transportHeight(compact),
+              transport,
+            ),
+            SizedBox(height: gap),
+            reveal(PlayerStage.controlHeight(compact) - 3, utility),
+          ],
+        ),
       ),
     );
   }

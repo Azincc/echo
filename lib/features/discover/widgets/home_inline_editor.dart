@@ -27,8 +27,38 @@ class HomeInlineEditor extends StatefulWidget {
 class _HomeInlineEditorState extends State<HomeInlineEditor> {
   late HomeLayout _draft = widget.initial;
   final _expanded = <HomeSection>{};
+  int _revealedPreviews = 1;
+  bool _revealingScheduled = false;
 
-  void _change(HomeLayout next) => setState(() => _draft = next);
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (context.echoReduceMotion) {
+      _revealedPreviews = _draft.editableSections.length;
+    } else {
+      _scheduleNextPreview();
+    }
+  }
+
+  void _scheduleNextPreview() {
+    final total = _draft.editableSections.length;
+    if (_revealingScheduled || _revealedPreviews >= total) return;
+    _revealingScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealingScheduled = false;
+      if (!mounted) return;
+      final currentTotal = _draft.editableSections.length;
+      if (_revealedPreviews < currentTotal) {
+        setState(() => _revealedPreviews++);
+        _scheduleNextPreview();
+      }
+    });
+  }
+
+  void _change(HomeLayout next) {
+    setState(() => _draft = next);
+    _scheduleNextPreview();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +87,7 @@ class _HomeInlineEditorState extends State<HomeInlineEditor> {
           constraints: const BoxConstraints(maxWidth: 1400),
           child: EchoScrollBody(
             builder: (context, view) => ReorderableListView.builder(
+              cacheExtent: 120,
               padding: EdgeInsets.fromLTRB(
                 inset,
                 view.top,
@@ -124,7 +155,10 @@ class _HomeInlineEditorState extends State<HomeInlineEditor> {
                             onChanged: _change,
                           ),
                         SizedBox(height: gap.xs),
-                        _preview(section, feed, expanded),
+                        if (expanded || index < _revealedPreviews)
+                          _preview(section, feed, expanded)
+                        else
+                          const SizedBox(height: 112),
                       ],
                     ],
                   ),

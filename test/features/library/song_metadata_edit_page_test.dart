@@ -548,4 +548,82 @@ void main() {
     expect(find.text('有未保存更改'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'phone editor mounts at most one EditableText per frame and activates tapped previews immediately',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 1020);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: Builder(
+                builder: (host) => TextButton(
+                  onPressed: () {
+                    Navigator.of(host).push(
+                      EchoPageRoute<bool>(
+                        context: host,
+                        builder: (_) => SongMetadataEditPage(song: _song),
+                      ),
+                    );
+                  },
+                  child: const Text('打开编辑'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('打开编辑'));
+      await tester.pump();
+
+      var previousCount = find.byType(EditableText).evaluate().length;
+      expect(previousCount, 0);
+
+      var sawIncrementalStep = false;
+      var tappedPreviewEarly = false;
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final count = find.byType(EditableText).evaluate().length;
+        expect(count - previousCount, lessThanOrEqualTo(1));
+        if (count > 0 && count < 4) {
+          sawIncrementalStep = true;
+          if (!tappedPreviewEarly) {
+            final artistField = _echoField('艺术家');
+            expect(
+              find.descendant(
+                of: artistField,
+                matching: find.byType(EditableText),
+              ),
+              findsNothing,
+            );
+            await tester.tap(artistField);
+            await tester.pump();
+            expect(
+              find.descendant(
+                of: artistField,
+                matching: find.byType(EditableText),
+              ),
+              findsOneWidget,
+            );
+            tappedPreviewEarly = true;
+            previousCount = find.byType(EditableText).evaluate().length;
+            continue;
+          }
+        }
+        previousCount = count;
+      }
+
+      expect(sawIncrementalStep, isTrue);
+      expect(tappedPreviewEarly, isTrue);
+      await tester.pumpAndSettle();
+      expect(_controllerFor(tester, '标题').text, _song.title);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

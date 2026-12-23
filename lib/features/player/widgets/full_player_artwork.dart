@@ -21,6 +21,7 @@ class FullPlayerArtwork extends ConsumerStatefulWidget {
     required this.onSkip,
     this.expansion = 1,
     this.compactRadius,
+    this.allowFullResolution = true,
   });
 
   final Song song;
@@ -29,6 +30,7 @@ class FullPlayerArtwork extends ConsumerStatefulWidget {
   final double? compactRadius;
   final int direction;
   final Future<void> Function(int direction) onSkip;
+  final bool allowFullResolution;
 
   @override
   ConsumerState<FullPlayerArtwork> createState() => _FullPlayerArtworkState();
@@ -52,13 +54,16 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
   double _dragOrigin = 0;
 
   // A canceled pull should never request the large cover. Once the stage is
-  // open, keep that rendition through a reverse drag and any rebound.
-  late bool _fullResolution = widget.expansion == 1;
+  // settled, keep that rendition through a reverse drag and any rebound.
+  late bool _fullResolution =
+      widget.allowFullResolution && widget.expansion == 1;
 
   @override
   void didUpdateWidget(FullPlayerArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.expansion == 1) _fullResolution = true;
+    if (widget.allowFullResolution && widget.expansion == 1) {
+      _fullResolution = true;
+    }
     if (widget.song.id == oldWidget.song.id) return;
     _dragging = false;
     final direction = _pendingDirection ?? widget.direction;
@@ -137,19 +142,14 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
     );
     final playing = ref.watch(playerProvider.select((s) => s.isPlaying));
     final size = widget.size;
-    Widget? preview(Song? song) => song == null
-        ? null
-        : PlayerCoverArt(
-            song: song,
-            size: size,
-            expansion: 1,
-            fullResolution: true,
-            presence: playing ? 1 : 0,
-            useHero: false,
-          );
-    final previousCover = preview(previous);
-    final nextCover = preview(next);
-    final outgoingCover = preview(_outgoing);
+    Widget preview(Song song) => PlayerCoverArt(
+      song: song,
+      size: size,
+      expansion: 1,
+      fullResolution: true,
+      presence: playing ? 1 : 0,
+      useHero: false,
+    );
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
@@ -212,11 +212,10 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
             ),
             builder: (context, cover) {
               final x = _offset.value;
-              final other = x == 0
+              final otherSong = x == 0
                   ? null
-                  : _outgoing != null
-                  ? outgoingCover
-                  : (x < 0 ? nextCover : previousCover);
+                  : _outgoing ?? (x < 0 ? next : previous);
+              final other = otherSong == null ? null : preview(otherSong);
               final distance = _pageSlide ? (other == null ? .22 : 1.0) : .12;
               return ClipRect(
                 clipBehavior: _pageSlide && x != 0 ? Clip.hardEdge : Clip.none,

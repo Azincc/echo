@@ -50,6 +50,13 @@ final currentLyricCalibrationKeyProvider = Provider.autoDispose<String?>((ref) {
 final lyricCalibrationProvider = AsyncNotifierProvider.autoDispose
     .family<LyricCalibration, int, String>(LyricCalibration.new);
 
+final currentLyricCalibrationMsProvider = Provider.autoDispose<int>((ref) {
+  final key = ref.watch(currentLyricCalibrationKeyProvider);
+  return key == null
+      ? 0
+      : ref.watch(lyricCalibrationProvider(key)).valueOrNull ?? 0;
+});
+
 class LyricCalibration extends AutoDisposeFamilyAsyncNotifier<int, String> {
   late SharedPreferences _preferences;
   Future<void> _writes = Future.value();

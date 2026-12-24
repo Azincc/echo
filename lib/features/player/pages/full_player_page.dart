@@ -1028,13 +1028,10 @@ class _LyricPreview extends ConsumerWidget {
     if (lyrics == null || !lyrics.synced || lyrics.lines.isEmpty) {
       return const SizedBox.shrink();
     }
-    final key = ref.watch(currentLyricCalibrationKeyProvider);
-    final calibration = key == null
-        ? 0
-        : ref.watch(lyricCalibrationProvider(key)).valueOrNull ?? 0;
+    final calibration = ref.watch(currentLyricCalibrationMsProvider);
     final index = ref.watch(
       playerProvider.select(
-        (s) => lyricIndexAt(lyrics, s.position, calibration),
+        (s) => lyrics.lineIndexAt(s.position, calibrationMs: calibration),
       ),
     );
     if (index < 0) return const SizedBox.shrink();
@@ -1093,13 +1090,9 @@ class _PlayerLyricsPane extends ConsumerWidget {
             description: '当前曲目没有可用的歌词内容。',
           );
         }
-        final timingKey = ref.watch(currentLyricCalibrationKeyProvider);
-        final calibration = timingKey == null
-            ? 0
-            : ref.watch(lyricCalibrationProvider(timingKey)).valueOrNull ?? 0;
         return SyncedLyricsView(
           lyrics: bestLyrics,
-          calibrationMs: calibration,
+          calibrationMs: ref.watch(currentLyricCalibrationMsProvider),
           activePrimaryColor: context.echoColors.ink,
           activeSecondaryColor: context.echoColors.ink,
           inactivePrimaryColor: context.echoColors.muted,

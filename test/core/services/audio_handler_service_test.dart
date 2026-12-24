@@ -42,6 +42,49 @@ void main() {
     expect(echoPlaybackSystemActions, contains(MediaAction.seek));
   });
 
+  test('lyrics preserve the playback clock and merge late artwork', () async {
+    const song = MediaItem(
+      id: 'a',
+      title: 'Song',
+      artist: 'Artist',
+      album: 'Album',
+    );
+    const line = (songId: 'a', text: 'Line 1', useSubtitle: false);
+    await handler.updateMediaItem(song, position: const Duration(seconds: 14));
+    final clock = handler.playbackState.value;
+    handler.setControlCenterLyric(line);
+    final displayed = handler.mediaItem.value!;
+    expect(displayed.title, 'Line 1');
+    expect(displayed.artist, 'Song - Artist');
+    expect(displayed.album, song.album);
+    expect(displayed.id, song.id);
+    handler.setControlCenterLyric(line);
+    expect(handler.mediaItem.value, same(displayed));
+
+    final cover = Uri.file('/cover.jpg');
+    handler.updateArtwork(song, cover);
+    expect(handler.mediaItem.value!.title, 'Line 1');
+    expect(handler.mediaItem.value!.artUri, cover);
+    handler.setControlCenterLyric((
+      songId: 'a',
+      text: 'Line 2',
+      useSubtitle: true,
+    ));
+    expect(handler.mediaItem.value!.title, 'Song');
+    expect(handler.mediaItem.value!.artist, 'Line 2');
+    handler.setControlCenterLyric(null);
+    expect(handler.mediaItem.value!.artist, 'Artist');
+    expect(handler.mediaItem.value!.artUri, cover);
+    expect(handler.playbackState.value, same(clock));
+
+    handler.setControlCenterLyric(line);
+    const next = MediaItem(id: 'b', title: 'Next');
+    await handler.updateMediaItem(next);
+    handler.updateArtwork(song, cover);
+    handler.setControlCenterLyric(line);
+    expect(handler.mediaItem.value, same(next));
+  });
+
   test('publishes song details without changing the playback state', () async {
     const song = MediaItem(id: 'song', title: 'Current song', artist: 'Artist');
     await handler.updateMediaItem(song);

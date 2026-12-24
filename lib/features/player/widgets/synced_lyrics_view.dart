@@ -6,30 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
+import '../../../data/models/lyrics_line.dart';
 import '../../../data/models/structured_lyrics.dart';
 import '../../../providers/player_provider.dart';
-
-/// A negative result represents the instrumental lead-in before the first
-/// timed lyric. Preview and full view must agree even after a calibration.
-int lyricIndexAt(
-  StructuredLyrics lyrics,
-  Duration position,
-  int calibrationMs,
-) {
-  if (!lyrics.synced || lyrics.lines.isEmpty) return -1;
-  final ms = position.inMilliseconds - lyrics.offsetMs - calibrationMs;
-  var left = 0;
-  var right = lyrics.lines.length;
-  while (left < right) {
-    final middle = (left + right) >> 1;
-    if ((lyrics.lines[middle].startMs ?? 0) <= ms) {
-      left = middle + 1;
-    } else {
-      right = middle;
-    }
-  }
-  return left - 1;
-}
 
 class _LyricsRenderParts {
   const _LyricsRenderParts(this.primary, [this.secondary]);
@@ -61,7 +40,8 @@ class SyncedLyricsView extends ConsumerWidget {
     // Only changing lines invalidates the viewport and its cached rows.
     ref.watch(
       playerProvider.select(
-        (state) => lyricIndexAt(lyrics, state.position, calibrationMs),
+        (state) =>
+            lyrics.lineIndexAt(state.position, calibrationMs: calibrationMs),
       ),
     );
     return SyncedLyricsSurface(
@@ -136,11 +116,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
   );
   static final RegExp _zhEnBoundary = RegExp(
     r'^([\u4e00-\u9fff].*?)\s+([A-Za-z].*)$',
-  );
-  static final RegExp _visibleLyricsCharacter = RegExp(
-    r'[^\s\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u180E'
-    r'\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFE00-\uFE0F\uFEFF]',
-    unicode: true,
   );
 
   final ItemScrollController _itemScrollController = ItemScrollController();
@@ -230,10 +205,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     return _LyricsRenderParts(text);
   }
 
-  bool _hasVisibleLyricsCharacters(String value) {
-    return _visibleLyricsCharacter.hasMatch(value);
-  }
-
   bool _handleScroll(ScrollNotification notification) {
     if (!widget.lyrics.synced || notification.depth != 0) return false;
     final userInput =
@@ -272,10 +243,9 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     final lines = widget.lyrics.lines;
     if (lines.isEmpty) return const SizedBox.shrink();
 
-    final newIndex = lyricIndexAt(
-      widget.lyrics,
+    final newIndex = widget.lyrics.lineIndexAt(
       widget.position,
-      widget.calibrationMs,
+      calibrationMs: widget.calibrationMs,
     );
     final initialIndex = newIndex.clamp(0, lines.length - 1).toInt();
 
@@ -366,15 +336,14 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     final isCurrent = widget.lyrics.synced && index == _currentIndex;
     final parts = _splitBilingualLine(line.value);
     final secondary = parts.secondary;
-    final hasVisibleLyrics = _hasVisibleLyricsCharacters(line.value);
+    final hasVisibleLyrics = LyricsLine.hasVisibleText(line.value);
     final canSeek = widget.lyrics.synced && line.startMs != null;
     final target = _seekTarget(line.startMs ?? 0);
     final timeLabel = _formatDuration(target);
     final semanticLabel = <String>[
       if (isCurrent && hasVisibleLyrics) '当前歌词',
-      if (_hasVisibleLyricsCharacters(parts.primary)) parts.primary,
-      if (secondary != null && _hasVisibleLyricsCharacters(secondary))
-        secondary,
+      if (LyricsLine.hasVisibleText(parts.primary)) parts.primary,
+      if (secondary != null && LyricsLine.hasVisibleText(secondary)) secondary,
       if (canSeek) '跳转到 $timeLabel',
     ].join('，');
     final gap = (index - _currentIndex).abs();

@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart'
 import 'features/auth/pages/login_page.dart';
 import 'providers/app_update_provider.dart';
 import 'providers/auth_provider.dart';
+import 'providers/control_center_lyrics_provider.dart';
 import 'providers/theme_provider.dart';
 import 'widgets/main_scaffold.dart';
 import 'features/discover/pages/discover_page.dart';
@@ -79,6 +80,7 @@ class App extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(updateLifecycleProvider);
+    ref.watch(controlCenterLyricsSyncProvider);
     final router = ref.watch(routerProvider);
     final settings = ref.watch(themeSettingsProvider);
     final appearance = settings.appearance;

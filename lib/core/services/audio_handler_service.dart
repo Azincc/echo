@@ -5,6 +5,8 @@ import '../theme/color_scheme.dart';
 
 const echoPlaybackSystemActions = <MediaAction>{MediaAction.seek};
 
+typedef ControlCenterLyric = ({String songId, String text, bool useSubtitle});
+
 /// 音频处理器 - 处理后台播放和通知栏控制
 class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   final AudioPlayer _audioPlayer;
@@ -23,6 +25,12 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Object? _activeSourceLoad;
   bool? _pendingPlayIntent;
   bool get _sessionPlaying => _pendingPlayIntent ?? _audioPlayer.playing;
+
+  // Artwork loading and track changes refer to the original metadata, never
+  // to the short-lived copies sent to the system on each lyric line.
+  MediaItem? _originalItem;
+  MediaItem? get originalItem => _originalItem;
+  ControlCenterLyric? _lyric;
 
   EchoAudioHandler(this._audioPlayer) {
     _init();
@@ -131,7 +139,9 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     MediaItem item, {
     Duration position = Duration.zero,
   }) async {
-    mediaItem.add(item);
+    if (_originalItem?.id != item.id) _lyric = null;
+    _originalItem = item;
+    _publishMediaItem();
 
     playbackState.add(
       playbackState.value.copyWith(
@@ -140,6 +150,44 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         systemActions: echoPlaybackSystemActions,
         updatePosition: position,
       ),
+    );
+  }
+
+  void clearMediaItem() {
+    _originalItem = null;
+    _lyric = null;
+    mediaItem.add(null);
+  }
+
+  void updateArtwork(MediaItem original, Uri uri) {
+    if (!identical(original, _originalItem)) return;
+    _originalItem = original.copyWith(artUri: uri);
+    _publishMediaItem();
+  }
+
+  void setControlCenterLyric(ControlCenterLyric? lyric) {
+    if (lyric != null && lyric.songId != _originalItem?.id) return;
+    if (lyric == _lyric) return;
+    _lyric = lyric;
+    _publishMediaItem();
+  }
+
+  // Updating a line must not reset the playback clock, controls or artwork.
+  void _publishMediaItem() {
+    final item = _originalItem;
+    final lyric = _lyric;
+    if (item == null || lyric == null) {
+      mediaItem.add(item);
+      return;
+    }
+    final artist = item.artist?.trim() ?? '';
+    mediaItem.add(
+      lyric.useSubtitle
+          ? item.copyWith(artist: lyric.text)
+          : item.copyWith(
+              title: lyric.text,
+              artist: artist.isEmpty ? item.title : '${item.title} - $artist',
+            ),
     );
   }
 
@@ -164,6 +212,7 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   Future<void> stopSession() async {
+    setControlCenterLyric(null);
     _pendingPlayIntent = null;
     _activeSourceLoad = null;
     await _audioPlayer.stop();

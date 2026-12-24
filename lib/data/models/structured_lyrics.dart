@@ -18,6 +18,23 @@ class StructuredLyrics {
     required this.lines,
   });
 
+  /// Last line that has started, or -1 for an untimed track or its intro.
+  int lineIndexAt(int positionMs) {
+    if (!synced) return -1;
+    final time = positionMs - offsetMs;
+    var low = 0;
+    var high = lines.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if ((lines[mid].startMs ?? 0) <= time) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low - 1;
+  }
+
   factory StructuredLyrics.fromJson(Map<String, dynamic> json) {
     final lineList =
         (json['line'] as List?)

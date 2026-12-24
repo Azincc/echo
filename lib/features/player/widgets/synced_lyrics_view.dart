@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/design/echo_design.dart';
+import '../../../data/models/lyrics_line.dart';
 import '../../../data/models/structured_lyrics.dart';
 import '../../../providers/player_provider.dart';
 
@@ -108,11 +109,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
   static final RegExp _zhEnBoundary = RegExp(
     r'^([\u4e00-\u9fff].*?)\s+([A-Za-z].*)$',
   );
-  static final RegExp _visibleLyricsCharacter = RegExp(
-    r'[^\s\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u180E'
-    r'\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFE00-\uFE0F\uFEFF]',
-    unicode: true,
-  );
 
   final ItemScrollController _itemScrollController = ItemScrollController();
   final ItemPositionsListener _itemPositionsListener =
@@ -172,27 +168,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     }
   }
 
-  int _findCurrentLineIndex(int currentMs) {
-    final lines = widget.lyrics.lines;
-    if (!widget.lyrics.synced || lines.isEmpty) return 0;
-
-    final offset = widget.lyrics.offsetMs;
-    var low = 0;
-    var high = lines.length - 1;
-    var result = 0;
-    while (low <= high) {
-      final middle = (low + high) >> 1;
-      final start = (lines[middle].startMs ?? 0) + offset;
-      if (currentMs >= start) {
-        result = middle;
-        low = middle + 1;
-      } else {
-        high = middle - 1;
-      }
-    }
-    return result;
-  }
-
   _LyricsRenderParts _splitBilingualLine(String raw) {
     final text = raw.trim();
     if (text.isEmpty) return const _LyricsRenderParts('');
@@ -218,10 +193,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
       }
     }
     return _LyricsRenderParts(text);
-  }
-
-  bool _hasVisibleLyricsCharacters(String value) {
-    return _visibleLyricsCharacter.hasMatch(value);
   }
 
   bool _handleScroll(ScrollNotification notification) {
@@ -263,8 +234,9 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     final lines = widget.lyrics.lines;
     if (lines.isEmpty) return const SizedBox.shrink();
 
-    final newIndex = _findCurrentLineIndex(widget.position.inMilliseconds);
-    final initialIndex = newIndex.clamp(0, lines.length - 1).toInt();
+    final newIndex = widget.lyrics
+        .lineIndexAt(widget.position.inMilliseconds)
+        .clamp(0, lines.length - 1);
 
     if (newIndex != _currentIndex) {
       final shouldAnimate = _hasInitialAutoPositioned;
@@ -290,8 +262,8 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
               child: ScrollablePositionedList.builder(
                 itemScrollController: _itemScrollController,
                 itemPositionsListener: _itemPositionsListener,
-                initialScrollIndex: initialIndex,
-                initialAlignment: _alignmentForIndex(initialIndex),
+                initialScrollIndex: newIndex,
+                initialAlignment: _alignmentForIndex(newIndex),
                 padding: EdgeInsets.symmetric(
                   vertical: context.echoSpacing.xxl * 2,
                   horizontal: context.echoSpacing.md,
@@ -341,15 +313,14 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     final isCurrent = widget.lyrics.synced && index == _currentIndex;
     final parts = _splitBilingualLine(line.value);
     final secondary = parts.secondary;
-    final hasVisibleLyrics = _hasVisibleLyricsCharacters(line.value);
+    final hasVisibleLyrics = LyricsLine.hasVisibleText(line.value);
     final canSeek = widget.lyrics.synced && line.startMs != null;
     final target = _seekTarget(line.startMs ?? 0);
     final timeLabel = _formatDuration(target);
     final semanticLabel = <String>[
       if (isCurrent && hasVisibleLyrics) '当前歌词',
-      if (_hasVisibleLyricsCharacters(parts.primary)) parts.primary,
-      if (secondary != null && _hasVisibleLyricsCharacters(secondary))
-        secondary,
+      if (LyricsLine.hasVisibleText(parts.primary)) parts.primary,
+      if (secondary != null && LyricsLine.hasVisibleText(secondary)) secondary,
       if (canSeek) '跳转到 $timeLabel',
     ].join('，');
     final lineContent = _SyncedLyricLineContent(

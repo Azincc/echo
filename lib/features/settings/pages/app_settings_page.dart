@@ -17,6 +17,7 @@ import '../../../data/models/server_address.dart';
 import '../../../providers/api_provider.dart';
 import '../../../providers/audio_quality_provider.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../providers/control_center_lyrics_settings_provider.dart';
 import '../../../providers/crossfade_provider.dart';
 import '../../../providers/home_layout_provider.dart';
 import '../../../providers/library_provider.dart';
@@ -26,6 +27,7 @@ import '../../../providers/replay_gain_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../../discover/pages/home_layout_editor_page.dart';
 import '../widgets/auto_fallback_setting_row.dart';
+import '../widgets/control_center_lyrics_sheet.dart';
 import '../widgets/echo_settings_components.dart';
 import '../widgets/replay_gain_sheet.dart';
 import 'audio_quality_page.dart';
@@ -297,6 +299,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     final replayGainMode = ref.watch(
       replayGainSettingsProvider.select((settings) => settings.mode),
     );
+    final controlCenterLyrics = supportsControlCenterLyrics
+        ? ref.watch(controlCenterLyricsSettingsProvider)
+        : null;
     final versionLabel = ref.watch(appVersionLabelProvider).valueOrNull;
 
     final availableLibraries = librariesAsync.valueOrNull;
@@ -424,6 +429,23 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     value: _crossfadeLabel(crossfadeMs),
                     onPressed: () => _showCrossfadeSheet(crossfadeMs),
                   ),
+                  if (controlCenterLyrics != null)
+                    EchoSettingRow(
+                      icon: AppIcons.lyrics,
+                      title: '控制中心歌词',
+                      value: !controlCenterLyrics.enabled
+                          ? '关闭'
+                          : controlCenterLyrics.useSubtitle
+                          ? '副标题'
+                          : '标题',
+                      description: '在锁屏和兼容的蓝牙屏上显示同步歌词',
+                      onPressed: () => showEchoBottomSheet<void>(
+                        context: context,
+                        useRootNavigator: true,
+                        isScrollControlled: true,
+                        builder: (_) => const ControlCenterLyricsSheet(),
+                      ),
+                    ),
                 ],
               ),
               SizedBox(height: context.echoSpacing.xl),

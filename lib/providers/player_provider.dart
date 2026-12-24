@@ -1325,6 +1325,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
+  void setControlCenterLyric(ControlCenterLyric? lyric) {
+    _audioHandler?.setControlCenterLyric(lyric);
+  }
+
   /// 更新通知栏媒体信息
   void _updateMediaItem(Song song) {
     final handler = _audioHandler;
@@ -1347,7 +1351,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final libraryId = _sessionLibraryId;
     final song = state.currentSong;
     if (handler == null || libraryId == null || song == null) return;
-    final item = handler.mediaItem.value;
+    final item = handler.originalItem;
     if (item == null || item.id != song.id) return;
     if (item.artUri != null && !coverChanged) return;
     final session = _playDebugSession;
@@ -1379,9 +1383,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       );
       if (uri != null &&
           _isPlaybackContextCurrent(session: session, songId: song.id) &&
-          state.currentSong?.artworkReference == song.artworkReference &&
-          identical(handler.mediaItem.value, item)) {
-        handler.mediaItem.add(item.copyWith(artUri: uri));
+          state.currentSong?.artworkReference == song.artworkReference) {
+        handler.updateArtwork(item, uri);
       }
     } catch (error) {
       Logger.debug(
@@ -2249,7 +2252,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     );
     final player = _audioPlayer;
     if (player != null && hadLibrary) {
-      _audioHandler?.mediaItem.add(null);
+      _audioHandler?.clearMediaItem();
       final stop = _audioHandler?.stopSession() ?? player.stop();
       _audioStopped = Future.wait([_audioStopped, stop]).then<void>(
         (_) {},
@@ -2844,7 +2847,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       shuffleHistoryCount: _shuffleBackHistory.length,
     );
     if (replacement == null) {
-      _audioHandler?.mediaItem.add(null);
+      _audioHandler?.clearMediaItem();
     } else {
       _updateMediaItem(replacement);
       if (resume) unawaited(play());

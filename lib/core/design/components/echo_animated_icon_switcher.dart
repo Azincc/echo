@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../echo_context.dart';
+import 'echo_keyed_switcher.dart';
 
 /// Switches the glyph inside a stable, independently labelled touch target.
 class EchoAnimatedIconSwitcher extends StatelessWidget {
@@ -19,11 +20,11 @@ class EchoAnimatedIconSwitcher extends StatelessWidget {
       context,
       _favorite ? context.echoMotion.state : const Duration(milliseconds: 140),
     );
-    if (duration == Duration.zero) return icon;
-    return AnimatedSwitcher(
+    return EchoKeyedSwitcher(
+      token: icon.icon,
       duration: duration,
       transitionBuilder: _favorite ? _bounce : _rotate,
-      child: KeyedSubtree(key: ValueKey(icon.icon), child: icon),
+      child: icon,
     );
   }
 

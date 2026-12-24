@@ -177,6 +177,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
 
     await showEchoBottomSheet<void>(
       context: context,
+      diagnosticName: 'mini_player_actions',
       useRootNavigator: true,
       isScrollControlled: true,
       builder: (sheetContext) => EchoBottomSheet(

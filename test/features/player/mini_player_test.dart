@@ -7,6 +7,7 @@ import 'package:echoes/data/models/song.dart';
 import 'package:echoes/features/player/widgets/mini_player.dart';
 import 'package:echoes/features/player/widgets/player_hero_helpers.dart';
 import 'package:echoes/providers/palette_provider.dart';
+import 'package:echoes/providers/player/queue_order.dart';
 import 'package:echoes/providers/player_provider.dart';
 import 'package:echoes/widgets/cover_art_image.dart';
 import 'package:flutter/material.dart';
@@ -509,33 +510,54 @@ void main() {
     expect(find.text('曲目操作'), findsOneWidget);
   });
 
-  testWidgets('shuffle swipe never previews a guessed adjacent cover', (
-    tester,
-  ) async {
-    var next = 0;
-    final shuffled = PlayerState(
-      currentSong: songs[1],
-      queue: songs,
-      currentIndex: 1,
-      shuffleEnabled: true,
-      position: const Duration(seconds: 50),
-      duration: const Duration(seconds: 200),
-    );
-    await tester.pumpWidget(
-      appFor(view(state: shuffled, onNext: () async => next += 1)),
-    );
-    await tester.pump();
+  testWidgets(
+    'shuffle previews known in-round neighbors and waits only at round wrap',
+    (tester) async {
+      var next = 0;
+      final inRound = PlayerState(
+        currentSong: songs[1],
+        queue: songs,
+        currentIndex: 1,
+        shuffleEnabled: true,
+        order: const QueueOrder(history: <int>[2], forward: <int>[0]),
+        position: const Duration(seconds: 50),
+        duration: const Duration(seconds: 200),
+      );
+      await tester.pumpWidget(
+        appFor(view(state: inRound, onNext: () async => next += 1)),
+      );
+      await tester.pump();
 
-    expect(find.text('Before'), findsNothing);
-    expect(find.text('After'), findsNothing);
+      expect(find.text('Before'), findsOneWidget);
+      expect(find.text('After'), findsOneWidget);
 
-    await tester.drag(
-      find.byKey(const Key('mini-player-track')),
-      const Offset(-100, 0),
-    );
-    await tester.pump(const Duration(milliseconds: 60));
-    expect(next, 1);
-  });
+      final roundEnd = PlayerState(
+        currentSong: songs[2],
+        queue: songs,
+        currentIndex: 2,
+        shuffleEnabled: true,
+        position: const Duration(seconds: 50),
+        duration: const Duration(seconds: 200),
+      );
+      await tester.pumpWidget(
+        appFor(view(state: roundEnd, onNext: () async => next += 1)),
+      );
+      await tester.pump();
+
+      expect(
+        find.text('A very long current song title that still remains operable'),
+        findsOneWidget,
+      );
+      expect(find.text('Before'), findsNothing);
+
+      await tester.drag(
+        find.byKey(const Key('mini-player-track')),
+        const Offset(-100, 0),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(next, 1);
+    },
+  );
 
   testWidgets('preview songs use their remote cover in the compact player', (
     tester,

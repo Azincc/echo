@@ -69,7 +69,7 @@ class DownloadService {
           );
           _processQueue();
         } else {
-          Logger.info('Song ${song.title} already downloaded');
+          Logger.info('Song ${song.id} already downloaded');
         }
         return;
       }

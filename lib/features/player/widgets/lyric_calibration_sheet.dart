@@ -11,6 +11,7 @@ Future<void> showLyricCalibrationSheet({
   required EchoMediaVisuals visuals,
 }) => showEchoBottomSheet<void>(
   context: context,
+  diagnosticName: 'lyric_calibration',
   useRootNavigator: true,
   isScrollControlled: true,
   builder: (_) => EchoMediaColorScope(

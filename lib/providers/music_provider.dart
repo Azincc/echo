@@ -366,6 +366,7 @@ final searchProvider = FutureProvider.autoDispose.family<SearchResult, String>((
   }
   try {
     await ref.read(ensureActiveAddressProvider)();
+    Logger.infoWithTag(_musicLogTag, 'search started');
     final result = await repository.search(
       query: query,
       artistCount: SearchCategory.artist.pageSize,
@@ -373,11 +374,15 @@ final searchProvider = FutureProvider.autoDispose.family<SearchResult, String>((
       songCount: SearchCategory.song.pageSize,
     );
     if (disposed) return emptyResult;
+    Logger.infoWithTag(
+      _musicLogTag,
+      'search completed songs=${result.songs.length} albums=${result.albums.length} artists=${result.artists.length}',
+    );
     ref.read(searchLoadFailedProvider(query).notifier).state = false;
     return result;
   } catch (e) {
     if (disposed) return emptyResult;
-    Logger.warnWithTag(_musicLogTag, 'search failed: query=$query', e);
+    Logger.warnWithTag(_musicLogTag, 'search failed', e);
     ref.read(searchLoadFailedProvider(query).notifier).state = true;
     return emptyResult;
   }

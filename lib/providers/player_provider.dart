@@ -294,7 +294,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       _audioHandler?.onPause = pause;
       _audioHandler?.onStop = stop;
     } catch (e) {
-      Logger.warn('AudioService not available: $e');
+      Logger.warn('AudioService not available', e);
       player = AudioPlayer(
         audioLoadConfiguration: const AudioLoadConfiguration(
           androidLoadControl: AndroidLoadControl(
@@ -839,7 +839,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     var triedOnlineTranscode = false;
     try {
       _seekDbg(
-        'playSong start song=${song.id} title="${song.title}" '
+        'playSong start song=${song.id} '
         'suffix=${song.suffix} duration=${song.duration}s '
         'queue=${playQueue.length} index=$playIndex autoPlay=$autoPlay',
       );
@@ -909,7 +909,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         libraryId,
       );
       if (downloadedPath != null && fileExistsSync(downloadedPath)) {
-        Logger.info('Playing from download: ${song.title}');
+        Logger.infoWithTag(
+          _playerLogTag,
+          'Playing from download song=${song.id}',
+        );
         _playDbg(
           'sid=$debugSession source=download setFilePath path=$downloadedPath',
         );
@@ -958,7 +961,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         quality: effectiveQuality,
       );
       if (cachedPath != null && fileExistsSync(cachedPath)) {
-        Logger.info('Playing from cache: ${song.title}');
+        Logger.infoWithTag(_playerLogTag, 'Playing from cache song=${song.id}');
         _playDbg(
           'sid=$debugSession source=cache setFilePath path=$cachedPath '
           'quality=${effectiveQuality.name}',
@@ -1971,6 +1974,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 暂停（带淡出）
   Future<void> pause() async {
+    Logger.infoWithTag(_playerLogTag, 'pause requested');
     _setPlayRequested(false);
     _clearCurrentPlaybackRetry(reason: 'user_paused');
     final playbackSession = _playDebugSession;
@@ -1986,6 +1990,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   Future<void> stop() {
+    Logger.infoWithTag(_playerLogTag, 'stop requested');
     _playRequested = false;
     _finishPreparingSong(_playDebugSession);
     ++_playDebugSession;
@@ -2004,6 +2009,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   Future<void> play() {
     final song = state.currentSong;
     if (song == null) return Future.value();
+    Logger.infoWithTag(_playerLogTag, 'play requested');
     if (_stoppingForSleep) cancelSleepTimer();
     _setPlayRequested(true);
     if (state.pendingPlayIntent != null) {
@@ -2032,6 +2038,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// 上一首按真正经过的队列条目返回，即使跨过一次洗牌。
   Future<void> previous() async {
     if (!state.hasPrevious) return;
+    Logger.infoWithTag(_playerLogTag, 'previous requested');
     final history = state.order.history;
     final index = history.isNotEmpty
         ? history.last
@@ -2046,6 +2053,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   Future<void> next() async {
     if (!state.hasNext) return;
+    Logger.infoWithTag(_playerLogTag, 'next requested');
     if (state.isPreviewSession && _previousQueue != null) {
       await restorePreviousQueue();
       return;
@@ -2155,6 +2163,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// 跳转到队列中的指定歌曲
   Future<void> skipToQueueItem(int index) async {
     if (index < 0 || index >= state.queue.length) return;
+    Logger.infoWithTag(_playerLogTag, 'queue select index=$index');
 
     final song = state.queue[index];
     await playSong(song, queue: state.queue, index: index);
@@ -2582,6 +2591,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       return index;
     }
 
+    Logger.infoWithTag(_playerLogTag, 'queue move from=$from to=$to');
     final reordered = [...queue];
     reordered.insert(to, reordered.removeAt(from));
     _remapQueueReferences(remap);
@@ -2614,6 +2624,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   void addAllToQueue(List<Song> songs, {bool albumQueue = false}) {
     if (songs.isEmpty) return;
+    Logger.infoWithTag(_playerLogTag, 'queue add count=${songs.length}');
     final base = _editableQueue;
     if (base.queue.isEmpty || base.isPreviewSession) {
       final first = songs.first;
@@ -2655,6 +2666,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       return;
     }
     final insertIndex = base.currentIndex + 1 + base.order.upNext;
+    Logger.infoWithTag(_playerLogTag, 'queue play next index=$insertIndex');
     final queue = [...base.queue]..insert(insertIndex, song);
     if (identical(base, state)) {
       _remapQueueReferences((i) => i >= insertIndex ? i + 1 : i);
@@ -2672,6 +2684,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   Future<void> clearQueue() async {
     final keep = state.currentSong == null ? 0 : state.currentIndex + 1;
     if (keep >= state.queue.length) return;
+    Logger.infoWithTag(
+      _playerLogTag,
+      'queue clear upcoming count=${state.queue.length - keep}',
+    );
     _remapQueueReferences((index) => index < keep ? index : null);
     state = state.copyWith(
       queue: state.queue.take(keep).toList(),
@@ -2720,6 +2736,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// 从队列移除
   void removeFromQueue(int index) {
     if (index < 0 || index >= state.queue.length) return;
+    Logger.infoWithTag(_playerLogTag, 'queue remove index=$index');
     final resume =
         state.pauseControlVisible ||
         (_pendingQueueIndex != null && _playRequested);

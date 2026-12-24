@@ -79,7 +79,8 @@ class _MediaDetailScaffoldState extends State<MediaDetailScaffold> {
                 titleWidget: Semantics(
                   label: title,
                   excludeSemantics: true,
-                  child: AnimatedSwitcher(
+                  child: EchoKeyedSwitcher(
+                    token: title,
                     duration: duration,
                     layoutBuilder: (current, previous) => Stack(
                       alignment: AlignmentDirectional.centerStart,
@@ -97,7 +98,6 @@ class _MediaDetailScaffoldState extends State<MediaDetailScaffold> {
                     ),
                     child: Text(
                       title,
-                      key: ValueKey(title),
                       style: context.echoTypography.headline,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

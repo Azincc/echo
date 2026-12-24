@@ -12,7 +12,7 @@ import 'player_cover_art.dart';
 import 'player_motion.dart';
 
 /// The center slot always represents confirmed playback. A drag previews the
-/// adjacent queue entry, while shuffle waits for the player to choose a song.
+/// established adjacent queue entry, waiting only at a shuffled round wrap.
 class FullPlayerArtwork extends ConsumerStatefulWidget {
   const FullPlayerArtwork({
     super.key,

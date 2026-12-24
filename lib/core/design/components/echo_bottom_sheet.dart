@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_icons.dart';
+import '../../utils/logger.dart';
 import '../echo_context.dart';
 import '../tokens/echo_spacing.dart';
 import 'echo_icon_button.dart';
@@ -14,6 +15,8 @@ import 'echo_glass.dart';
 Future<T?> showEchoBottomSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  // Static action name only. Sheet titles may contain media or account data.
+  String? diagnosticName,
   bool useRootNavigator = false,
   bool isScrollControlled = false,
   bool isDismissible = true,
@@ -24,6 +27,8 @@ Future<T?> showEchoBottomSheet<T>({
   final previousFocus = FocusManager.instance.primaryFocus;
   final motion = context.echoMotion;
   final duration = motion.resolve(context, motion.scene);
+  final label = diagnosticName ?? 'from:${context.widget.runtimeType}';
+  Logger.infoWithTag('NAV', 'open sheet=$label');
   final result = await showModalBottomSheet<T>(
     context: context,
     useRootNavigator: useRootNavigator,
@@ -60,6 +65,7 @@ Future<T?> showEchoBottomSheet<T>({
     ),
   );
 
+  Logger.infoWithTag('NAV', 'close sheet=$label');
   if (context.mounted && previousFocus?.canRequestFocus == true) {
     previousFocus!.requestFocus();
   }

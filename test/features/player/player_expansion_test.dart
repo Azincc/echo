@@ -1,5 +1,6 @@
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
+import 'package:echoes/core/utils/logger.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/features/player/pages/full_player_page.dart';
 import 'package:echoes/features/player/widgets/mini_player.dart';
@@ -271,6 +272,8 @@ void main() {
     tester,
   ) async {
     await pumpPlayer(tester);
+    Logger.clearBuffer();
+    addTearDown(Logger.clearBuffer);
     final buttons = find.byKey(const Key('full_player_transport_controls'));
     await tester.tap(track);
     await tester.pump();
@@ -286,6 +289,13 @@ void main() {
     expect(tester.element(buttons), same(transport));
     await tester.pumpAndSettle();
     expect(track.hitTestable(), findsOneWidget);
+    final actions = Logger.exportLogs()
+        .split('\n')
+        .where((line) => line.contains('full_player'));
+    expect(actions, [
+      contains('open full_player'),
+      contains('close full_player'),
+    ]);
   });
 
   testWidgets('a diagonal skip never replaces the mini player with a preview', (

@@ -160,7 +160,7 @@ final addressPoolProvider = Provider<AddressPool>((ref) {
         ref.read(libraryRepositoryProvider).updateAddress(addr).catchError((e) {
           Logger.warnWithTag(
             'API',
-            'failed to persist address update: ${addr.label}',
+            'failed to persist address update: ${addr.id}',
             e,
           );
         }),
@@ -264,7 +264,7 @@ final activeLibrarySynchronizerProvider = Provider<void>((ref) {
   if (activeLib != null) {
     Logger.infoWithTag(
       'API',
-      'sync active library: ${activeLib.name} addresses=${activeLib.addresses.length}',
+      'sync active library: ${activeLib.id} addresses=${activeLib.addresses.length}',
     );
     pool.setAddresses(activeLib.addresses);
   } else {

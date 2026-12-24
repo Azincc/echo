@@ -188,7 +188,6 @@ class _ConnectionLabel extends StatelessWidget {
     final duration = motion.resolve(context, motion.state);
     final text = Text(
       label,
-      key: ValueKey(label),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: context.echoTypography.metadata.copyWith(
@@ -200,7 +199,8 @@ class _ConnectionLabel extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       duration: duration,
       curve: motion.easeOut,
-      child: AnimatedSwitcher(
+      child: EchoKeyedSwitcher(
+        token: label,
         duration: duration,
         switchInCurve: motion.easeOut,
         // Only the incoming label determines the new width, even while a

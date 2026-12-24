@@ -300,7 +300,7 @@ class AddressPool {
         _setActiveAddress(updatedActive);
         Logger.infoWithTag(
           _tag,
-          'manual mode keeps active address: ${updatedActive.label}'
+          'manual mode keeps active address: ${updatedActive.id}'
           ' status=${updatedActive.status.name}'
           ' latency=${updatedActive.lastLatencyMs ?? -1}ms',
         );
@@ -394,7 +394,7 @@ class AddressPool {
       } else {
         Logger.warnWithTag(
           _tag,
-          'probe failed (status=${response.statusCode}) for ${address.label}',
+          'probe failed (status=${response.statusCode}) for ${address.id}',
         );
         return address.copyWith(
           status: ServerAddressStatus.failed,
@@ -405,7 +405,7 @@ class AddressPool {
       final latency = DateTime.now().difference(start).inMilliseconds;
       Logger.warnWithTag(
         _tag,
-        'probe exception for ${address.label} '
+        'probe exception for ${address.id} '
         'latency=${latency}ms (${e.runtimeType})',
       );
       return address.copyWith(
@@ -523,12 +523,9 @@ class AddressPool {
 
     onActiveAddressChanged?.call(_activeAddress);
     if (newActive?.id != oldActive?.id) {
-      final oldLabel = oldActive?.label ?? 'none';
-      final newLabel = newActive?.label ?? 'none';
-      Logger.infoWithTag(
-        _tag,
-        'active address changed: $oldLabel -> $newLabel',
-      );
+      final oldId = oldActive?.id ?? 'none';
+      final newId = newActive?.id ?? 'none';
+      Logger.infoWithTag(_tag, 'active address changed: $oldId -> $newId');
     }
   }
 
@@ -562,7 +559,7 @@ class AddressPool {
       (a) => a.routeIdentity == addr.routeIdentity,
     );
     if (index != -1 && _addresses[index].status != ServerAddressStatus.failed) {
-      Logger.warnWithTag(_tag, 'markFailed: ${addr.label}');
+      Logger.warnWithTag(_tag, 'markFailed: ${addr.id}');
       _addresses[index] = _addresses[index].copyWith(
         status: ServerAddressStatus.failed,
       );
@@ -621,7 +618,7 @@ class AddressPool {
 
   /// 切换到手动模式（锁定指定地址）
   Future<void> setManualMode(ServerAddress addr) async {
-    Logger.infoWithTag(_tag, 'switching to manual mode: ${addr.label}');
+    Logger.infoWithTag(_tag, 'switching to manual mode: ${addr.id}');
     // Probe it first to update latency
     final generation = _addressGeneration;
     final probed = await probeAddress(addr);
@@ -639,10 +636,7 @@ class AddressPool {
         _addresses[i] = probed.copyWith(isLocked: true);
         _reportAddress(_addresses[i]);
         _setActiveAddress(_addresses[i]);
-        Logger.infoWithTag(
-          _tag,
-          'manual active address set: ${_activeAddress?.label ?? addr.label}',
-        );
+        Logger.infoWithTag(_tag, 'manual active address set: ${addr.id}');
       } else if (a.isLocked) {
         // Unlock others
         _addresses[i] = a.copyWith(isLocked: false);
@@ -657,10 +651,7 @@ class AddressPool {
     bool manual = true,
     bool Function()? stillCurrent,
   }) async {
-    Logger.infoWithTag(
-      _tag,
-      'switchTo requested: ${addr.label}, manual=$manual',
-    );
+    Logger.infoWithTag(_tag, 'switchTo requested: ${addr.id}, manual=$manual');
     if (manual) {
       await setManualMode(addr);
       final ok = _activeAddress?.status == ServerAddressStatus.ok;

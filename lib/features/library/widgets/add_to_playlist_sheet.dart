@@ -38,6 +38,7 @@ Future<void> showAddToPlaylistSheet({
   final recent = libraryRecentsProvider((libraryId, LibraryRecents.playlist));
   final destination = await showEchoBottomSheet<_Destination>(
     context: context,
+    diagnosticName: 'add_to_playlist',
     useRootNavigator: true,
     isScrollControlled: true,
     builder: (_) => _PlaylistPicker(

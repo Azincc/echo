@@ -54,6 +54,7 @@ Future<void> showSongOptionsSheet({
 }) async {
   await showEchoBottomSheet<void>(
     context: context,
+    diagnosticName: 'song_options',
     useRootNavigator: useRootNavigator,
     isScrollControlled: true,
     builder: (_) {

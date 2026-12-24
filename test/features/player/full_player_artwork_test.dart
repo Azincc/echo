@@ -320,4 +320,51 @@ void main() {
       expect(settledScale, closeTo(1.0, 0.001));
     },
   );
+
+  testWidgets(
+    'shuffle previews known in-round neighbor cover and omits preview only at round end',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final round = [...songs, Song(id: 'c', title: 'End')];
+      final player = TestPlayerNotifier(
+        PlayerState(
+          queue: round,
+          currentSong: round.first,
+          currentIndex: 0,
+          shuffleEnabled: true,
+        ),
+      );
+      await mount(tester, player);
+
+      final inRoundDrag = await tester.startGesture(tester.getCenter(cover));
+      await inRoundDrag.moveBy(const Offset(-140, 0));
+      await tester.pump();
+      expect(find.byType(CoverArtImage), findsNWidgets(2));
+      await inRoundDrag.up();
+      await tester.pumpAndSettle();
+      expect(player.nextCount, 1);
+
+      player.emit(
+        PlayerState(
+          queue: round,
+          currentSong: round.last,
+          currentIndex: round.length - 1,
+          shuffleEnabled: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final roundEndDrag = await tester.startGesture(tester.getCenter(cover));
+      await roundEndDrag.moveBy(const Offset(-140, 0));
+      await tester.pump();
+      expect(find.byType(CoverArtImage), findsOneWidget);
+      await roundEndDrag.up();
+      await tester.pumpAndSettle();
+      expect(player.nextCount, 2);
+    },
+  );
 }

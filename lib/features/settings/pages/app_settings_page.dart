@@ -96,6 +96,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     setState(() => _isExportingLogs = true);
 
     try {
+      final lineCount = Logger.bufferedLineCount;
       final logContent = Logger.exportLogs();
       if (logContent.isEmpty) {
         _showMessage('暂无日志可导出');
@@ -107,17 +108,22 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
           .replaceAll(':', '-')
           .split('.')
           .first;
-      await Share.shareXFiles([
-        XFile.fromData(
-          utf8.encode(logContent),
-          mimeType: 'text/plain',
-          name: 'echoes_log_$timestamp.txt',
-        ),
-      ], subject: 'echoes 日志导出 $timestamp');
+      final filename = 'echoes_log_$timestamp.txt';
+      await Share.shareXFiles(
+        [
+          XFile.fromData(
+            utf8.encode(logContent),
+            mimeType: 'text/plain',
+            name: filename,
+          ),
+        ],
+        fileNameOverrides: [filename],
+        subject: 'echoes 日志导出 $timestamp',
+      );
 
       Logger.infoWithTag(
         'LOG_EXPORT',
-        'exported ${Logger.bufferedLineCount} lines to share payload'
+        'exported $lineCount lines to share payload'
             '${kIsWeb ? " (web)" : ""}',
       );
     } catch (error) {
@@ -531,15 +537,21 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                         : null,
                     onPressed: _isCheckingUpdate ? null : _checkForUpdates,
                   ),
-                  EchoSettingRow(
-                    icon: AppIcons.fileText,
-                    title: '导出诊断日志',
-                    value: '${Logger.bufferedLineCount} 条',
-                    semanticLabel: _isExportingLogs ? '导出诊断日志，正在准备分享文件' : null,
-                    trailing: _isExportingLogs
-                        ? const EchoSpinningIcon()
-                        : null,
-                    onPressed: _isExportingLogs ? null : _exportLogs,
+                  StreamBuilder<int>(
+                    stream: Logger.lineCountChanges,
+                    builder: (context, snapshot) => EchoSettingRow(
+                      icon: AppIcons.fileText,
+                      title: '导出诊断日志',
+                      description: '仅保留本次运行的最近 ${Logger.capacity} 条记录',
+                      value: '${snapshot.data ?? Logger.bufferedLineCount} 条',
+                      semanticLabel: _isExportingLogs
+                          ? '导出诊断日志，正在准备分享文件'
+                          : null,
+                      trailing: _isExportingLogs
+                          ? const EchoSpinningIcon()
+                          : null,
+                      onPressed: _isExportingLogs ? null : _exportLogs,
+                    ),
                   ),
                   EchoSettingRow(
                     icon: AppIcons.info,

@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/services/update_checker.dart';
 import 'package:echoes/core/theme/app_theme.dart';
+import 'package:echoes/core/utils/logger.dart';
 import 'package:echoes/data/models/appearance_settings.dart';
 import 'package:echoes/data/sources/local_storage.dart';
 import 'package:echoes/features/settings/pages/theme_settings_page.dart';
@@ -23,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TestAuthNotifier extends StateNotifier<AuthState>
@@ -31,6 +35,25 @@ class _TestAuthNotifier extends StateNotifier<AuthState>
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CaptureShare extends SharePlatform {
+  late XFile file;
+  String? filename;
+
+  @override
+  Future<ShareResult> shareXFiles(
+    List<XFile> files, {
+    String? subject,
+    String? text,
+    Rect? sharePositionOrigin,
+    List<String>? fileNameOverrides,
+  }) async {
+    file = files.single;
+    filename = fileNameOverrides?.single;
+    Logger.info('action while sharing');
+    return const ShareResult('test', ShareResultStatus.success);
+  }
 }
 
 void main() {
@@ -262,6 +285,56 @@ void main() {
     expect(find.byType(Badge), findsNothing);
     expect(requests, [false, true]);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('settings shares all displayed diagnostics as a UTF-8 snapshot', (
+    tester,
+  ) async {
+    final previous = SharePlatform.instance;
+    final capture = _CaptureShare();
+    SharePlatform.instance = capture;
+    addTearDown(() {
+      SharePlatform.instance = previous;
+      Logger.clearBuffer();
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith((_) => _TestAuthNotifier(AuthState())),
+          librariesProvider.overrideWith((_) => Stream.value([])),
+          appVersionLabelProvider.overrideWith((_) async => 'v1.0.5'),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const AppSettingsPage(),
+        ),
+      ),
+    );
+    final export = find.text('导出诊断日志');
+    await tester.scrollUntilVisible(
+      export,
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    Logger.clearBuffer();
+    Logger.infoWithTag('NAV', '打开播放队列');
+    Logger.infoWithTag('PLAYER', 'next requested');
+    await tester.pumpAndSettle();
+    expect(find.text('2 条'), findsOneWidget);
+
+    final snapshot = Logger.exportLogs();
+    await tester.tap(export);
+    await tester.pumpAndSettle();
+
+    expect(capture.file.mimeType, 'text/plain');
+    expect(capture.filename, matches(r'^echoes_log_.*\.txt$'));
+    expect(utf8.decode(await capture.file.readAsBytes()), snapshot);
+    expect(snapshot.split('\n'), hasLength(2));
+    expect(snapshot, contains('打开播放队列'));
+    expect(snapshot, contains('next requested'));
+    expect(Logger.exportLogs(), contains('exported 2 lines'));
+    expect(find.text('4 条'), findsOneWidget);
   });
 
   testWidgets(

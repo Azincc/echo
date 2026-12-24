@@ -110,7 +110,7 @@ final activeLibraryProvider = Provider<MusicLibrary?>((ref) {
       }
 
       if (_lastActiveLibrary?.id != current.id) {
-        Logger.infoWithTag('LIBRARY', 'active library -> ${current.name}');
+        Logger.infoWithTag('LIBRARY', 'active library -> ${current.id}');
       }
       _lastActiveLibrary = current;
       return current;

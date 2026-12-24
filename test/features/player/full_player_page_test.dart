@@ -3,8 +3,11 @@ import 'dart:ui' show SemanticsAction, Tristate;
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/audio_quality.dart';
+import 'package:echoes/data/models/lyrics.dart';
+import 'package:echoes/data/models/lyrics_line.dart';
 import 'package:echoes/data/models/music_library.dart';
 import 'package:echoes/data/models/song.dart';
+import 'package:echoes/data/models/structured_lyrics.dart';
 import 'package:echoes/data/repositories/library_repository.dart';
 import 'package:echoes/features/player/pages/full_player_page.dart';
 import 'package:echoes/features/player/widgets/mini_player.dart';
@@ -1412,6 +1415,95 @@ void main() {
     await tester.tap(find.bySemanticsLabel('取消定时'));
     await tester.pumpAndSettle();
     expect(find.text('正在播放'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('lyric preview rapid repeat lines and closing full player', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final notifier = _QueueTransport(
+      initialState().copyWith(position: const Duration(milliseconds: 500)),
+    );
+    final lyrics = Lyrics(
+      sourceId: 'subsonic',
+      entries: [
+        StructuredLyrics(
+          synced: true,
+          lines: [
+            LyricsLine(startMs: 0, value: '作词 : Taylor Swift'),
+            LyricsLine(startMs: 1000, value: '作曲 : Taylor Swift'),
+            LyricsLine(startMs: 2000, value: '作词 : Taylor Swift'),
+            LyricsLine(startMs: 3000, value: '第三句歌词'),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          libraryRepositoryProvider.overrideWithValue(
+            _EmptyLibraryRepository(),
+          ),
+          playerProvider.overrideWith((ref) => notifier),
+          currentSongPaletteProvider.overrideWith((ref) async => null),
+          themedPlayerVisualsProvider(Brightness.dark).overrideWithValue(
+            EchoMediaVisuals.fallback(brightness: Brightness.dark),
+          ),
+          currentLyricsProvider.overrideWith((ref) async => lyrics),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: const Scaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('mini-player-track')));
+    await tester.pumpAndSettle();
+
+    notifier.emit(
+      initialState().copyWith(position: const Duration(milliseconds: 500)),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+    notifier.emit(
+      initialState().copyWith(position: const Duration(milliseconds: 1500)),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+    notifier.emit(
+      initialState().copyWith(position: const Duration(milliseconds: 2500)),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+    notifier.emit(
+      initialState().copyWith(position: const Duration(milliseconds: 3500)),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('第三句歌词'), findsOneWidget);
+
+    // Also verify rapid A -> B -> A -> C track switches do not collide keys
+    // before closing the route.
+    final trackC = Song(id: 'third', title: 'Third song');
+    final queue = <Song>[song, initialState().queue[1], trackC];
+    for (final index in [1, 0, 2]) {
+      notifier.emit(
+        initialState().copyWith(
+          queue: queue,
+          currentSong: queue[index],
+          currentIndex: index,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+
+    await tester.tap(find.bySemanticsLabel('收起播放器'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

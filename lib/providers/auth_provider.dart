@@ -77,7 +77,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         );
         Logger.infoWithTag(
           'AUTH',
-          'auth state init success, active library=${active.name}',
+          'auth state init success, active library=${active.id}',
         );
       } else {
         state = state.copyWith(
@@ -191,7 +191,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// 切换当前 Library
   void switchLibrary(MusicLibrary library) {
-    Logger.infoWithTag('AUTH', 'switchLibrary: ${library.name}');
+    Logger.infoWithTag('AUTH', 'switchLibrary: ${library.id}');
     state = state.copyWith(currentLibrary: library, isAuthenticated: true);
   }
 

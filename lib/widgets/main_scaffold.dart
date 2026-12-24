@@ -129,6 +129,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   }
 
   void _syncVisibleBranch(int branchIndex) {
+    Logger.infoWithTag('NAV', 'branch=$branchIndex');
     _lastSyncedBranchIndex = branchIndex;
     ref.read(currentVisibleBranchIndexProvider.notifier).state = branchIndex;
   }

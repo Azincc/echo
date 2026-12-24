@@ -24,6 +24,7 @@ Future<void> showAlbumOptionsSheet({
 }) async {
   await showEchoBottomSheet<void>(
     context: context,
+    diagnosticName: 'album_options',
     useRootNavigator: useRootNavigator,
     isScrollControlled: true,
     builder: (_) =>

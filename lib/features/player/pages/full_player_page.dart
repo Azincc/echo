@@ -10,6 +10,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassBackdropGroup, GlassButtonGroup, GlassButtonGroupItem;
 
 import '../../../core/design/echo_design.dart';
+import '../../../core/utils/logger.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/lyrics_cover_provider.dart';
 import '../../../providers/lyric_calibration_provider.dart';
@@ -104,6 +105,10 @@ class FullPlayerRoute extends ModalRoute<void> {
 
   @override
   TickerFuture didPush() {
+    Logger.infoWithTag(
+      'PLAYER',
+      'open full_player drag=${initialExpansion > 0}',
+    );
     depth?.claim(this);
     if (depth != null && transitionDuration != Duration.zero) {
       controller!.addListener(_updateDepth);
@@ -231,6 +236,7 @@ class FullPlayerRoute extends ModalRoute<void> {
 
   @override
   void didComplete(void result) {
+    Logger.infoWithTag('PLAYER', 'close full_player');
     _dragging = false;
     if (_popping) {
       _releaseOrTrackUserGesture();
@@ -510,6 +516,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage>
   void _toggleLyrics() {
     if (_isClosingRoute) return;
     final next = !_showLyrics;
+    Logger.infoWithTag('PLAYER', 'lyrics visible=$next');
     setState(() => _showLyrics = next);
     if (context.echoReduceMotion) {
       _lyricsController.value = next ? 1 : 0;
@@ -1040,14 +1047,14 @@ class _LyricPreview extends ConsumerWidget {
       onPressed: onTap,
       semanticLabel: '当前歌词，$line，打开歌词',
       child: Center(
-        child: AnimatedSwitcher(
+        child: EchoKeyedSwitcher(
+          token: line,
           duration: context.echoMotion.resolve(
             context,
             context.echoMotion.state,
           ),
           child: Text(
             line,
-            key: ValueKey(line),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,

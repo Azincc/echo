@@ -12,6 +12,7 @@ Future<void> showSleepTimerSheet({
   required EchoMediaVisuals visuals,
 }) => showEchoBottomSheet<void>(
   context: context,
+  diagnosticName: 'sleep_timer',
   useRootNavigator: true,
   isScrollControlled: true,
   builder: (context) => EchoMediaColorScope(

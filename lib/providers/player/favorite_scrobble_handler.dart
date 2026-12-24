@@ -102,7 +102,7 @@ class FavoriteScrobbleHandler {
           (currentSong?.id == song.id ? currentSong!.starred : song.starred);
       final newStarred = !currentStarred;
       await _musicRepository.setSongStarred(song.id, newStarred);
-      Logger.info('Toggled favorite for ${song.title}: $newStarred');
+      Logger.info('Toggled favorite for ${song.id}: $newStarred');
       return newStarred;
     } catch (e) {
       Logger.error('Failed to toggle favorite', e);

@@ -113,7 +113,7 @@ class CacheManagerHandler {
         Uri.parse(streamUrl),
         cacheFile: fileForPath(cacheFilePath),
       );
-      Logger.info('Pre-caching next song: ${nextSong.title}');
+      Logger.info('Pre-caching next song: ${nextSong.id}');
 
       // 监听 downloadProgressStream，下载完成时注册缓存
       // ignore: experimental_member_use

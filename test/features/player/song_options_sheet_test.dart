@@ -1,5 +1,6 @@
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
+import 'package:echoes/core/utils/logger.dart';
 import 'package:echoes/data/models/music_library.dart';
 import 'package:echoes/data/models/song.dart';
 import 'package:echoes/data/repositories/library_repository.dart';
@@ -91,6 +92,8 @@ void main() {
       ),
     );
 
+    Logger.clearBuffer();
+    addTearDown(Logger.clearBuffer);
     await tester.tap(find.text('打开操作'));
     await tester.pumpAndSettle();
     expect(find.text('离线曲目操作'), findsOneWidget);
@@ -100,6 +103,10 @@ void main() {
     await tester.tap(find.text('添加到离线下载队列'));
     await tester.pumpAndSettle();
     expect(activations, 1);
+    final log = Logger.exportLogs();
+    expect(log, contains('open sheet=song_options'));
+    expect(log, contains('close sheet=song_options'));
+    expect(log, isNot(contains(song.title)));
     expect(hostContext.mounted, isTrue);
   });
 

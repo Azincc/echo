@@ -10,6 +10,7 @@ export 'components/echo_empty_state.dart';
 export 'components/echo_glass.dart';
 export 'components/echo_icon.dart';
 export 'components/echo_icon_button.dart';
+export 'components/echo_keyed_switcher.dart';
 export 'components/echo_message.dart';
 export 'components/echo_page_header.dart';
 export 'components/echo_page_route.dart';

@@ -612,7 +612,8 @@ class PlayerIdentity extends StatelessWidget {
       ],
     );
     if (expansion == 0) return identity;
-    return AnimatedSwitcher(
+    return EchoKeyedSwitcher(
+      token: song.id,
       duration: context.echoMotion.resolve(context, context.echoMotion.state),
       layoutBuilder: (current, outgoing) => Stack(
         alignment: AlignmentDirectional.centerStart,

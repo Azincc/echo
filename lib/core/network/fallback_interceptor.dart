@@ -122,10 +122,7 @@ class FallbackInterceptor extends Interceptor {
 
     final next = _addressPool.getNextAvailable();
     if (next == null || next.id == current.id) return handler.next(err);
-    Logger.infoWithTag(
-      _tag,
-      'trying switch: ${current.label} -> ${next.label}',
-    );
+    Logger.infoWithTag(_tag, 'trying switch: ${current.id} -> ${next.id}');
     final key = (current.routeIdentity, next.routeIdentity);
     final switched = await _switches.putIfAbsent(
       key,
@@ -153,13 +150,13 @@ class FallbackInterceptor extends Interceptor {
       final response = await _dio.fetch(options);
       Logger.infoWithTag(
         _tag,
-        'retry succeeded on ${next.label} path=${options.path}',
+        'retry succeeded on ${next.id} path=${options.path}',
       );
       return handler.resolve(response);
     } on DioException catch (retryError) {
       return handler.next(retryError);
     } catch (error) {
-      Logger.warnWithTag(_tag, 'retry failed on ${next.label}', error);
+      Logger.warnWithTag(_tag, 'retry failed on ${next.id}', error);
       return handler.next(err);
     }
   }

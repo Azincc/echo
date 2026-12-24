@@ -1,23 +1,24 @@
+import 'dart:async';
 import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 
-enum _LogLevel { debug, info, warn, error }
+enum LogLevel { debug, info, warn, error }
 
-/// 简单日志工具：统一输出格式，支持模块 tag 与异常上下文。
-/// 新增内存环形缓冲区，支持导出最近日志。
-class Logger {
-  /// Maximum number of log lines kept in memory.
-  static const int _maxBufferSize = 5000;
-
-  /// Ring buffer storing the most recent log lines.
-  static final _buffer = ListQueue<String>(_maxBufferSize);
-
-  // ---------------------------------------------------------------------------
-  // Public API
-  // ---------------------------------------------------------------------------
+/// Session diagnostics for Settings → Export logs.
+abstract final class Logger {
+  static final _buffer = DiagnosticLog(
+    releaseMode: kReleaseMode,
+    console: (line) => debugPrint(line),
+  );
 
   static void debug(String message, [dynamic error, StackTrace? stackTrace]) {
-    _log(_LogLevel.debug, message, error: error, stackTrace: stackTrace);
+    _buffer.write(
+      LogLevel.debug,
+      message,
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 
   static void debugWithTag(
@@ -26,8 +27,8 @@ class Logger {
     dynamic error,
     StackTrace? stackTrace,
   ]) {
-    _log(
-      _LogLevel.debug,
+    _buffer.write(
+      LogLevel.debug,
       message,
       tag: tag,
       error: error,
@@ -36,23 +37,28 @@ class Logger {
   }
 
   static void info(String message) {
-    _log(_LogLevel.info, message);
+    _buffer.write(LogLevel.info, message);
   }
 
   static void infoWithTag(String tag, String message) {
-    _log(_LogLevel.info, message, tag: tag);
+    _buffer.write(LogLevel.info, message, tag: tag);
   }
 
   static void warn(String message, [dynamic error]) {
-    _log(_LogLevel.warn, message, error: error);
+    _buffer.write(LogLevel.warn, message, error: error);
   }
 
   static void warnWithTag(String tag, String message, [dynamic error]) {
-    _log(_LogLevel.warn, message, tag: tag, error: error);
+    _buffer.write(LogLevel.warn, message, tag: tag, error: error);
   }
 
   static void error(String message, [dynamic error, StackTrace? stackTrace]) {
-    _log(_LogLevel.error, message, error: error, stackTrace: stackTrace);
+    _buffer.write(
+      LogLevel.error,
+      message,
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 
   static void errorWithTag(
@@ -61,8 +67,8 @@ class Logger {
     dynamic error,
     StackTrace? stackTrace,
   ]) {
-    _log(
-      _LogLevel.error,
+    _buffer.write(
+      LogLevel.error,
       message,
       tag: tag,
       error: error,
@@ -74,84 +80,117 @@ class Logger {
   // Log export
   // ---------------------------------------------------------------------------
 
-  /// Returns all buffered log lines as a single string.
-  static String exportLogs() {
-    return _buffer.join('\n');
-  }
+  static const capacity = DiagnosticLog.capacity;
 
-  /// Returns the number of buffered log lines.
+  static String exportLogs() => _buffer.exportLogs();
+
   static int get bufferedLineCount => _buffer.length;
 
-  /// Clears the in-memory log buffer.
-  static void clearBuffer() {
-    _buffer.clear();
+  static Stream<int> get lineCountChanges => _buffer.lineCountChanges;
+
+  static void clearBuffer() => _buffer.clear();
+}
+
+/// The app's release builds include the dev channel. Ordinary operations
+/// belong in the user-initiated export, not in the system console.
+final class DiagnosticLog {
+  DiagnosticLog({required this.releaseMode, required this.console});
+
+  final bool releaseMode;
+  final void Function(String) console;
+  static const capacity = 5000;
+  static const _maxReleaseMessageLength = 2048;
+  final _lines = ListQueue<String>(capacity);
+  final _counts = StreamController<int>.broadcast();
+
+  int get length => _lines.length;
+  Stream<int> get lineCountChanges => _counts.stream;
+
+  String exportLogs() => _lines.join('\n');
+
+  void clear() {
+    if (_lines.isEmpty) return;
+    _lines.clear();
+    if (_counts.hasListener) _counts.add(0);
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
-
-  static void _log(
-    _LogLevel level,
+  void write(
+    LogLevel level,
     String message, {
     String? tag,
     dynamic error,
     StackTrace? stackTrace,
   }) {
-    if (!_shouldLog(level)) return;
+    if (releaseMode && level == LogLevel.debug) return;
+    final printLine = !releaseMode || level.index >= LogLevel.warn.index;
     final now = DateTime.now().toIso8601String();
-    final levelText = level.name.toUpperCase();
     final tagText = (tag == null || tag.isEmpty) ? '' : '[$tag]';
+    final prefix = '[$now][${level.name.toUpperCase()}]$tagText ';
+    final before = length;
 
-    final mainLine = '[$now][$levelText]$tagText ${_redact(message)}';
-    _addToBuffer(mainLine);
-
-    final includeErrorDetails = !kReleaseMode;
-    final errorText = includeErrorDetails
-        ? (error == null ? null : _redact(error.toString()))
-        : (error == null ? null : '<redacted:${error.runtimeType}>');
-    final stackTraceText = includeErrorDetails
-        ? (stackTrace == null ? null : _redact(stackTrace.toString()))
-        : (stackTrace == null ? null : '<omitted in release>');
-
-    if (errorText != null) {
-      final errLine = '[$now][$levelText]$tagText error=$errorText';
-      _addToBuffer(errLine);
-    }
-    if (stackTraceText != null) {
-      final stLine = '[$now][$levelText]$tagText stackTrace=$stackTraceText';
-      _addToBuffer(stLine);
+    void append(String text) {
+      final line = '$prefix$text';
+      if (length == capacity) _lines.removeFirst();
+      _lines.addLast(line);
+      if (printLine) console(line);
     }
 
-    debugPrint(mainLine);
-    if (errorText != null) {
-      debugPrint('[$now][$levelText]$tagText error=$errorText');
+    append(_redact(message));
+    if (error != null) {
+      final detail = releaseMode
+          ? '<redacted:${error.runtimeType}>'
+          : _redact(error.toString());
+      append('error=$detail');
     }
-    if (stackTraceText != null) {
-      debugPrint('[$now][$levelText]$tagText stackTrace=$stackTraceText');
+    if (stackTrace != null) {
+      final trace = releaseMode
+          ? '<omitted in release>'
+          : _redact(stackTrace.toString());
+      append('stackTrace=$trace');
     }
+    if (_counts.hasListener && length != before) _counts.add(length);
   }
 
   static final _signedQuery = RegExp(
-    r'([?&](?:apiKey|u|t|s|p|password|token)=)[^&#\s]*',
+    r'([?&](?:u|t|s|p|api[_-]?key|password|token|access_token|auth|signature)=)[^&#\s]*',
+    caseSensitive: false,
+  );
+  static final _userinfo = RegExp(
+    r'(https?://)[^/\s?#@]+@',
+    caseSensitive: false,
+  );
+  static final _credentials = RegExp(
+    r'(\b(?:authorization|password|api[_-]?key|access_token|token)\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|[^\s,;&]+)',
+    caseSensitive: false,
+  );
+  static final _url = RegExp(r'(?:https?|file)://\S+', caseSensitive: false);
+  static final _lineBreaks = RegExp(r'[\r\n]+');
+
+  // Free-form fields can contain embedded quotes, spaces and even other
+  // field names. Keep only the operational context before the first one.
+  static final _privateFields = RegExp(
+    r'\b(?:keyword|query|title|artist|album|file|path|pagePath|latestPath|'
+    r'pageTitle|latestTitle|first|last|name|label|coverRef|cover|username|'
+    r'authorization|password|api[_-]?key|access[_-]?token|token)["\x27]?\s*[:=]',
     caseSensitive: false,
   );
 
-  static String _redact(String text) =>
-      text.replaceAllMapped(_signedQuery, (match) => '${match[1]}<redacted>');
-
-  static void _addToBuffer(String line) {
-    if (_buffer.length >= _maxBufferSize) {
-      _buffer.removeFirst();
+  String _redact(String text) {
+    var safe = text;
+    if (releaseMode) {
+      final field = _privateFields.firstMatch(safe);
+      if (field != null) safe = '${safe.substring(0, field.end)}<redacted>';
+      safe = safe.replaceAll(_lineBreaks, ' ').replaceAll(_url, '<url>');
+      if (safe.length > _maxReleaseMessageLength) {
+        safe = '${safe.substring(0, _maxReleaseMessageLength)}…';
+      }
+    } else {
+      safe = safe.replaceAllMapped(_userinfo, (m) => '${m[1]}<redacted>@');
     }
-    _buffer.addLast(line);
-  }
-
-  static bool _shouldLog(_LogLevel level) {
-    // release 默认只保留 warn/error，避免噪声与性能开销。
-    if (kReleaseMode) {
-      return level == _LogLevel.warn || level == _LogLevel.error;
+    if (safe.contains('?') || safe.contains('&')) {
+      safe = safe.replaceAllMapped(_signedQuery, (m) => '${m[1]}<redacted>');
     }
-    return true;
+    if (releaseMode) return safe;
+    return safe.replaceAllMapped(_credentials, (m) => '${m[1]}<redacted>');
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../utils/logger.dart';
 import '../echo_context.dart';
 
 /// Echo's spatial page transition for imperative navigation.
@@ -333,8 +334,23 @@ class EchoPageRoute<T> extends MaterialPageRoute<T> {
     return popped;
   }
 
+  // The builder can run again when inherited state changes. Only record the
+  // first presentation, and never include route arguments or media names.
+  Type? _pageType;
+
+  @override
+  Widget buildContent(BuildContext context) {
+    final page = super.buildContent(context);
+    if (_pageType == null) {
+      _pageType = page.runtimeType;
+      Logger.infoWithTag('NAV', 'open page=$_pageType');
+    }
+    return page;
+  }
+
   @override
   void didComplete(T? result) {
+    if (_pageType != null) Logger.infoWithTag('NAV', 'close page=$_pageType');
     _backGestureActive = false;
     _detachBackGestureObserver();
     if (_popping) {

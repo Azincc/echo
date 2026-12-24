@@ -103,6 +103,7 @@ dev_dependencies:
   freezed: ^3.1.0
   json_serializable: ^6.9.5
   mocktail: ^1.0.4
+  share_plus_platform_interface: ^5.0.2
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

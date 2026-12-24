@@ -23,6 +23,7 @@ Future<void> showPlayQueueSheet({
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
   return showEchoBottomSheet<void>(
     context: navigator.context,
+    diagnosticName: 'play_queue',
     isScrollControlled: true,
     builder: (_) => const PlayQueueSheet(),
   );

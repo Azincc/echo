@@ -24,10 +24,11 @@ abstract final class PlayerMotion {
     return dx < 0 ? 1 : -1;
   }
 
-  /// Never guess a shuffled successor or show a stale queue behind a preview.
+  /// Use the established queue order in both sequential and shuffled playback,
+  /// only withholding preview at a shuffled round boundary before reshuffle.
   static Song? neighbor(PlayerState state, int direction) {
     final queue = state.queue;
-    if (state.shuffleEnabled ||
+    if (direction == 0 ||
         state.isPreviewSession ||
         queue.length < 2 ||
         state.currentIndex < 0 ||
@@ -35,9 +36,15 @@ abstract final class PlayerMotion {
       return null;
     }
     final path = direction < 0 ? state.order.history : state.order.forward;
-    final index = path.isNotEmpty
-        ? path.last
-        : (state.currentIndex + direction) % queue.length;
+    if (path.isNotEmpty) {
+      final index = path.last;
+      return index < 0 || index >= queue.length ? null : queue[index];
+    }
+    final nextIndex = state.currentIndex + direction;
+    if (state.shuffleEnabled && direction > 0 && nextIndex >= queue.length) {
+      return null;
+    }
+    final index = nextIndex % queue.length;
     return index < 0 || index >= queue.length ? null : queue[index];
   }
 }

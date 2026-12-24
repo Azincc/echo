@@ -51,13 +51,11 @@ class EchoNetworkStatusBar extends StatelessWidget {
                       padding: EdgeInsets.symmetric(
                         horizontal: context.echoSpacing.sm,
                       ),
-                      child: AnimatedSwitcher(
+                      child: EchoKeyedSwitcher(
+                        token: status,
                         duration: duration,
                         layoutBuilder: _stackNotices,
-                        child: KeyedSubtree(
-                          key: ValueKey(status),
-                          child: _notice(context, duration),
-                        ),
+                        child: _notice(context, duration),
                       ),
                     ),
                   ),

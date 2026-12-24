@@ -8,6 +8,7 @@ import '../tokens/echo_spacing.dart';
 import 'echo_icon_button.dart';
 import 'echo_icon.dart';
 import 'echo_pressable.dart';
+import 'echo_surface.dart';
 import 'echo_glass.dart';
 
 Future<T?> showEchoBottomSheet<T>({
@@ -290,6 +291,10 @@ class EchoActionRow extends StatelessWidget {
           if (selected) '已选择',
         ].join('，');
 
+    final rowRadius =
+        EchoCanvasGroupSlot.borderRadiusOf(context) ??
+        context.echoRadii.control;
+
     return EchoPressable(
       semanticLabel: label,
       selected: selected,
@@ -298,12 +303,9 @@ class EchoActionRow extends StatelessWidget {
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,
       ),
-      borderRadius: context.echoRadii.control,
+      borderRadius: rowRadius,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: context.echoRadii.control,
-        ),
+        decoration: BoxDecoration(color: background, borderRadius: rowRadius),
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: context.echoSpacing.xs,

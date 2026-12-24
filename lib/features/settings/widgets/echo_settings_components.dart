@@ -26,13 +26,7 @@ class EchoSettingsSection extends StatelessWidget {
         EchoSectionHeader(title: title, description: description),
         SizedBox(height: context.echoSpacing.xs),
         if (grouped)
-          EchoCanvasGroup(
-            padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xxs),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
-            ),
-          )
+          EchoCanvasGroup.column(children: children)
         else
           ...children,
       ],
@@ -91,134 +85,148 @@ class EchoSettingRow extends StatelessWidget {
           if (selected) '已选择',
         ].join('，');
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: spacing.xxs),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final textScale = MediaQuery.textScalerOf(context).scale(1);
-          final inlineTrailingValue =
-              hasValue &&
-              constraints.maxWidth >= 340 &&
-              textScale < 1.35 &&
-              trimmedValue.length <= 18;
-          final subtitleParts = <String>[
-            if (hasValue && !inlineTrailingValue) trimmedValue,
-            if (hasDescription) trimmedDescription,
-          ];
-          final minHeight = subtitleParts.isEmpty ? 56.0 : 68.0;
+    final slot = EchoCanvasGroupSlot.maybeOf(context);
+    final grouped = slot != null;
+    final rowRadius =
+        EchoCanvasGroupSlot.borderRadiusOf(context) ??
+        context.echoRadii.control;
+    final verticalBase = spacing.xs;
+    final topInset = grouped
+        ? verticalBase + (slot.isFirst ? spacing.xxs : spacing.xxs / 2)
+        : verticalBase;
+    final bottomInset = grouped
+        ? verticalBase + (slot.isLast ? spacing.xxs : spacing.xxs / 2)
+        : verticalBase;
 
-          return EchoPressable(
-            semanticLabel: label,
-            selected: selected ? true : null,
-            toggled: toggled,
-            onPressed: onPressed,
-            minimumSize: Size(double.infinity, minHeight),
-            child: AnimatedContainer(
-              duration: context.echoMotion.resolve(
-                context,
-                context.echoMotion.state,
-              ),
-              curve: context.echoMotion.easeOut,
-              padding: EdgeInsets.symmetric(
-                horizontal: spacing.sm,
-                vertical: spacing.xs,
-              ),
-              decoration: BoxDecoration(
-                color: selected && highlightSelected
-                    ? colors.selectionFill
-                    : Colors.transparent,
-                borderRadius: context.echoRadii.control,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: <Widget>[
-                  if (icon != null) ...<Widget>[
-                    SizedBox.square(
-                      dimension: 34,
-                      child: Center(
-                        child: Icon(icon!, size: 23, color: accent),
-                      ),
-                    ),
-                    SizedBox(width: spacing.sm),
-                  ],
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          title,
-                          style: context.echoTypography.title.copyWith(
-                            color: destructive ? colors.error : colors.ink,
-                          ),
+    final row = LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1);
+        final inlineTrailingValue =
+            hasValue &&
+            constraints.maxWidth >= 340 &&
+            textScale < 1.35 &&
+            trimmedValue.length <= 18;
+        final subtitleParts = <String>[
+          if (hasValue && !inlineTrailingValue) trimmedValue,
+          if (hasDescription) trimmedDescription,
+        ];
+        final baseMinHeight = subtitleParts.isEmpty ? 56.0 : 68.0;
+        final minHeight = grouped ? baseMinHeight + spacing.xxs : baseMinHeight;
+
+        return EchoPressable(
+          semanticLabel: label,
+          selected: selected ? true : null,
+          toggled: toggled,
+          onPressed: onPressed,
+          minimumSize: Size(double.infinity, minHeight),
+          borderRadius: rowRadius,
+          child: AnimatedContainer(
+            duration: context.echoMotion.resolve(
+              context,
+              context.echoMotion.state,
+            ),
+            curve: context.echoMotion.easeOut,
+            padding: EdgeInsets.fromLTRB(
+              spacing.sm,
+              topInset,
+              spacing.sm,
+              bottomInset,
+            ),
+            decoration: BoxDecoration(
+              color: selected && highlightSelected
+                  ? colors.selectionFill
+                  : Colors.transparent,
+              borderRadius: rowRadius,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                if (icon != null) ...<Widget>[
+                  SizedBox.square(
+                    dimension: 34,
+                    child: Center(child: Icon(icon!, size: 23, color: accent)),
+                  ),
+                  SizedBox(width: spacing.sm),
+                ],
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        title,
+                        style: context.echoTypography.title.copyWith(
+                          color: destructive ? colors.error : colors.ink,
                         ),
-                        if (subtitleParts.isNotEmpty) ...<Widget>[
-                          SizedBox(height: spacing.xxs),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              if (!inlineTrailingValue &&
-                                  valueLeading != null) ...<Widget>[
-                                valueLeading!,
-                                SizedBox(width: spacing.xxs),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  subtitleParts.join(' · '),
-                                  style: context.echoTypography.metadata
-                                      .copyWith(color: colors.muted),
+                      ),
+                      if (subtitleParts.isNotEmpty) ...<Widget>[
+                        SizedBox(height: spacing.xxs),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            if (!inlineTrailingValue &&
+                                valueLeading != null) ...<Widget>[
+                              valueLeading!,
+                              SizedBox(width: spacing.xxs),
+                            ],
+                            Flexible(
+                              child: Text(
+                                subtitleParts.join(' · '),
+                                style: context.echoTypography.metadata.copyWith(
+                                  color: colors.muted,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (inlineTrailingValue) ...<Widget>[
+                  SizedBox(width: spacing.sm),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 0.36,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (valueLeading != null) ...<Widget>[
+                          valueLeading!,
+                          SizedBox(width: spacing.xs),
                         ],
+                        Flexible(
+                          child: Text(
+                            trimmedValue,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: context.echoTypography.metadata.copyWith(
+                              color: colors.muted,
+                              fontFeatures: const <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  if (inlineTrailingValue) ...<Widget>[
-                    SizedBox(width: spacing.sm),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: constraints.maxWidth * 0.36,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          if (valueLeading != null) ...<Widget>[
-                            valueLeading!,
-                            SizedBox(width: spacing.xs),
-                          ],
-                          Flexible(
-                            child: Text(
-                              trimmedValue,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
-                              style: context.echoTypography.metadata.copyWith(
-                                color: colors.muted,
-                                fontFeatures: const <FontFeature>[
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  SizedBox(width: spacing.xs),
-                  trailing ??
-                      Icon(
-                        AppIcons.chevronRight,
-                        size: 20,
-                        color: colors.muted,
-                      ),
                 ],
-              ),
+                SizedBox(width: spacing.xs),
+                trailing ??
+                    Icon(AppIcons.chevronRight, size: 20, color: colors.muted),
+              ],
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
+    );
+    if (grouped) return row;
+    return Padding(
+      padding: EdgeInsets.only(bottom: spacing.xxs),
+      child: row,
     );
   }
 }

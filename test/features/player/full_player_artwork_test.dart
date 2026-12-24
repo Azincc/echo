@@ -10,6 +10,7 @@ import 'package:echoes/providers/player_provider.dart';
 import 'package:echoes/widgets/cover_art_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -183,4 +184,140 @@ void main() {
     expect(frames(), [16]);
     verify(() => api.getCoverArtUrl('art', size: 720)).called(1);
   });
+
+  testWidgets(
+    'horizontal drag keeps outer shadow intact, shrinks first, and leaves a clear gap',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final player = TestPlayerNotifier(
+        PlayerState(
+          queue: songs,
+          currentIndex: 0,
+          currentSong: songs.first,
+          isPlaying: true,
+        ),
+      );
+      final boundaryKey = GlobalKey();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [playerProvider.overrideWith((ref) => player)],
+          child: MaterialApp(
+            home: ColoredBox(
+              color: Colors.white,
+              child: Center(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: Padding(
+                    padding: const EdgeInsets.all(60),
+                    child: Consumer(
+                      builder: (context, ref, _) => FullPlayerArtwork(
+                        song: ref.watch(playerProvider).currentSong!,
+                        size: 240,
+                        direction: 1,
+                        onSkip: (direction) =>
+                            direction > 0 ? player.next() : player.previous(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<int> sampleBottomBleedMaxDarkness() async {
+        final boundary =
+            boundaryKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 1);
+        final bytes = await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        final data = bytes!.buffer.asUint8List();
+        // Cover occupies [60, 300] x [60, 300] inside the 360x360 boundary.
+        // Sample immediately below the cover box (y = 304..312) where
+        // Clip.hardEdge previously sliced the drop shadow off to pure white.
+        var maxShadowDelta = 0;
+        for (var y = 304; y <= 312; y++) {
+          for (var x = 140; x <= 220; x++) {
+            final i = (y * image.width + x) * 4;
+            final minChannel = <int>[
+              data[i],
+              data[i + 1],
+              data[i + 2],
+            ].reduce((a, b) => a < b ? a : b);
+            final delta = 255 - minChannel;
+            if (delta > maxShadowDelta) maxShadowDelta = delta;
+          }
+        }
+        image.dispose();
+        return maxShadowDelta;
+      }
+
+      // At rest, shadow bleeds naturally below the 240x240 cover box.
+      final restShadow = await tester.runAsync(sampleBottomBleedMaxDarkness);
+      expect(restShadow, greaterThan(10));
+
+      // Initial pull: cover shrinks first without clipping its outer shadow,
+      // and the neighbor does not pop in edge-to-edge yet.
+      final gesture = await tester.startGesture(tester.getCenter(cover));
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+
+      final slot = find.byKey(const ValueKey('current_cover_slot'));
+      expect(
+        tester.widget<FractionalTranslation>(slot).translation.dx,
+        lessThan(0),
+      );
+      final initialScale = tester
+          .widget<Transform>(
+            find.descendant(of: slot, matching: find.byType(Transform)).first,
+          )
+          .transform
+          .storage[0];
+      expect(initialScale, lessThan(0.92));
+      expect(find.byType(CoverArtImage), findsOneWidget);
+
+      final initialDragShadow = await tester.runAsync(
+        sampleBottomBleedMaxDarkness,
+      );
+      expect(initialDragShadow, greaterThan(5));
+
+      // Deeper drag: incoming neighbor peeks in while both cards remain scaled
+      // and separated by an explicit horizontal gap instead of glued seams.
+      await gesture.moveBy(const Offset(-110, 0));
+      await tester.pump();
+      expect(find.byType(CoverArtImage), findsNWidgets(2));
+      final artFrames = find.descendant(
+        of: cover,
+        matching: find.byType(ClipRRect),
+      );
+      final rects = artFrames
+          .evaluate()
+          .map(
+            (e) => tester.getRect(
+              find.byElementPredicate((el) => identical(el, e)),
+            ),
+          )
+          .toList();
+      rects.sort((a, b) => a.left.compareTo(b.left));
+      expect(rects[1].left - rects[0].right, greaterThan(12));
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final settledScale = tester
+          .widget<Transform>(
+            find.descendant(of: slot, matching: find.byType(Transform)).first,
+          )
+          .transform
+          .storage[0];
+      expect(settledScale, closeTo(1.0, 0.001));
+    },
+  );
 }

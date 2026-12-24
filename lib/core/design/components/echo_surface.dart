@@ -96,19 +96,88 @@ class EchoSurface extends StatelessWidget {
   }
 }
 
+/// Describes a row's slot inside an [EchoCanvasGroup] so press highlights and
+/// selection fills align cleanly with the card's outer corners and inner seams.
+class EchoCanvasGroupSlot extends InheritedWidget {
+  const EchoCanvasGroupSlot({
+    super.key,
+    this.isFirst = false,
+    this.isLast = false,
+    this.borderRadius,
+    required super.child,
+  });
+
+  final bool isFirst;
+  final bool isLast;
+  final BorderRadius? borderRadius;
+
+  static EchoCanvasGroupSlot? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EchoCanvasGroupSlot>();
+
+  /// Resolves the corner radius that matches this slot (`scene` on outer
+  /// corners, square on internal seams), or `null` outside an
+  /// [EchoCanvasGroup].
+  static BorderRadius? borderRadiusOf(BuildContext context) {
+    final slot = maybeOf(context);
+    if (slot == null) return null;
+    if (slot.borderRadius != null) return slot.borderRadius;
+    final corner = context.echoRadii.scene.topLeft;
+    return BorderRadius.vertical(
+      top: slot.isFirst ? corner : Radius.zero,
+      bottom: slot.isLast ? corner : Radius.zero,
+    );
+  }
+
+  @override
+  bool updateShouldNotify(EchoCanvasGroupSlot oldWidget) =>
+      isFirst != oldWidget.isFirst ||
+      isLast != oldWidget.isLast ||
+      borderRadius != oldWidget.borderRadius;
+}
+
 /// Flat, opaque group on the canvas. Rows share the same background and
 /// clipping, even when the floating controls above them use liquid glass.
 class EchoCanvasGroup extends StatelessWidget {
   const EchoCanvasGroup({super.key, required this.child, this.padding});
 
+  /// Arranges [children] as flush rows, tagging each row's slot so outer
+  /// highlights curve seamlessly into the enclosing card's `scene` corners.
+  factory EchoCanvasGroup.column({
+    Key? key,
+    EdgeInsetsGeometry? padding,
+    required List<Widget> children,
+  }) => EchoCanvasGroup(
+    key: key,
+    padding: padding,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: wrapChildren(children),
+    ),
+  );
+
+  /// Wraps each item in [children] with its [EchoCanvasGroupSlot].
+  static List<Widget> wrapChildren(List<Widget> children) => <Widget>[
+    for (var i = 0; i < children.length; i++)
+      EchoCanvasGroupSlot(
+        isFirst: i == 0,
+        isLast: i == children.length - 1,
+        child: children[i],
+      ),
+  ];
+
   final Widget child;
   final EdgeInsetsGeometry? padding;
 
   @override
-  Widget build(BuildContext context) => EchoSurface(
-    borderRadius: context.echoRadii.scene,
-    clipBehavior: Clip.antiAlias,
-    padding: padding,
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    final content = padding == null
+        ? EchoCanvasGroupSlot(isFirst: true, isLast: true, child: child)
+        : child;
+    return EchoSurface(
+      borderRadius: context.echoRadii.scene,
+      clipBehavior: Clip.antiAlias,
+      padding: padding,
+      child: content,
+    );
+  }
 }

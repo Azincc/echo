@@ -799,7 +799,7 @@ class _StageControls extends StatelessWidget {
         child: Column(
           key: const ValueKey<String>('full_player_control_panel'),
           children: <Widget>[
-            reveal(32, const ProgressBar()),
+            reveal(32, const EchoGlassContentOpacity(child: ProgressBar())),
             SizedBox(height: gap),
             reveal(
               PlayerStage.progressHeight +
@@ -846,9 +846,11 @@ class _PlayerTopBar extends StatelessWidget {
                 onPressed: onClose,
               ),
               Expanded(
-                child: SleepTimerPlayerStatus(
-                  onPressed: onOpenSleepTimer,
-                  inactive: const _PlayerQueueTitle(),
+                child: EchoGlassContentOpacity(
+                  child: SleepTimerPlayerStatus(
+                    onPressed: onOpenSleepTimer,
+                    inactive: const _PlayerQueueTitle(),
+                  ),
                 ),
               ),
               _PlayerIconButton(
@@ -1593,6 +1595,40 @@ class _PlayerUtilityBar extends ConsumerWidget {
             ? LayoutBuilder(
                 builder: (context, bounds) {
                   final slot = bounds.maxWidth / buttons.length;
+                  Widget buildItemIcon(int index) {
+                    final button = buttons[index];
+                    final iconWidget = SizedBox(
+                      width: slot,
+                      height: 56,
+                      child: Center(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: button.selected
+                                ? EchoGlass.selectionFill(context)
+                                : Colors.transparent,
+                            boxShadow: button.selected
+                                ? EchoGlass.selectionShadow(context)
+                                : null,
+                          ),
+                          child: SizedBox.square(
+                            dimension: 42,
+                            child: EchoIcon(
+                              button.icon,
+                              size: button.iconSize,
+                              color: button.selected
+                                  ? colors.accent
+                                  : colors.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                    return index == 0
+                        ? EchoGlassMotionSync(child: iconWidget)
+                        : iconWidget;
+                  }
+
                   // One stretching pill, independent full-height hit targets.
                   return GlassButtonGroup.icons(
                     useOwnLayer: true,
@@ -1601,44 +1637,19 @@ class _PlayerUtilityBar extends ConsumerWidget {
                       colors.surface,
                       blurBackdrop: false,
                       quality: quality,
+                      visibility: EchoGlassOpacity.of(context),
                     ),
                     borderRadius: 28,
                     itemPadding: EdgeInsets.zero,
                     items: [
-                      for (final button in buttons)
+                      for (var i = 0; i < buttons.length; i++)
                         GlassButtonGroupItem(
-                          label: button.label,
+                          label: buttons[i].label,
                           onTap: () {
-                            EchoHaptics.play(context, button.haptic);
-                            button.onPressed!();
+                            EchoHaptics.play(context, buttons[i].haptic);
+                            buttons[i].onPressed!();
                           },
-                          icon: SizedBox(
-                            width: slot,
-                            height: 56,
-                            child: Center(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: button.selected
-                                      ? EchoGlass.selectionFill(context)
-                                      : Colors.transparent,
-                                  boxShadow: button.selected
-                                      ? EchoGlass.selectionShadow(context)
-                                      : null,
-                                ),
-                                child: SizedBox.square(
-                                  dimension: 42,
-                                  child: EchoIcon(
-                                    button.icon,
-                                    size: button.iconSize,
-                                    color: button.selected
-                                        ? colors.accent
-                                        : colors.ink,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                          icon: buildItemIcon(i),
                         ),
                     ],
                   );

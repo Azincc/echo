@@ -852,7 +852,9 @@ class _ServerCard extends StatelessWidget {
       return EchoPressable(
         semanticLabel: '尚未连接音乐库，点击添加服务器',
         onPressed: onConnect,
-        borderRadius: context.echoRadii.surface,
+        borderRadius:
+            EchoCanvasGroupSlot.borderRadiusOf(context) ??
+            context.echoRadii.surface,
         child: Padding(
           padding: EdgeInsets.all(spacing.md),
           child: Row(
@@ -916,7 +918,9 @@ class _ServerCard extends StatelessWidget {
       semanticLabel:
           '当前音乐库 ${current.name}，$identityLine，$routeSummary，$urlText，点击编辑服务器与认证信息',
       onPressed: onEdit,
-      borderRadius: context.echoRadii.surface,
+      borderRadius:
+          EchoCanvasGroupSlot.borderRadiusOf(context) ??
+          context.echoRadii.surface,
       child: Padding(
         padding: EdgeInsets.all(spacing.md),
         child: Column(

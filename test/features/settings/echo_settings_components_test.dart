@@ -1,7 +1,10 @@
+import 'dart:ui' show ImageByteFormat;
+
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/features/settings/widgets/echo_settings_components.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -177,4 +180,210 @@ void main() {
     expect(valueRect.left, greaterThan(titleRect.right));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'grouped setting rows fill card corners seamlessly without outer gaps',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: EchoSettingsSection(
+              title: '服务器与连接',
+              grouped: true,
+              children: <Widget>[
+                EchoSettingRow(title: '第一项', onPressed: () {}),
+                EchoSettingRow(title: '第二项', onPressed: () {}),
+                EchoSettingRow(title: '添加新音乐库', onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final groupFinder = find.byType(EchoCanvasGroup);
+      final groupRect = tester.getRect(groupFinder);
+      final firstPressable = find.ancestor(
+        of: find.text('第一项'),
+        matching: find.byType(EchoPressable),
+      );
+      final middlePressable = find.ancestor(
+        of: find.text('第二项'),
+        matching: find.byType(EchoPressable),
+      );
+      final lastPressable = find.ancestor(
+        of: find.text('添加新音乐库'),
+        matching: find.byType(EchoPressable),
+      );
+
+      expect(tester.getRect(firstPressable).top, groupRect.top);
+      expect(tester.getRect(lastPressable).bottom, groupRect.bottom);
+      expect(
+        tester.getRect(middlePressable).top,
+        tester.getRect(firstPressable).bottom,
+      );
+      expect(
+        tester.getRect(lastPressable).top,
+        tester.getRect(middlePressable).bottom,
+      );
+
+      const sceneCorner = Radius.circular(26);
+      expect(
+        tester.widget<EchoPressable>(firstPressable).borderRadius,
+        const BorderRadius.vertical(top: sceneCorner),
+      );
+      expect(
+        tester.widget<EchoPressable>(middlePressable).borderRadius,
+        BorderRadius.zero,
+      );
+      expect(
+        tester.widget<EchoPressable>(lastPressable).borderRadius,
+        const BorderRadius.vertical(bottom: sceneCorner),
+      );
+    },
+  );
+
+  testWidgets(
+    'pressing last grouped row shades to bottom edge and clips to 26dp corners',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 480);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      const boundaryKey = ValueKey<String>('grouped-card-boundary');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: RepaintBoundary(
+              key: boundaryKey,
+              child: ColoredBox(
+                color: EchoColors.dayCanvas,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: EchoSettingsSection(
+                    title: '服务器与连接',
+                    grouped: true,
+                    children: <Widget>[
+                      EchoSettingRow(title: '线路自动回退', onPressed: () {}),
+                      EchoSettingRow(title: '添加新音乐库', onPressed: () {}),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final target = find.text('添加新音乐库');
+      final groupRect = tester.getRect(find.byType(EchoCanvasGroup));
+      final colors = tester.element(target).echoColors;
+      final pressColor = Color.alphaBlend(
+        colors.ink.withValues(alpha: .06),
+        colors.surface,
+      );
+
+      final gesture = await tester.startGesture(tester.getCenter(target));
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundaryKey),
+      );
+      final samples = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          final bytes = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          Color at(double dx, double dy) {
+            final x = dx.round().clamp(0, image.width - 1);
+            final y = dy.round().clamp(0, image.height - 1);
+            final i = (y * image.width + x) * 4;
+            return Color.fromARGB(
+              bytes.getUint8(i + 3),
+              bytes.getUint8(i),
+              bytes.getUint8(i + 1),
+              bytes.getUint8(i + 2),
+            );
+          }
+
+          return (
+            bottomCenter: at(groupRect.center.dx, groupRect.bottom - 1),
+            outerBottomCorner: at(groupRect.left + 2, groupRect.bottom - 2),
+            topBoundary: at(
+              groupRect.left + 2,
+              tester
+                      .getRect(
+                        find.ancestor(
+                          of: target,
+                          matching: find.byType(EchoPressable),
+                        ),
+                      )
+                      .top +
+                  1,
+            ),
+          );
+        } finally {
+          image.dispose();
+        }
+      });
+
+      Color quantize(Color c) => Color.fromARGB(
+        (c.a * 255).round(),
+        (c.r * 255).round(),
+        (c.g * 255).round(),
+        (c.b * 255).round(),
+      );
+
+      expect(samples!.bottomCenter, quantize(pressColor));
+      expect(samples.outerBottomCorner, quantize(EchoColors.dayCanvas));
+      expect(samples.topBoundary, quantize(pressColor));
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'ungrouped setting rows keep control radius and vertical spacing',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: EchoSettingsSection(
+              title: '音质',
+              grouped: false,
+              children: <Widget>[
+                EchoChoiceRow(title: '标准', selected: false, onPressed: () {}),
+                EchoChoiceRow(title: '无损', selected: true, onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final first = find.ancestor(
+        of: find.text('标准'),
+        matching: find.byType(EchoPressable),
+      );
+      final second = find.ancestor(
+        of: find.text('无损'),
+        matching: find.byType(EchoPressable),
+      );
+      expect(
+        tester.widget<EchoPressable>(first).borderRadius,
+        EchoRadii.standard.control,
+      );
+      expect(
+        tester.getRect(second).top - tester.getRect(first).bottom,
+        EchoSpacing.forDensity(EchoDensity.standard).xxs,
+      );
+    },
+  );
 }

@@ -148,7 +148,7 @@ class _FavoriteShortcuts extends StatelessWidget {
           if (constraints.maxWidth < 280 ||
               MediaQuery.textScalerOf(context).scale(1) > 1.3) {
             return Column(
-              children: [
+              children: EchoCanvasGroup.wrapChildren(<Widget>[
                 for (final entry in entries)
                   _LibraryDestinationRow(
                     icon: entry.icon,
@@ -156,7 +156,7 @@ class _FavoriteShortcuts extends StatelessWidget {
                     detail: entry.detail,
                     onPressed: () => open(entry.tab),
                   ),
-              ],
+              ]),
             );
           }
 
@@ -212,29 +212,27 @@ class LibraryBrowseSection extends StatelessWidget {
       children: [
         const EchoSectionHeader(title: '浏览完整曲库'),
         SizedBox(height: context.echoSpacing.sm),
-        EchoCanvasGroup(
-          child: Column(
-            children: [
-              _LibraryDestinationRow(
-                icon: AppIcons.music,
-                title: '全部歌曲',
-                detail: '按标题、歌手或专辑排序',
-                onPressed: () => _push(context, const SongListPage()),
-              ),
-              _LibraryDestinationRow(
-                icon: AppIcons.albumOutline,
-                title: '按专辑浏览',
-                detail: '查看封面与发行信息',
-                onPressed: () => _push(context, const AlbumListPage()),
-              ),
-              _LibraryDestinationRow(
-                icon: AppIcons.profile,
-                title: '按歌手浏览',
-                detail: '从歌手进入专辑与热门曲目',
-                onPressed: () => _push(context, const ArtistListPage()),
-              ),
-            ],
-          ),
+        EchoCanvasGroup.column(
+          children: [
+            _LibraryDestinationRow(
+              icon: AppIcons.music,
+              title: '全部歌曲',
+              detail: '按标题、歌手或专辑排序',
+              onPressed: () => _push(context, const SongListPage()),
+            ),
+            _LibraryDestinationRow(
+              icon: AppIcons.albumOutline,
+              title: '按专辑浏览',
+              detail: '查看封面与发行信息',
+              onPressed: () => _push(context, const AlbumListPage()),
+            ),
+            _LibraryDestinationRow(
+              icon: AppIcons.profile,
+              title: '按歌手浏览',
+              detail: '从歌手进入专辑与热门曲目',
+              onPressed: () => _push(context, const ArtistListPage()),
+            ),
+          ],
         ),
       ],
     );
@@ -682,6 +680,7 @@ class _LibraryDestinationRow extends StatelessWidget {
       semanticLabel: '$title，$detail',
       onPressed: onPressed,
       minimumSize: const Size(double.infinity, 72),
+      borderRadius: EchoCanvasGroupSlot.borderRadiusOf(context),
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: context.echoSpacing.xs,

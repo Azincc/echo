@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
@@ -48,7 +49,7 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
   int _skipRequest = 0;
   String? _previewId;
   Song? _outgoing;
-  bool _pageSlide = true;
+  bool _continuousDrag = true;
   bool _dragging = false;
   double _rawOffset = 0;
   double _dragOrigin = 0;
@@ -67,24 +68,31 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
     if (widget.song.id == oldWidget.song.id) return;
     _dragging = false;
     final direction = _pendingDirection ?? widget.direction;
-    _pageSlide = _previewId == widget.song.id;
+    // Keep the ongoing drag shrink and progress across swap even when shuffle
+    // delayed neighbor resolution until onSkip completed.
+    _continuousDrag = _previewId == widget.song.id || _pendingDirection != null;
     _outgoing = oldWidget.song;
-    _offset.value = direction + (_pageSlide ? _offset.value : 0);
+    _offset.value = (direction + (_continuousDrag ? _offset.value : 0.0)).clamp(
+      -1.0,
+      1.0,
+    );
     _pendingDirection = null;
     _previewId = null;
-    _settle(0);
+    _settle(0, trackSwitch: true);
   }
 
-  void _settle(double value) {
-    final duration = context.echoMotion.resolve(
-      context,
-      context.echoMotion.state,
-    );
-    _offset.animateTo(
-      value,
-      duration: duration,
-      curve: context.echoMotion.easeOut,
-    );
+  void _settle(double value, {bool trackSwitch = false}) {
+    final fromRest = _offset.value.abs() >= .95;
+    final targetDuration = trackSwitch
+        ? Duration(milliseconds: fromRest ? 380 : 340)
+        : context.echoMotion.state;
+    final duration = context.echoMotion.resolve(context, targetDuration);
+    final curve = trackSwitch
+        ? (fromRest
+              ? const Cubic(0.34, 0.04, 0.22, 1.0)
+              : const Cubic(0.24, 0.72, 0.24, 1.0))
+        : context.echoMotion.easeOut;
+    _offset.animateTo(value, duration: duration, curve: curve);
   }
 
   Future<void> _release(double velocity) async {
@@ -106,7 +114,10 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
     _pendingDirection = direction;
     _previewId = candidate?.id;
     EchoHaptics.play(context, EchoHaptic.detent);
-    _settle(candidate == null ? 0 : -direction.toDouble());
+    _settle(
+      candidate == null ? 0 : -direction.toDouble(),
+      trackSwitch: candidate != null,
+    );
     try {
       await widget.onSkip(direction);
     } finally {
@@ -131,9 +142,11 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
 
   @override
   Widget build(BuildContext context) {
-    final (previous, next, canSkip) = ref.watch(
+    final (hasPrevious, hasNext, previous, next, canSkip) = ref.watch(
       playerProvider.select(
         (state) => (
+          state.hasPrevious && state.queue.length > 1,
+          state.hasNext && state.queue.length > 1,
           state.hasPrevious ? PlayerMotion.neighbor(state, -1) : null,
           state.hasNext ? PlayerMotion.neighbor(state, 1) : null,
           (state.hasNext || state.hasPrevious) && state.queue.length > 1,
@@ -141,6 +154,15 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
       ),
     );
     final playing = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final screen = MediaQuery.sizeOf(context);
+    final safe = MediaQuery.paddingOf(context);
+    final available = Size(
+      screen.width - safe.horizontal,
+      screen.height - safe.vertical,
+    );
+    final wide =
+        available.width > 440 && available.width > available.height ||
+        available.width >= context.echoBreakpoints.expanded;
     final size = widget.size;
     Widget preview(Song song) => PlayerCoverArt(
       song: song,
@@ -160,13 +182,13 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
               if (_pendingDirection != null) return;
               _dragging = true;
               _offset.stop();
-              if (!_pageSlide) _offset.value = 0;
+              if (!_continuousDrag) _offset.value = 0;
               // Keep the animation's position, but measure intent from this
               // pointer down. A second swipe must not inherit the last one.
               _dragOrigin = _offset.value;
               _rawOffset = 0;
               _outgoing = null;
-              _pageSlide = true;
+              _continuousDrag = true;
             },
       onHorizontalDragUpdate: !canSkip
           ? null
@@ -216,37 +238,52 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
                   ? null
                   : _outgoing ?? (x < 0 ? next : previous);
               final other = otherSong == null ? null : preview(otherSong);
-              final distance = _pageSlide ? (other == null ? .22 : 1.0) : .12;
-              return ClipRect(
-                clipBehavior: _pageSlide && x != 0 ? Clip.hardEdge : Clip.none,
-                child: Stack(
-                  alignment: Alignment.center,
-                  clipBehavior: Clip.none,
-                  children: [
-                    if (other != null)
-                      ExcludeSemantics(
-                        child: FractionalTranslation(
-                          translation: Offset((x - x.sign) * distance, 0),
+              final canPullDirection = x < 0 ? hasNext : hasPrevious;
+              final activeSwitch = other != null || canPullDirection;
+              final coverPose = _CoverSlidePose.resolve(
+                progress: x.abs(),
+                wide: wide,
+                blocked: !activeSwitch,
+                fadeOut: other != null,
+              );
+              final otherPose = other == null
+                  ? null
+                  : _CoverSlidePose.resolve(
+                      progress: 1 - x.abs(),
+                      wide: wide,
+                      blocked: false,
+                      fadeOut: true,
+                    );
+              // Keep shadows completely unclipped; covers shrink first before
+              // gliding across a clear gap instead of gluing edge-to-edge.
+              return Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  if (other != null &&
+                      otherPose != null &&
+                      otherPose.opacity > 0)
+                    ExcludeSemantics(
+                      child: FractionalTranslation(
+                        translation: Offset(-x.sign * otherPose.shift, 0),
+                        child: Transform.scale(
+                          scale: otherPose.scale,
                           child: Opacity(
-                            opacity: _pageSlide ? .72 + .28 * x.abs() : x.abs(),
+                            opacity: otherPose.opacity,
                             child: other,
                           ),
                         ),
                       ),
-                    FractionalTranslation(
-                      key: const ValueKey('current_cover_slot'),
-                      translation: Offset(x * distance, 0),
-                      child: Opacity(
-                        opacity: other == null
-                            ? 1
-                            : _pageSlide
-                            ? 1 - .28 * x.abs()
-                            : 1 - x.abs(),
-                        child: cover,
-                      ),
                     ),
-                  ],
-                ),
+                  FractionalTranslation(
+                    key: const ValueKey('current_cover_slot'),
+                    translation: Offset(x.sign * coverPose.shift, 0),
+                    child: Transform.scale(
+                      scale: coverPose.scale,
+                      child: Opacity(opacity: coverPose.opacity, child: cover),
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -259,5 +296,56 @@ class _FullPlayerArtworkState extends ConsumerState<FullPlayerArtwork>
     if (!_dragging) return;
     _dragging = false;
     _settle(0);
+  }
+}
+
+@immutable
+class _CoverSlidePose {
+  const _CoverSlidePose({
+    required this.shift,
+    required this.scale,
+    required this.opacity,
+  });
+
+  final double shift;
+  final double scale;
+  final double opacity;
+
+  static _CoverSlidePose resolve({
+    required double progress,
+    required bool wide,
+    required bool blocked,
+    required bool fadeOut,
+  }) {
+    final p = progress.clamp(0.0, 1.0);
+    if (p == 0) {
+      return const _CoverSlidePose(shift: 0, scale: 1, opacity: 1);
+    }
+    if (blocked) {
+      return _CoverSlidePose(
+        shift: .16 * p,
+        scale: 1 - .06 * Curves.easeOutCubic.transform(p),
+        opacity: 1,
+      );
+    }
+    // Shrink first over the initial pull so the cover visibly detaches with its
+    // drop shadow intact before sliding into the separated card switch.
+    final shrinkT = Curves.easeOutCubic.transform((p / .22).clamp(0.0, 1.0));
+    final driftT = ((p - .22) / .48).clamp(0.0, 1.0);
+    final scale = 1 - .16 * shrinkT - .04 * driftT;
+    final shift = wide
+        ? .12 * p + .26 * math.pow(p, 1.3).toDouble()
+        : .18 * p + .92 * math.pow(p, 1.3).toDouble();
+    final double opacity;
+    if (!fadeOut) {
+      opacity = 1;
+    } else if (wide) {
+      final fadeT = ((p - .20) / .32).clamp(0.0, 1.0);
+      opacity = 1 - Curves.easeInOut.transform(fadeT);
+    } else {
+      final fadeT = ((p - .22) / .56).clamp(0.0, 1.0);
+      opacity = 1 - fadeT * fadeT;
+    }
+    return _CoverSlidePose(shift: shift, scale: scale, opacity: opacity);
   }
 }

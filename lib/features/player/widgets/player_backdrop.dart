@@ -434,7 +434,6 @@ Widget playerBackgroundFlightShuttleBuilder(
                 frame: EchoMediaVisuals.lerp(from, to, progress),
                 progress: t,
                 moving: false,
-                atmosphere: false,
               ),
             ),
           ),

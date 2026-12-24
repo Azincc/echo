@@ -1,6 +1,7 @@
 import 'dart:ui' show Canvas, ColorFilter, ImageFilter, Paint, PictureRecorder;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../echo_context.dart';
@@ -79,9 +80,10 @@ class _EchoGlassHostState extends State<EchoGlassHost> {
         area,
         Paint()
           ..shader = const RadialGradient(
-            radius: .5,
-            colors: [Color(0x66FFFFFF), Color(0x00000000)],
-            stops: [0, 1],
+            center: Alignment(0, -.2),
+            radius: 1.34,
+            colors: [Color(0x0007101A), Color(0x3D07101A)],
+            stops: [.36, 1],
           ).createShader(area),
       );
       canvas.drawRect(
@@ -207,6 +209,10 @@ abstract final class EchoGlass {
         : GlassQuality.standard;
   }
 
+  /// Whether [context] currently renders through Impeller's multi-pass shader pipeline.
+  static bool isPremium(BuildContext context) =>
+      qualityOf(context) == GlassQuality.premium;
+
   /// Canvas groups never request a shader. Navigation, transport and
   /// floating buttons all sample the same glass. Sheets are deeper.
   static LiquidGlassSettings material(
@@ -214,6 +220,7 @@ abstract final class EchoGlass {
     EchoGlassKind kind = EchoGlassKind.control,
     bool blurBackdrop = true,
     GlassQuality? quality,
+    double visibility = 1.0,
   }) {
     final dark = base.computeLuminance() < .35;
     final sheet = kind == EchoGlassKind.sheet;
@@ -228,9 +235,10 @@ abstract final class EchoGlass {
             .22,
           )!;
     final alpha = minimal
-        ? (sheet ? (dark ? .92 : .94) : (dark ? .72 : .84))
+        ? (sheet ? (dark ? .94 : .96) : (dark ? .86 : .92))
         : (sheet ? (dark ? .58 : .61) : (dark ? .44 : .58));
     return LiquidGlassSettings(
+      visibility: visibility.clamp(0.0, 1.0),
       glassColor: tint.withValues(alpha: alpha),
       blur: minimal ? 0 : (sheet ? 30 : (blurBackdrop ? 16 : 0)),
       thickness: 14,
@@ -272,6 +280,129 @@ abstract final class EchoGlass {
 
 enum EchoGlassKind { control, sheet }
 
+/// Supplies a tier-aware fade factor to descendant glass surfaces so Impeller
+/// shader layers dissolve through [LiquidGlassSettings.visibility] instead of
+/// an offscreen [Opacity] pass.
+class EchoGlassOpacity extends InheritedWidget {
+  const EchoGlassOpacity({
+    super.key,
+    required this.opacity,
+    required super.child,
+  });
+
+  final double opacity;
+
+  /// Returns the effective glass visibility factor in `[0, 1]`.
+  static double of(BuildContext context) => maybeOf(context) ?? 1.0;
+
+  /// Returns the inherited glass visibility factor, or `null` outside an
+  /// [EchoGlassOpacity] scope.
+  static double? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EchoGlassOpacity>()?.opacity;
+
+  @override
+  bool updateShouldNotify(EchoGlassOpacity oldWidget) =>
+      opacity != oldWidget.opacity;
+}
+
+/// Fades mixed glass/content subtrees without placing [EchoGlass] shader
+/// layers inside a compositor [Opacity] layer on `GlassQuality.premium`.
+class EchoGlassFade extends StatelessWidget {
+  const EchoGlassFade({super.key, required this.opacity, this.child});
+
+  final double opacity;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = opacity.clamp(0.0, 1.0).toDouble();
+    if (!EchoGlass.isPremium(context)) {
+      return Opacity(opacity: resolved, child: child);
+    }
+    final inherited = EchoGlassOpacity.of(context);
+    return EchoGlassOpacity(
+      opacity: (inherited * resolved).clamp(0.0, 1.0),
+      child: child ?? const SizedBox.shrink(),
+    );
+  }
+}
+
+/// Fades non-glass siblings inside an [EchoGlassOpacity] scope without creating
+/// an ancestor save layer above neighbouring glass widgets.
+class EchoGlassContentOpacity extends StatelessWidget {
+  const EchoGlassContentOpacity({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final opacity = EchoGlassOpacity.maybeOf(context);
+    if (opacity == null) return child;
+    return Opacity(opacity: opacity.clamp(0.0, 1.0), child: child);
+  }
+}
+
+/// Propagates transition motion tokens to descendant glass layers so shader
+/// geometry offsets repaint synchronously on the frame a parent layout moves.
+class EchoGlassMotion extends InheritedWidget {
+  const EchoGlassMotion({super.key, required this.token, required super.child});
+
+  /// Changing motion token while transitioning, or `null` when settled.
+  final Object? token;
+
+  static Object? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EchoGlassMotion>()?.token;
+
+  @override
+  bool updateShouldNotify(EchoGlassMotion oldWidget) =>
+      token != oldWidget.token;
+}
+
+/// Marks the enclosing glass repaint boundary dirty on frames where an
+/// ancestor [EchoGlassMotion] token changes, avoiding 1-frame transform lag.
+class EchoGlassMotionSync extends StatelessWidget {
+  const EchoGlassMotionSync({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final token = EchoGlass.isPremium(context)
+        ? EchoGlassMotion.of(context)
+        : null;
+    return _EchoGlassMotionSyncBox(token: token, child: child);
+  }
+}
+
+class _EchoGlassMotionSyncBox extends SingleChildRenderObjectWidget {
+  const _EchoGlassMotionSyncBox({required this.token, required super.child});
+
+  final Object? token;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderEchoGlassMotionSync(token);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderEchoGlassMotionSync renderObject,
+  ) {
+    renderObject.token = token;
+  }
+}
+
+class _RenderEchoGlassMotionSync extends RenderProxyBox {
+  _RenderEchoGlassMotionSync(this._token);
+
+  Object? _token;
+  set token(Object? value) {
+    if (_token == value) return;
+    _token = value;
+    markNeedsPaint();
+  }
+}
+
 /// One band of adjacent, non-overlapping controls. Never span routes,
 /// overlapping sheets, or a scrollable and its floating dock with one group.
 class EchoGlassCluster extends StatelessWidget {
@@ -298,6 +429,7 @@ class EchoGlassCluster extends StatelessWidget {
       context.echoColors.surface,
       blurBackdrop: blurBackdrop,
       quality: quality,
+      visibility: EchoGlassOpacity.of(context),
     );
     if (quality == GlassQuality.premium) {
       // The public layer installs LiquidGlassBlendGroup. Child controls with
@@ -309,7 +441,7 @@ class EchoGlassCluster extends StatelessWidget {
           settings: settings,
           blendAmount: 5,
           clipExpansion: const EdgeInsets.all(10),
-          child: child,
+          child: EchoGlassMotionSync(child: child),
         ),
       );
     }
@@ -387,6 +519,9 @@ Widget _glassButton({
   final shell = diameter == null;
   final staticGlass = quality == GlassQuality.minimal;
   final shared = !embedded && _needsSharedBlur(parent);
+  final content = !embedded && parent == null
+      ? EchoGlassMotionSync(child: child)
+      : child;
   return GlassButton.custom(
     onTap: onTap,
     excludeFromSemantics: true,
@@ -412,10 +547,10 @@ Widget _glassButton({
               settings: settings,
               useOwnLayer: false,
               isInteractive: true,
-              child: child,
+              child: content,
             ),
           )
-        : child,
+        : content,
   );
 }
 
@@ -472,6 +607,7 @@ class EchoGlassSurface extends StatelessWidget {
       kind: kind,
       blurBackdrop: parent?.settings.blur != 0,
       quality: tier,
+      visibility: EchoGlassOpacity.of(context),
     );
     final face = DecoratedBox(
       position: DecorationPosition.foreground,
@@ -610,6 +746,7 @@ class EchoGlassOrb extends StatelessWidget {
       base,
       blurBackdrop: parent?.settings.blur != 0,
       quality: lensQuality,
+      visibility: EchoGlassOpacity.of(context),
     );
     const shape = LiquidOval();
     Widget face = Center(child: content);

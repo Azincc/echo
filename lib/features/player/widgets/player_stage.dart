@@ -63,6 +63,28 @@ class PlayerStage extends StatelessWidget {
       transportHeight(compact) +
       utilityHeight;
 
+  static Widget _buildForegroundTransition(
+    BuildContext context,
+    double progress,
+    Widget panel,
+  ) {
+    final opacity = const Interval(
+      .08,
+      .96,
+      curve: Curves.easeOut,
+    ).transform(progress);
+    const key = ValueKey('full_player_foreground_transition');
+    final content = RepaintBoundary(child: panel);
+    if (EchoGlass.isPremium(context)) {
+      return EchoGlassOpacity(key: key, opacity: opacity, child: content);
+    }
+    return FadeTransition(
+      key: key,
+      opacity: AlwaysStoppedAnimation(opacity),
+      child: content,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = progress.clamp(0.0, 1.0);
@@ -230,7 +252,7 @@ class PlayerStage extends StatelessWidget {
                 minWidth: actionWidth,
                 maxWidth: actionWidth,
                 alignment: AlignmentDirectional.centerEnd,
-                child: Opacity(
+                child: EchoGlassFade(
                   opacity: actionsT,
                   child: actionsT == 0 ? null : actions,
                 ),
@@ -250,7 +272,6 @@ class PlayerStage extends StatelessWidget {
       artwork: song.artworkReference,
       mode: stage ? EchoPlayerBackdropMode.stage : EchoPlayerBackdropMode.mini,
       expansion: stage ? 0 : t,
-      atmosphere: !preview && settled,
     );
     final content = Stack(
       key: preview
@@ -278,7 +299,7 @@ class PlayerStage extends StatelessWidget {
             left: safe.left,
             right: safe.right,
             height: _headerHeight,
-            child: Opacity(opacity: headerOpacity, child: header),
+            child: EchoGlassFade(opacity: headerOpacity, child: header),
           ),
         PositionedDirectional(
           key: ValueKey(
@@ -389,27 +410,30 @@ class PlayerStage extends StatelessWidget {
         ],
       ],
     );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (!stage)
-          ColoredBox(
-            color: Colors.black.withValues(
-              alpha: .33 * Curves.easeOutSine.transform(t),
+    return EchoGlassMotion(
+      token: stage ? null : (t, card.topLeft),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!stage)
+            ColoredBox(
+              color: Colors.black.withValues(
+                alpha: .33 * Curves.easeOutSine.transform(t),
+              ),
+            ),
+          Positioned.fromRect(
+            rect: card,
+            child: ClipRect(
+              key: const ValueKey('player-background-flight'),
+              clipBehavior: stage ? Clip.none : Clip.hardEdge,
+              child: PlayerAtmosphereScope(
+                enabled: playing && !preview && stage,
+                child: content,
+              ),
             ),
           ),
-        Positioned.fromRect(
-          rect: card,
-          child: ClipRect(
-            key: const ValueKey('player-background-flight'),
-            clipBehavior: stage ? Clip.none : Clip.hardEdge,
-            child: PlayerAtmosphereScope(
-              enabled: playing && !preview && stage,
-              child: content,
-            ),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -444,16 +468,10 @@ class _StageDetails extends StatelessWidget {
             child: OverflowBox(
               minWidth: panelWidth,
               maxWidth: panelWidth,
-              child: FadeTransition(
-                key: const ValueKey('full_player_foreground_transition'),
-                opacity: AlwaysStoppedAnimation(
-                  const Interval(
-                    .08,
-                    .96,
-                    curve: Curves.easeOut,
-                  ).transform(progress),
-                ),
-                child: RepaintBoundary(child: panel),
+              child: PlayerStage._buildForegroundTransition(
+                context,
+                progress,
+                panel!,
               ),
             ),
           ),

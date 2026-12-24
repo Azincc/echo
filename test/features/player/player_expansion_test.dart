@@ -539,23 +539,30 @@ void main() {
     expect(find.byType(FullPlayerPage), findsOneWidget);
   });
 
-  testWidgets('atmosphere defers during entrance and settles after flight', (
-    tester,
-  ) async {
-    await pumpPlayer(tester);
-    final atmosphere = find.byKey(const ValueKey('player-atmosphere'));
-    expect(atmosphere, findsNothing);
+  testWidgets(
+    'atmosphere stays continuous through flight while heavy upgrades wait for settle',
+    (tester) async {
+      await pumpPlayer(tester);
+      final atmosphere = find.byKey(const ValueKey('player-atmosphere'));
+      expect(atmosphere, findsNothing);
 
-    await tester.tap(track);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(find.byType(FullPlayerPage), findsOneWidget);
-    expect(atmosphere, findsNothing);
+      await tester.tap(track);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.byType(FullPlayerPage), findsOneWidget);
+      expect(atmosphere, findsOneWidget);
+      final cover = find.descendant(
+        of: find.byKey(const ValueKey('full_player_cover')),
+        matching: find.byType(PlayerCoverArt),
+      );
+      expect(tester.widget<PlayerCoverArt>(cover).fullResolution, isFalse);
 
-    await tester.pumpAndSettle();
-    expect(atmosphere, findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.pumpAndSettle();
+      expect(atmosphere, findsOneWidget);
+      expect(tester.widget<PlayerCoverArt>(cover).fullResolution, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('reduced motion keeps fixed chrome and drag shortcut', (
     tester,

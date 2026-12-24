@@ -157,12 +157,14 @@ class LibraryDownloadsSection extends ConsumerWidget {
             builder: (context, constraints) {
               if (constraints.maxWidth < 315 ||
                   MediaQuery.textScalerOf(context).scale(1) > 1.15) {
-                return Column(children: entries);
+                return Column(children: EchoCanvasGroup.wrapChildren(entries));
               }
+              final corner = context.echoRadii.scene.topLeft;
+              final direction = Directionality.of(context);
               return Row(
                 children: [
-                  for (final row in entries) ...[
-                    if (row != entries.first)
+                  for (var i = 0; i < entries.length; i++) ...[
+                    if (i > 0)
                       SizedBox(
                         height: 24,
                         child: VerticalDivider(
@@ -170,7 +172,15 @@ class LibraryDownloadsSection extends ConsumerWidget {
                           color: context.echoColors.divider,
                         ),
                       ),
-                    Expanded(child: row),
+                    Expanded(
+                      child: EchoCanvasGroupSlot(
+                        borderRadius: BorderRadiusDirectional.horizontal(
+                          start: i == 0 ? corner : Radius.zero,
+                          end: i == entries.length - 1 ? corner : Radius.zero,
+                        ).resolve(direction),
+                        child: entries[i],
+                      ),
+                    ),
                   ],
                 ],
               );
@@ -208,7 +218,9 @@ class _DownloadRow extends StatelessWidget {
         return EchoPressable(
           semanticLabel: label,
           onPressed: onPressed,
-          borderRadius: context.echoRadii.surface,
+          borderRadius:
+              EchoCanvasGroupSlot.borderRadiusOf(context) ??
+              context.echoRadii.surface,
           child: Padding(
             padding: EdgeInsets.all(spacing.sm),
             child: Row(

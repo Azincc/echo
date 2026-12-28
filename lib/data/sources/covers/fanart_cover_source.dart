@@ -23,12 +23,6 @@ class FanartCoverSource implements CoverSource {
   String get id => 'fanart';
 
   @override
-  String get displayName => 'Fanart.tv';
-
-  @override
-  bool get requiresConfig => true;
-
-  @override
   Future<String?> fetchCoverUrl({
     required String artist,
     String? album,

@@ -18,12 +18,6 @@ class SubsonicLyricsSource implements LyricsSource {
   String get id => 'subsonic';
 
   @override
-  String get displayName => '服务端';
-
-  @override
-  bool get requiresConfig => false;
-
-  @override
   Future<Lyrics?> fetchLyrics({
     required String title,
     required String artist,

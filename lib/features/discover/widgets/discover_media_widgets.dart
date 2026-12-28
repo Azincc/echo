@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,7 +13,7 @@ import '../../../widgets/echo_artwork.dart';
 import '../../../widgets/song_list_item.dart';
 import '../../library/widgets/library_collection_components.dart';
 
-class DiscoverSongTile extends StatelessWidget {
+class DiscoverSongTile extends ConsumerStatefulWidget {
   const DiscoverSongTile({
     super.key,
     required this.song,
@@ -23,12 +25,38 @@ class DiscoverSongTile extends StatelessWidget {
 
   final Song song;
   final int? number;
-  final VoidCallback onPressed;
+  final FutureOr<void> Function() onPressed;
   final VoidCallback onOpenActions;
   final VoidCallback? onLongPress;
 
   @override
+  ConsumerState<DiscoverSongTile> createState() => _DiscoverSongTileState();
+}
+
+class _DiscoverSongTileState extends ConsumerState<DiscoverSongTile> {
+  String? _startingId;
+
+  Future<void> _onPressed() async {
+    final id = widget.song.id;
+    if (ref.read(songRowPlayback(id)) != null) {
+      await ref.read(playerProvider.notifier).togglePlayPause();
+      return;
+    }
+    // Until the outgoing track fades out the player still reports its ID.
+    if (_startingId == id) return;
+    _startingId = id;
+    try {
+      await widget.onPressed();
+    } finally {
+      if (_startingId == id) _startingId = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final song = widget.song;
+    final number = widget.number;
+    final playing = ref.watch(songRowPlayback(song.id));
     final metrics = context.echoInteraction;
     final spacing = context.echoSpacing;
     final slot = EchoCanvasGroupSlot.maybeOf(context);
@@ -40,15 +68,17 @@ class DiscoverSongTile extends StatelessWidget {
           ? EchoSongRowVariant.standard
           : EchoSongRowVariant.topRank,
       rank: number,
+      isCurrent: playing != null,
+      isPlaying: playing ?? false,
       contentPadding: EdgeInsetsDirectional.fromSTEB(
         grouped ? spacing.sm : spacing.xs,
         spacing.xxs + (slot?.isFirst == true ? verticalEdge : 0),
         grouped ? spacing.sm : spacing.xs,
         spacing.xxs + (slot?.isLast == true ? verticalEdge : 0),
       ),
-      onPressed: onPressed,
-      onLongPress: onLongPress ?? onOpenActions,
-      onMorePressed: onOpenActions,
+      onPressed: _onPressed,
+      onLongPress: widget.onLongPress ?? widget.onOpenActions,
+      onMorePressed: widget.onOpenActions,
       moreSemanticLabel: '${song.title} 操作',
     );
     if (grouped) return row;
@@ -118,14 +148,30 @@ class _RecentRailState extends ConsumerState<DiscoverRecentAlbumRail> {
   Album? _pending;
   int _request = 0;
 
+  bool? _albumPlayback(PlayerState state, String albumId) {
+    final song = state.currentSong;
+    if (song == null || song.isPreview || song.albumId != albumId) return null;
+    return state.pauseControlVisible;
+  }
+
   Future<void> _play(Album album) async {
+    final state = ref.read(playerProvider);
+    if (_albumPlayback(state, album.id) != null) {
+      // A different album may still be loading. The latest tap wins.
+      if (_pending != null) {
+        _request++;
+        setState(() => _pending = null);
+      }
+      await ref.read(playerProvider.notifier).togglePlayPause();
+      return;
+    }
     if (_pending?.id == album.id) return;
     final section = widget.sectionLabel;
     final name = album.name.trim();
     final ticket = ++_request;
     setState(() => _pending = album);
     final library = ref.read(homeLibraryIdProvider);
-    final current = ref.read(playerProvider).currentSong;
+    final current = state.currentSong;
     // Keep the auto-disposed provider alive only while the request is pending.
     final detail = ref.listenManual(
       albumDetailProvider(album.id).future,
@@ -149,7 +195,14 @@ class _RecentRailState extends ConsumerState<DiscoverRecentAlbumRail> {
       await ref
           .read(playerProvider.notifier)
           .playQueue(
-            songs,
+            // Some servers omit albumId on tracks nested under getAlbum.
+            [
+              for (final song in songs)
+                if (song.albumId?.isNotEmpty == true)
+                  song
+                else
+                  song.copyWith(albumId: album.id),
+            ],
             albumQueue: true,
             sourceLabel: name.isEmpty ? section : '$section · $name',
           );
@@ -164,24 +217,37 @@ class _RecentRailState extends ConsumerState<DiscoverRecentAlbumRail> {
   }
 
   Widget _playButton(Album album, {bool overlay = false}) {
-    final busy = _pending?.id == album.id;
-    return EchoGlassOrb(
-      label: '播放专辑 ${album.name}',
-      icon: AppIcons.play,
-      inCollection: true,
-      foreground: overlay ? Colors.white : null,
-      fill: overlay ? const Color(0xFF20232A) : null,
-      iconBuilder: busy
-          ? (icon) => SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: icon.color,
-              ),
-            )
-          : null,
-      haptic: EchoHaptic.detent,
-      onPressed: busy ? null : () => _play(album),
+    return Consumer(
+      builder: (context, ref, _) {
+        final playing = ref.watch(
+          playerProvider.select((state) => _albumPlayback(state, album.id)),
+        );
+        final busy = playing == null && _pending?.id == album.id;
+        final action = switch (playing) {
+          true => '暂停',
+          false => '继续播放',
+          null => '播放',
+        };
+        return EchoGlassOrb(
+          label: '$action专辑 ${album.name}',
+          icon: playing == true ? AppIcons.pause : AppIcons.play,
+          selected: playing != null,
+          inCollection: true,
+          foreground: overlay ? Colors.white : null,
+          fill: overlay ? const Color(0xFF20232A) : null,
+          iconBuilder: busy
+              ? (icon) => SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: icon.color,
+                  ),
+                )
+              : EchoAnimatedIconSwitcher.playback,
+          haptic: EchoHaptic.detent,
+          onPressed: busy ? null : () => _play(album),
+        );
+      },
     );
   }
 

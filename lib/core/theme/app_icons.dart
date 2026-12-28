@@ -23,7 +23,6 @@ abstract final class AppIcons {
   static const profile = Remix.account_circle_line;
   static const profileFilled = Remix.account_circle_fill;
   static const settings = Remix.settings_4_line;
-  static const menu = Remix.menu_4_line;
   static const search = Remix.search_2_line;
   static const more = Remix.more_2_line;
 
@@ -37,7 +36,8 @@ abstract final class AppIcons {
   static const repeat = Remix.repeat_2_line;
   static const repeatOne = Remix.repeat_one_line;
   static const queue = Remix.list_ordered_2;
-  static const locateCurrent = Remix.crosshair_2_line;
+  static const locateCurrent = Remix.map_pin_2_line;
+  static const restorePlayback = Remix.arrow_go_back_line;
   static const queueAdd = Remix.menu_add_line;
   static const playlist = Remix.play_list_2_line;
   static const playlistAdd = Remix.play_list_add_line;
@@ -57,7 +57,6 @@ abstract final class AppIcons {
   static const heartOutline = Remix.heart_3_line;
   static const bookmark = Remix.bookmark_line;
   static const history = Remix.history_line;
-  static const fire = Remix.fire_line;
   static const folderOpen = Remix.folder_open_line;
   static const fileText = Remix.file_list_3_line;
   static const fileSearch = Remix.file_scan_line;
@@ -79,13 +78,14 @@ abstract final class AppIcons {
   static const add = Remix.add_large_line;
   static const addCircle = Remix.add_circle_line;
   static const check = Remix.check_fill;
-  static const checkCircle = Remix.verified_badge_fill;
-  static const checkCircleOutline = Remix.verified_badge_line;
+  static const checkCircle = Remix.checkbox_circle_fill;
+  static const checkCircleOutline = Remix.checkbox_circle_line;
   static const radio = Remix.radio_button_line;
   static const radioSelected = Remix.radio_button_fill;
   static const selectAll = Remix.list_check_3;
   static const edit = Remix.edit_line;
   static const copy = Remix.file_copy_line;
+  static const paste = Remix.clipboard_line;
   static const editNote = Remix.file_edit_line;
   static const delete = Remix.delete_bin_6_line;
   static const clearAll = Remix.eraser_line;
@@ -106,6 +106,8 @@ abstract final class AppIcons {
   static const chart = Remix.area_chart_line;
   static const shield = Remix.shield_check_line;
   static const key = Remix.key_2_line;
+  static const eye = Remix.eye_line;
+  static const eyeOff = Remix.eye_off_line;
   static const route = Remix.road_map_line;
   static const router = Remix.router_line;
   static const storage = Remix.hard_drive_3_line;
@@ -115,5 +117,4 @@ abstract final class AppIcons {
   static const quality = Remix.speed_line;
   static const appearance = Remix.contrast_2_line;
   static const darkMode = Remix.moon_line;
-  static const glass = Remix.drop_line;
 }

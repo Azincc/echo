@@ -303,6 +303,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('current row keeps a clean background without dark fill', (
+    tester,
+  ) async {
+    for (final prominent in [false, true]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: EchoSongRow(
+                song: song,
+                isCurrent: true,
+                isPlaying: true,
+                prominentCurrent: prominent,
+                onPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final colors = tester.element(find.byType(EchoSongRow)).echoColors;
+      expect(
+        _rowFill(colors.ink.withValues(alpha: prominent ? .15 : .085)),
+        findsNothing,
+      );
+      expect(_rowFill(Colors.transparent), findsOneWidget);
+      expect(find.byType(PlayingIndicator), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text(song.title)).style?.color,
+        colors.accent,
+      );
+    }
+  });
+
   testWidgets('top-rank variant uses an explicit rank', (tester) async {
     await tester.pumpWidget(
       ProviderScope(

@@ -27,12 +27,6 @@ class NeteaseLyricsSource implements LyricsSource {
   String get id => 'netease';
 
   @override
-  String get displayName => '网易云音乐';
-
-  @override
-  bool get requiresConfig => false;
-
-  @override
   Future<Lyrics?> fetchLyrics({
     required String title,
     required String artist,

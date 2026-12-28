@@ -266,8 +266,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       // 登录页
       GoRoute(
         path: '/login',
-        pageBuilder: (context, state) =>
-            _echoRoutePage(state, const LoginPage()),
+        pageBuilder: (context, state) => _echoRoutePage(
+          state,
+          LoginPage(
+            isAddingLibrary: state.uri.queryParameters['add'] == 'true',
+          ),
+        ),
       ),
       // Library Edit
       GoRoute(

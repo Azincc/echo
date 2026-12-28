@@ -32,7 +32,6 @@ class DownloadService {
   final _activeFilePaths = <String>{};
   Future<bool>? _permissionRequest;
   bool _disposed = false;
-  final _coverEnsuring = <String>{};
   final _progressController = StreamController<Map<String, double>>.broadcast();
   final _progress = <String, double>{};
 
@@ -51,9 +50,6 @@ class DownloadService {
 
   /// 下载进度 Stream
   Stream<Map<String, double>> get progressStream => _progressController.stream;
-
-  /// 当前活跃下载数
-  int get activeCount => _activeDownloads.length;
 
   /// 添加下载任务（单曲）
   /// 如果歌曲已缓存，直接将缓存文件复制为下载文件，无需重新下载
@@ -480,45 +476,6 @@ class DownloadService {
     return rootDirs;
   }
 
-  /// 为历史已完成任务补齐封面缓存（可在列表渲染时触发）
-  Future<void> ensureTaskCoverCached(DownloadTask task) async {
-    if (task.status != DownloadTaskStatus.completed) return;
-    if (_coverEnsuring.contains(task.id)) return;
-
-    _coverEnsuring.add(task.id);
-    try {
-      final currentCover = task.coverArt?.trim();
-      Logger.infoWithTag(
-        _logTag,
-        'ensureCover start title="${task.title}" songId=${task.songId} coverRef=${currentCover ?? "-"}',
-      );
-      final resolvedCoverRef = await _resolvePreferredCoverRef(task);
-      if (resolvedCoverRef != null && resolvedCoverRef != currentCover) {
-        await _repository.updateTask(
-          taskId: task.id,
-          coverArt: resolvedCoverRef,
-        );
-        Logger.infoWithTag(
-          _logTag,
-          'ensureCover done title="${task.title}" songId=${task.songId} cover=$resolvedCoverRef',
-        );
-      } else {
-        Logger.debugWithTag(
-          _logTag,
-          'ensureCover unchanged title="${task.title}" songId=${task.songId} cover=${currentCover ?? "-"}',
-        );
-      }
-    } catch (e) {
-      Logger.warnWithTag(
-        _logTag,
-        'ensureCover failed title="${task.title}" songId=${task.songId}',
-        e,
-      );
-    } finally {
-      _coverEnsuring.remove(task.id);
-    }
-  }
-
   Future<String?> _resolvePreferredCoverRef(DownloadTask task) async {
     final rawCoverRef = task.coverArt?.trim();
     final hasRawCoverRef = rawCoverRef != null && rawCoverRef.isNotEmpty;
@@ -721,34 +678,6 @@ class DownloadService {
 
     Logger.infoWithTag(_logTag, 'cleaned $cleaned orphan files');
     return cleaned;
-  }
-
-  /// 获取下载统计
-  Future<({int totalFiles, int totalSizeBytes, int missingFiles})>
-  getDownloadStats() async {
-    final allTasks = await _repository.getAllTasks();
-    final completedTasks = allTasks
-        .where((t) => t.status == DownloadTaskStatus.completed)
-        .toList();
-
-    int totalFiles = 0;
-    int totalSizeBytes = 0;
-    int missingFiles = 0;
-
-    for (final task in completedTasks) {
-      if (task.filePath != null && File(task.filePath!).existsSync()) {
-        totalFiles++;
-        totalSizeBytes += task.fileSize ?? 0;
-      } else {
-        missingFiles++;
-      }
-    }
-
-    return (
-      totalFiles: totalFiles,
-      totalSizeBytes: totalSizeBytes,
-      missingFiles: missingFiles,
-    );
   }
 
   // ---------------------------------------------------------------------------

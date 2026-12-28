@@ -22,12 +22,6 @@ class MusicbrainzCoverSource implements CoverSource {
   String get id => 'musicbrainz';
 
   @override
-  String get displayName => 'MusicBrainz';
-
-  @override
-  bool get requiresConfig => false;
-
-  @override
   Future<String?> fetchCoverUrl({
     required String artist,
     String? album,

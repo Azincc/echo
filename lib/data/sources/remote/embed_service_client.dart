@@ -184,25 +184,6 @@ class EditableSongMetadata {
     this.label = '',
   });
 
-  factory EditableSongMetadata.fromJson(Map<String, dynamic>? json) {
-    if (json == null) return const EditableSongMetadata();
-    return EditableSongMetadata(
-      title: (json['title'] as String? ?? '').trim(),
-      artist: (json['artist'] as String? ?? '').trim(),
-      album: (json['album'] as String? ?? '').trim(),
-      albumArtist: (json['albumArtist'] as String? ?? '').trim(),
-      trackNumber: _toInt(json['trackNumber']),
-      discNumber: _toInt(json['discNumber']),
-      year: _toInt(json['year']),
-      genre: (json['genre'] as String? ?? '').trim(),
-      lyrics: (json['lyrics'] as String? ?? '').trim(),
-      coverUrl: (json['coverUrl'] as String? ?? '').trim(),
-      comment: (json['comment'] as String? ?? '').trim(),
-      composer: (json['composer'] as String? ?? '').trim(),
-      label: (json['label'] as String? ?? '').trim(),
-    );
-  }
-
   Map<String, dynamic> toJson() {
     return {
       'title': title,
@@ -220,104 +201,20 @@ class EditableSongMetadata {
       'label': label,
     };
   }
-
-  EditableSongMetadata copyWith({
-    String? title,
-    String? artist,
-    String? album,
-    String? albumArtist,
-    int? trackNumber,
-    int? discNumber,
-    int? year,
-    String? genre,
-    String? lyrics,
-    String? coverUrl,
-    String? comment,
-    String? composer,
-    String? label,
-  }) {
-    return EditableSongMetadata(
-      title: title ?? this.title,
-      artist: artist ?? this.artist,
-      album: album ?? this.album,
-      albumArtist: albumArtist ?? this.albumArtist,
-      trackNumber: trackNumber ?? this.trackNumber,
-      discNumber: discNumber ?? this.discNumber,
-      year: year ?? this.year,
-      genre: genre ?? this.genre,
-      lyrics: lyrics ?? this.lyrics,
-      coverUrl: coverUrl ?? this.coverUrl,
-      comment: comment ?? this.comment,
-      composer: composer ?? this.composer,
-      label: label ?? this.label,
-    );
-  }
 }
 
-enum MetadataSearchDimension {
-  title('title'),
-  album('album'),
-  artist('artist');
-
-  const MetadataSearchDimension(this.jsonValue);
-
-  final String jsonValue;
-}
-
-class MetadataSearchOptions {
-  final Set<MetadataSearchDimension> dimensions;
-  final String title;
-  final String album;
-  final String artist;
-
-  const MetadataSearchOptions({
-    required this.dimensions,
-    required this.title,
-    required this.album,
-    required this.artist,
-  });
-
-  Map<String, dynamic> toJson() {
-    const order = <MetadataSearchDimension>[
-      MetadataSearchDimension.title,
-      MetadataSearchDimension.album,
-      MetadataSearchDimension.artist,
-    ];
-    return {
-      'dimensions': order
-          .where(dimensions.contains)
-          .map((dimension) => dimension.jsonValue)
-          .toList(),
-      'title': title.trim(),
-      'album': album.trim(),
-      'artist': artist.trim(),
-    };
-  }
-}
+enum MetadataSearchDimension { title, album, artist }
 
 class MetadataCandidate {
   final String source;
   final String trackId;
-  final double confidence;
   final EditableSongMetadata metadata;
 
   const MetadataCandidate({
     required this.source,
-    this.trackId = '',
-    required this.confidence,
+    required this.trackId,
     required this.metadata,
   });
-
-  factory MetadataCandidate.fromJson(Map<String, dynamic> json) {
-    return MetadataCandidate(
-      source: (json['source'] as String? ?? '').trim(),
-      trackId: (json['track_id'] as String? ?? '').trim(),
-      confidence: _toDouble(json['confidence']),
-      metadata: EditableSongMetadata.fromJson(
-        (json['metadata'] as Map?)?.cast<String, dynamic>(),
-      ),
-    );
-  }
 }
 
 class MetadataCandidatesResponse {
@@ -328,79 +225,6 @@ class MetadataCandidatesResponse {
     required this.current,
     required this.candidates,
   });
-
-  factory MetadataCandidatesResponse.fromJson(Map<String, dynamic> json) {
-    final candidates = json['candidates'] as List<dynamic>? ?? const [];
-    return MetadataCandidatesResponse(
-      current: EditableSongMetadata.fromJson(
-        (json['current'] as Map?)?.cast<String, dynamic>(),
-      ),
-      candidates: candidates
-          .map(
-            (item) => MetadataCandidate.fromJson(
-              item is Map<String, dynamic>
-                  ? item
-                  : (item as Map).cast<String, dynamic>(),
-            ),
-          )
-          .toList(),
-    );
-  }
-}
-
-class MetadataCandidatesJobStatus {
-  final String jobId;
-  final String status;
-  final String? message;
-  final String? error;
-  final MetadataCandidatesResponse? result;
-  final DateTime createdAt;
-  final DateTime updatedAt;
-
-  const MetadataCandidatesJobStatus({
-    required this.jobId,
-    required this.status,
-    this.message,
-    this.error,
-    this.result,
-    required this.createdAt,
-    required this.updatedAt,
-  });
-
-  factory MetadataCandidatesJobStatus.fromJson(Map<String, dynamic> json) {
-    return MetadataCandidatesJobStatus(
-      jobId: json['job_id'] as String? ?? '',
-      status: json['status'] as String? ?? 'unknown',
-      message: json['message'] as String?,
-      error: json['error'] as String?,
-      result: json['result'] is Map
-          ? MetadataCandidatesResponse.fromJson(
-              (json['result'] as Map).cast<String, dynamic>(),
-            )
-          : null,
-      createdAt: EmbedJobStatus._parseDateTime(json['created_at']),
-      updatedAt: EmbedJobStatus._parseDateTime(json['updated_at']),
-    );
-  }
-
-  bool get isActive =>
-      status == 'queued' ||
-      status == 'matching_fingerprint' ||
-      status == 'searching_song' ||
-      status == 'merging_data';
-
-  bool get isDone => status == 'done';
-  bool get isFailed => status == 'failed';
-
-  String get statusDisplayName => switch (status) {
-    'queued' => '等待中',
-    'matching_fingerprint' => '正在匹配音频指纹',
-    'searching_song' => '正在搜索歌曲',
-    'merging_data' => '正在整合数据',
-    'done' => '已完成',
-    'failed' => '失败',
-    _ => status,
-  };
 }
 
 class MetadataApplyJobStatus {
@@ -434,14 +258,6 @@ class MetadataApplyJobStatus {
     );
   }
 
-  bool get isActive =>
-      status == 'queued' ||
-      status == 'reading' ||
-      status == 'resolving_cover' ||
-      status == 'resolving_lyrics' ||
-      status == 'tagging' ||
-      status == 'scanning';
-
   bool get isDone => status == 'done';
   bool get isFailed => status == 'failed';
 
@@ -461,9 +277,6 @@ class MetadataApplyJobStatus {
 /// Embed Service API 客户端
 class EmbedServiceClient {
   static const Duration _defaultReceiveTimeout = Duration(seconds: 15);
-  static const Duration _metadataCandidatesReceiveTimeout = Duration(
-    seconds: 45,
-  );
   static const Duration _metadataApplyReceiveTimeout = Duration(seconds: 30);
 
   final Dio _dio;
@@ -731,12 +544,6 @@ class EmbedServiceClient {
     }
   }
 
-  /// 供后台摘要轮询使用的最近任务。
-  Future<List<EmbedJobStatus>> listJobs({
-    required EmbedServiceConfig config,
-    String? status,
-  }) async => (await listJobsPage(config: config, status: status)).jobs;
-
   Future<EmbedJobPage> listJobsPage({
     required EmbedServiceConfig config,
     String? status,
@@ -868,40 +675,6 @@ class EmbedServiceClient {
     }
   }
 
-  /// 查询任务状态
-  Future<EmbedJobStatus> getJobStatus({
-    required EmbedServiceConfig config,
-    required String jobId,
-  }) async {
-    if (!config.isConfigured) {
-      throw Exception('Embed Service 未配置');
-    }
-
-    try {
-      final response = await _dio.get(
-        '${config.baseUrl}/v1/jobs/$jobId',
-        options: Options(headers: {'X-API-Key': config.apiKey}),
-      );
-
-      if (response.statusCode == 404) {
-        throw Exception('任务不存在');
-      }
-
-      if (response.statusCode != 200) {
-        throw Exception('查询任务失败: HTTP ${response.statusCode}');
-      }
-
-      final data = _asMap(response.data);
-      if (data == null) {
-        throw Exception('响应数据格式错误');
-      }
-
-      return EmbedJobStatus.fromJson(data);
-    } on DioException catch (e) {
-      throw Exception(_formatDioError(e, config.baseUrl, '/v1/jobs/$jobId'));
-    }
-  }
-
   Future<void> retryJob({
     required EmbedServiceConfig config,
     required String jobId,
@@ -991,143 +764,6 @@ class EmbedServiceClient {
     } on DioException catch (e) {
       throw Exception(
         _formatDioError(e, config.baseUrl, '/v1/jobs/batch-delete'),
-      );
-    }
-  }
-
-  Future<MetadataCandidatesResponse> getMetadataCandidates({
-    required EmbedServiceConfig config,
-    required Song song,
-    MetadataSearchOptions? search,
-  }) async {
-    if (!config.isConfigured) {
-      throw Exception('Embed Service 未配置');
-    }
-
-    try {
-      final response = await _dio.post(
-        '${config.baseUrl}/v1/metadata/candidates',
-        data: {
-          'song': {
-            'id': song.id,
-            'path': song.path,
-            'title': song.title,
-            'artist': song.artist,
-            'album': song.album,
-            'albumArtist': song.artist,
-            'trackNumber': song.track,
-            'discNumber': song.discNumber,
-            'year': song.year,
-            'genre': song.genre,
-            'suffix': song.suffix,
-            'libraryId': config.libraryId,
-          },
-          if (search != null) 'search': search.toJson(),
-        },
-        options: Options(
-          headers: {'X-API-Key': config.apiKey},
-          receiveTimeout: _metadataCandidatesReceiveTimeout,
-        ),
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('获取候选元数据失败: HTTP ${response.statusCode}');
-      }
-
-      final data = _asMap(response.data);
-      if (data == null) {
-        throw Exception('响应数据格式错误');
-      }
-      return MetadataCandidatesResponse.fromJson(data);
-    } on DioException catch (e) {
-      throw Exception(
-        _formatDioError(e, config.baseUrl, '/v1/metadata/candidates'),
-      );
-    }
-  }
-
-  Future<String> createMetadataCandidatesJob({
-    required EmbedServiceConfig config,
-    required Song song,
-    MetadataSearchOptions? search,
-  }) async {
-    if (!config.isConfigured) {
-      throw Exception('Embed Service 未配置');
-    }
-
-    try {
-      final response = await _dio.post(
-        '${config.baseUrl}/v1/metadata/candidates/jobs',
-        data: {
-          'song': {
-            'id': song.id,
-            'path': song.path,
-            'title': song.title,
-            'artist': song.artist,
-            'album': song.album,
-            'albumArtist': song.artist,
-            'trackNumber': song.track,
-            'discNumber': song.discNumber,
-            'year': song.year,
-            'genre': song.genre,
-            'suffix': song.suffix,
-            'libraryId': config.libraryId,
-          },
-          if (search != null) 'search': search.toJson(),
-        },
-        options: Options(headers: {'X-API-Key': config.apiKey}),
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('创建候选元数据任务失败: HTTP ${response.statusCode}');
-      }
-
-      final data = _asMap(response.data);
-      final jobId = data?['job_id'] as String?;
-      if (jobId == null || jobId.isEmpty) {
-        throw Exception('服务返回的 job_id 为空');
-      }
-      return jobId;
-    } on DioException catch (e) {
-      throw Exception(
-        _formatDioError(e, config.baseUrl, '/v1/metadata/candidates/jobs'),
-      );
-    }
-  }
-
-  Future<MetadataCandidatesJobStatus> getMetadataCandidatesJobStatus({
-    required EmbedServiceConfig config,
-    required String jobId,
-  }) async {
-    if (!config.isConfigured) {
-      throw Exception('Embed Service 未配置');
-    }
-
-    try {
-      final response = await _dio.get(
-        '${config.baseUrl}/v1/metadata/candidates/jobs/$jobId',
-        options: Options(headers: {'X-API-Key': config.apiKey}),
-      );
-
-      if (response.statusCode == 404) {
-        throw Exception('任务不存在');
-      }
-      if (response.statusCode != 200) {
-        throw Exception('查询候选元数据任务失败: HTTP ${response.statusCode}');
-      }
-
-      final data = _asMap(response.data);
-      if (data == null) {
-        throw Exception('响应数据格式错误');
-      }
-      return MetadataCandidatesJobStatus.fromJson(data);
-    } on DioException catch (e) {
-      throw Exception(
-        _formatDioError(
-          e,
-          config.baseUrl,
-          '/v1/metadata/candidates/jobs/$jobId',
-        ),
       );
     }
   }
@@ -1248,18 +884,4 @@ class EmbedServiceClient {
 
     return 'Embed Service 请求异常: ${e.message ?? e.toString()}。请求地址: $target';
   }
-}
-
-int _toInt(dynamic value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value.trim()) ?? 0;
-  return 0;
-}
-
-double _toDouble(dynamic value) {
-  if (value is double) return value;
-  if (value is num) return value.toDouble();
-  if (value is String) return double.tryParse(value.trim()) ?? 0;
-  return 0;
 }

@@ -87,13 +87,27 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   static const MethodChannel _appLifecycleChannel = MethodChannel(
     'com.az1n.echoes/app_lifecycle',
   );
+  late final AppLifecycleListener _backLifecycle;
   int? _lastSyncedBranchIndex;
   bool _branchFallbackScheduled = false;
 
   @override
   void initState() {
     super.initState();
+    // AudioService can start the shared Flutter engine before an Activity
+    // attaches. Android then misses the shell's initial PopScope notification.
+    // Re-advertise it to each foreground Activity, even with a detail open.
+    _backLifecycle = AppLifecycleListener(
+      onResume: () =>
+          const NavigationNotification(canHandlePop: true).dispatch(context),
+    );
     _scheduleVisibleBranchSync();
+  }
+
+  @override
+  void dispose() {
+    _backLifecycle.dispose();
+    super.dispose();
   }
 
   @override
@@ -273,10 +287,10 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
           return true;
         },
         child: EchoAppShell(
-          // The shell's own route reports its back policy to the platform.
-          // A retained branch with a single page must not override that policy.
+          // Let a detail push reaffirm back handling. A retained branch
+          // with just its root must never turn off the shell's back handler.
           body: NotificationListener<NavigationNotification>(
-            onNotification: (_) => true,
+            onNotification: (notification) => !notification.canHandlePop,
             child: widget.navigationShell,
           ),
           onSearch: () {

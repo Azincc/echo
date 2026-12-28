@@ -944,7 +944,7 @@ class _PlayerQueueTitle extends ConsumerWidget {
                 children: [
                   if (back != null) ...[
                     EchoIcon(
-                      AppIcons.back,
+                      AppIcons.restorePlayback,
                       size: 16,
                       color: context.echoColors.ink,
                     ),

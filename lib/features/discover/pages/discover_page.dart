@@ -442,6 +442,7 @@ class _RecentSection extends ConsumerWidget {
                       for (final (index, song)
                           in items.take(display.count).indexed)
                         DiscoverSongTile(
+                          key: ValueKey(song.id),
                           song: song,
                           number: display.style == HomeStyle.numbered
                               ? index + 1
@@ -544,9 +545,9 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
       if (!random) mix.kind.label,
       if (label != null && label.isNotEmpty) label,
     ].join(' · ');
-    void play(int index) {
+    Future<void> play(int index) async {
       if (loadedSongs == null || loadedSongs.isEmpty) return;
-      ref
+      await ref
           .read(playerProvider.notifier)
           .playQueue(
             loadedSongs,

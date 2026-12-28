@@ -76,6 +76,7 @@ void main() {
 
     expect(find.byType(FullPlayerPage), findsOneWidget);
     expect(find.bySemanticsLabel('收起播放器'), findsOneWidget);
+    expect(find.bySemanticsLabel('列表循环，点击切换到单曲循环'), findsOneWidget);
     expect(find.bySemanticsLabel('播放队列'), findsOneWidget);
 
     await tester.tap(find.bySemanticsLabel('播放队列'));
@@ -91,8 +92,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('接下来播放'), findsOneWidget);
-    expect(find.bySemanticsLabel('随机播放'), findsOneWidget);
-    expect(find.bySemanticsLabel('列表循环，切换到单曲循环'), findsOneWidget);
+    expect(find.bySemanticsLabel('随机播放'), findsNothing);
+    expect(find.bySemanticsLabel('列表循环，切换到单曲循环'), findsNothing);
+    expect(find.bySemanticsLabel('播完队列停止'), findsOneWidget);
     expect(find.text('保存到歌单'), findsOneWidget);
     final queuedRow = find.bySemanticsLabel(
       RegExp('Queued track.*Second artist'),

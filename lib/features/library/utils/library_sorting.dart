@@ -132,56 +132,35 @@ List<Playlist> sortPlaylists(
   List<Playlist> playlists,
   PlaylistSortOption option,
 ) {
-  if (playlists.length < 2 || option == PlaylistSortOption.defaultOrder) {
-    return List<Playlist>.of(playlists);
+  final sorted = List<Playlist>.of(playlists);
+
+  int updated(Playlist playlist) =>
+      (playlist.changed ?? playlist.created)?.millisecondsSinceEpoch ?? -1;
+
+  void sortBy(int Function(Playlist) key, {bool descending = false}) {
+    sorted.sort((left, right) {
+      final result = key(left).compareTo(key(right));
+      if (result == 0) return _comparePlaylistAlphabetically(left, right);
+      return descending ? -result : result;
+    });
   }
 
-  final sorted = List<Playlist>.of(playlists);
-  sorted.sort((left, right) {
-    switch (option) {
-      case PlaylistSortOption.defaultOrder:
-        return 0;
-      case PlaylistSortOption.alphabeticalAsc:
-        return _comparePlaylistAlphabetically(left, right);
-      case PlaylistSortOption.alphabeticalDesc:
-        return _compareDescendingBy(
-          _comparePlaylistAlphabetically(left, right),
-          fallback: () => 0,
-        );
-      case PlaylistSortOption.durationAsc:
-        return _compareAscending(
-          left.duration,
-          right.duration,
-          fallback: () => _comparePlaylistAlphabetically(left, right),
-        );
-      case PlaylistSortOption.durationDesc:
-        return _compareDescending(
-          left.duration,
-          right.duration,
-          fallback: () => _comparePlaylistAlphabetically(left, right),
-        );
-      case PlaylistSortOption.updatedAsc:
-        return _compareAscending(
-          left.changed?.millisecondsSinceEpoch ??
-              left.created?.millisecondsSinceEpoch ??
-              -1,
-          right.changed?.millisecondsSinceEpoch ??
-              right.created?.millisecondsSinceEpoch ??
-              -1,
-          fallback: () => _comparePlaylistAlphabetically(left, right),
-        );
-      case PlaylistSortOption.updatedDesc:
-        return _compareDescending(
-          left.changed?.millisecondsSinceEpoch ??
-              left.created?.millisecondsSinceEpoch ??
-              -1,
-          right.changed?.millisecondsSinceEpoch ??
-              right.created?.millisecondsSinceEpoch ??
-              -1,
-          fallback: () => _comparePlaylistAlphabetically(left, right),
-        );
-    }
-  });
+  switch (option) {
+    case PlaylistSortOption.defaultOrder:
+      return sorted;
+    case PlaylistSortOption.alphabeticalAsc:
+      sorted.sort(_comparePlaylistAlphabetically);
+    case PlaylistSortOption.alphabeticalDesc:
+      sorted.sort((left, right) => _comparePlaylistAlphabetically(right, left));
+    case PlaylistSortOption.durationAsc:
+      sortBy((playlist) => playlist.duration);
+    case PlaylistSortOption.durationDesc:
+      sortBy((playlist) => playlist.duration, descending: true);
+    case PlaylistSortOption.updatedAsc:
+      sortBy(updated);
+    case PlaylistSortOption.updatedDesc:
+      sortBy(updated, descending: true);
+  }
   return sorted;
 }
 
@@ -222,28 +201,4 @@ int _compareAlphabetically({
   final leftSecondary = (secondaryLeft ?? '').toLowerCase();
   final rightSecondary = (secondaryRight ?? '').toLowerCase();
   return leftSecondary.compareTo(rightSecondary);
-}
-
-int _compareDescending(
-  int left,
-  int right, {
-  required int Function() fallback,
-}) {
-  final result = right.compareTo(left);
-  if (result != 0) return result;
-  return fallback();
-}
-
-int _compareAscending(int left, int right, {required int Function() fallback}) {
-  final result = left.compareTo(right);
-  if (result != 0) return result;
-  return fallback();
-}
-
-int _compareDescendingBy(
-  int comparisonResult, {
-  required int Function() fallback,
-}) {
-  if (comparisonResult != 0) return -comparisonResult;
-  return fallback();
 }

@@ -13,7 +13,9 @@ class EchoIcon extends Icon {
   @override
   Widget build(BuildContext context) {
     final glyph = super.build(context);
-    if ((icon == AppIcons.back || icon == AppIcons.forward) &&
+    if ((icon == AppIcons.back ||
+            icon == AppIcons.forward ||
+            icon == AppIcons.restorePlayback) &&
         Directionality.of(context) == TextDirection.rtl) {
       return Transform.flip(flipX: true, child: glyph);
     }

@@ -28,6 +28,7 @@ import 'package:echoes/providers/player_provider.dart';
 import 'package:echoes/providers/playlist_provider.dart';
 import 'package:echoes/providers/song_history_provider.dart';
 import 'package:echoes/widgets/cover_grid.dart';
+import 'package:echoes/widgets/playing_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -356,6 +357,81 @@ void main() {
       await tester.tap(find.bySemanticsLabel('取消首页固定：首页固定 1'));
       await tester.pumpAndSettle();
       expect(container.read(currentHomePinsProvider), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'recent song follows its ID after history reorder and toggles in place',
+    (tester) async {
+      final player = _RecordingPlayerNotifier();
+      await _pumpDiscover(tester, player: player, libraries: _LocalLibraries());
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DiscoverPage)),
+        listen: false,
+      );
+      final history = container.read(songHistoryProvider('home').notifier);
+      final song = Song(id: 'history-a', title: '往日 A');
+      await history.record(song);
+      await history.record(Song(id: 'history-b', title: '往日 B'));
+      await tester.tap(find.bySemanticsLabel('最近单曲'));
+      await tester.pumpAndSettle();
+      // A second tap during fade-out must not create another queue.
+      final preparing = Completer<void>();
+      player.queueStarted = preparing.future;
+      await tester.tap(find.text('往日 A'));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tap(find.text('往日 A'));
+      expect(player.startIndices, [1]);
+
+      // Playing records this track at the front, but the queue remains in
+      // its original order and may already hold a refreshed Song instance.
+      final queue = player.queues.single;
+      player.emit(
+        PlayerState(
+          currentSong: song.copyWith(artist: '新资料'),
+          queue: queue,
+          currentIndex: 1,
+          isPlaying: true,
+          position: const Duration(seconds: 27),
+        ),
+      );
+      await history.record(song.copyWith());
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text('往日 A')).dy,
+        lessThan(tester.getTopLeft(find.text('往日 B')).dy),
+      );
+      expect(find.bySemanticsLabel(RegExp('正在播放，往日 A')), findsOneWidget);
+      expect(
+        tester
+            .widget<PlayingIndicator>(find.byType(PlayingIndicator))
+            .isPlaying,
+        isTrue,
+      );
+
+      await tester.tap(find.text('往日 A'));
+      await tester.pumpAndSettle();
+      preparing.complete();
+      expect(find.bySemanticsLabel(RegExp('当前歌曲，已暂停，往日 A')), findsOneWidget);
+      expect(
+        tester
+            .widget<PlayingIndicator>(find.byType(PlayingIndicator))
+            .isPlaying,
+        isFalse,
+      );
+      await tester.tap(find.text('往日 A'));
+      await tester.pumpAndSettle();
+      expect(player.toggleCount, 2);
+      expect(player.queues, hasLength(1));
+      final state = container.read(playerProvider);
+      expect(state.queue, same(queue));
+      expect(state.currentIndex, 1);
+      expect(state.position, const Duration(seconds: 27));
+      expect(state.isPlaying, isTrue);
+
+      await tester.tap(find.text('往日 B'));
+      expect(player.queues.last.map((s) => s.id), ['history-a', 'history-b']);
+      expect(player.startIndices, [1, 1]);
     },
   );
 
@@ -775,6 +851,26 @@ void main() {
       expect(player.startIndices.single, 0);
       expect(player.sourceLabels.single, '最近播放 · ${album.name}');
       expect(find.byType(AlbumDetailPage), findsNothing);
+
+      final queue = player.queues.single;
+      expect(queue.last.albumId, album.id);
+      player.emit(
+        PlayerState(
+          currentSong: queue.last,
+          queue: queue,
+          currentIndex: 2,
+          isPlaying: true,
+          albumQueue: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('暂停专辑 ${album.name}'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('继续播放专辑 ${album.name}'));
+      await tester.pumpAndSettle();
+      expect(player.toggleCount, 2);
+      expect(player.queues, hasLength(1));
+      expect(find.byType(AlbumDetailPage), findsNothing);
     },
   );
 
@@ -1117,6 +1213,7 @@ class _LocalLibraries extends Fake implements LibraryRepository {
 class _RecordingPlayerNotifier extends TestPlayerNotifier {
   _RecordingPlayerNotifier() : super(PlayerState());
 
+  Future<void>? queueStarted;
   final List<List<Song>> queues = <List<Song>>[];
   final List<bool> albumQueues = [];
   final List<int> startIndices = <int>[];
@@ -1133,6 +1230,7 @@ class _RecordingPlayerNotifier extends TestPlayerNotifier {
     queues.add(List<Song>.of(songs));
     startIndices.add(startIndex);
     sourceLabels.add(sourceLabel);
+    await queueStarted;
   }
 }
 

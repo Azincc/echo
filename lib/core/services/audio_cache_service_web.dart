@@ -48,10 +48,6 @@ class AudioCacheService {
     await _repository.clearAll();
   }
 
-  Future<void> clearAudioCacheByLibrary(String libraryId) async {
-    await _repository.clearByLibrary(libraryId);
-  }
-
   Future<int> getImageCacheSize() async => 0;
 
   Future<void> clearImageCache() async {}
@@ -63,15 +59,5 @@ class AudioCacheService {
 
   Future<void> clearLyricsCache() async {
     await _db.delete(_db.lyricsCache).go();
-  }
-
-  Future<int> getTotalCacheSize() async => 0;
-
-  Future<void> clearAll() async {
-    await clearAllAudioCache();
-  }
-
-  Future<void> clearByLibrary(String libraryId) async {
-    await clearAudioCacheByLibrary(libraryId);
   }
 }

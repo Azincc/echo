@@ -2212,38 +2212,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     await playSong(song, queue: state.queue, index: index);
   }
 
-  /// 设置循环模式
-  Future<void> setLoopMode(LoopMode mode) async {
-    if (mounted) {
-      state = state.copyWith(
-        loopMode: mode,
-        stopAfterQueue: state.stopAfterQueue && mode != LoopMode.one,
-      );
-    }
-    final modeToPersist = state.shuffleEnabled
-        ? PlaybackMode.shuffle
-        : (mode == LoopMode.one
-              ? PlaybackMode.repeatOne
-              : PlaybackMode.repeatAll);
-    await _persistPlaybackMode(modeToPersist);
-  }
-
-  /// 切换循环模式
-  Future<void> toggleLoopMode() async {
-    final nextMode = switch (state.loopMode) {
-      LoopMode.off => LoopMode.all,
-      LoopMode.all => LoopMode.one,
-      LoopMode.one => LoopMode.off,
-    };
-    await setLoopMode(nextMode);
-  }
-
   Future<void> setShuffleEnabled(bool enabled) =>
       setPlaybackMode(enabled ? PlaybackMode.shuffle : PlaybackMode.repeatAll);
-
-  Future<void> toggleShuffle() async {
-    await setShuffleEnabled(!state.shuffleEnabled);
-  }
 
   bool _previewConnectionFailed(Object error) {
     if (isPlaybackConnectionError(error)) return true;

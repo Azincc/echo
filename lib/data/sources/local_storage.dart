@@ -2,14 +2,12 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/utils/logger.dart';
 import '../models/appearance_settings.dart';
-import '../models/server_config.dart';
 import '../models/audio_quality.dart';
 import '../models/replay_gain_settings.dart';
 
 /// 本地存储封装（SharedPreferences）
 class LocalStorage {
   static const String _logTag = 'LOCAL_STORAGE';
-  static const String _keyServerConfig = 'server_config';
   static const String _keyAutoFallback = 'auto_fallback';
   static const String _keyAudioQualitySettings = 'audio_quality_settings';
   static const String _keyPlaybackMode = 'playback_mode';
@@ -18,64 +16,8 @@ class LocalStorage {
   static const String _keyMobileCacheSavedBytesByLibrary =
       'mobile_cache_saved_bytes_by_library_v1';
   static const String _keyMaxCacheSizeBytes = 'max_cache_size_bytes';
-  static const String _keyHasLaunchedBefore = 'has_launched_before';
   static const String _keyCrossfadeDurationMs = 'crossfade_duration_ms';
   static const String _keyReplayGainSettings = 'replay_gain_settings';
-
-  /// 是否曾经启动过（用于判断是否显示开屏动画）
-  static Future<bool> hasLaunchedBefore() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyHasLaunchedBefore) ?? false;
-  }
-
-  /// 标记已完成首次启动
-  static Future<void> setHasLaunchedBefore() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyHasLaunchedBefore, true);
-    Logger.infoWithTag(_logTag, 'hasLaunchedBefore set to true');
-  }
-
-  /// 保存服务器配置
-  static Future<void> saveServerConfig(ServerConfig config) async {
-    final prefs = await SharedPreferences.getInstance();
-    final json = jsonEncode(config.toJson());
-    await prefs.setString(_keyServerConfig, json);
-    Logger.infoWithTag(_logTag, 'server config saved');
-  }
-
-  /// 读取服务器配置
-  static Future<ServerConfig?> getServerConfig() async {
-    final prefs = await SharedPreferences.getInstance();
-    final json = prefs.getString(_keyServerConfig);
-    if (json == null) {
-      Logger.debugWithTag(_logTag, 'server config not found');
-      return null;
-    }
-
-    try {
-      final map = jsonDecode(json) as Map<String, dynamic>;
-      Logger.debugWithTag(_logTag, 'server config loaded');
-      return ServerConfig.fromJson(map);
-    } catch (e) {
-      Logger.warnWithTag(_logTag, 'failed to parse server config', e);
-      return null;
-    }
-  }
-
-  /// 删除服务器配置（登出）
-  static Future<void> clearServerConfig() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyServerConfig);
-    Logger.infoWithTag(_logTag, 'server config cleared');
-  }
-
-  /// 检查是否有已保存的配置
-  static Future<bool> hasServerConfig() async {
-    final prefs = await SharedPreferences.getInstance();
-    final result = prefs.containsKey(_keyServerConfig);
-    Logger.debugWithTag(_logTag, 'hasServerConfig=$result');
-    return result;
-  }
 
   /// 读取自动回退开关（默认开启）
   static Future<bool> getAutoFallback() async {

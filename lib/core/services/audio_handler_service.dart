@@ -262,11 +262,6 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> setSpeed(double speed) async {
     await _audioPlayer.setSpeed(speed);
   }
-
-  /// 清理资源
-  Future<void> dispose() async {
-    await _audioPlayer.dispose();
-  }
 }
 
 /// 初始化 AudioService

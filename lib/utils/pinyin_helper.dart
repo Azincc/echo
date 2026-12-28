@@ -45,20 +45,4 @@ class PinyinUtils {
       return defPinyin;
     }
   }
-
-  /// 获取用于排序的各种Tag
-  /// 返回一个Map，包含 'tagIndex' (索引栏显示的字符) and 'namePinyin' (用于排序的完整拼音)
-  static Map<String, String> getPinyinTags(String str) {
-    String pinyin = PinyinUtils.getPinyin(str);
-    String tagIndex = '#';
-
-    if (pinyin.isNotEmpty) {
-      String first = pinyin.substring(0, 1).toUpperCase();
-      if (RegExp('[A-Z]').hasMatch(first)) {
-        tagIndex = first;
-      }
-    }
-
-    return {'tagIndex': tagIndex, 'namePinyin': pinyin.toUpperCase()};
-  }
 }

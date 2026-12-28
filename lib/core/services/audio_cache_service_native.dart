@@ -326,28 +326,6 @@ class AudioCacheService {
     Logger.infoWithTag(_tag, 'audio cache DB cleared');
   }
 
-  Future<void> clearAudioCacheByLibrary(String libraryId) async {
-    try {
-      final dir = await getAudioCacheDir();
-      final safeLibraryId = sanitizeDownloadPathSegment(
-        libraryId,
-        fallback: 'library',
-      );
-      final libDir = Directory(p.join(dir.path, safeLibraryId));
-      if (await libDir.exists()) {
-        await libDir.delete(recursive: true);
-        Logger.infoWithTag(
-          _tag,
-          'audio cache directory deleted for library=$libraryId',
-        );
-      }
-    } catch (e) {
-      Logger.warnWithTag(_tag, 'failed to delete library cache dir', e);
-    }
-
-    await _repository.clearByLibrary(libraryId);
-  }
-
   Future<int> getImageCacheSize() async {
     try {
       final appCacheDir = await getApplicationCacheDirectory();
@@ -396,18 +374,6 @@ class AudioCacheService {
     } catch (e) {
       Logger.warnWithTag(_tag, 'failed to clear lyrics cache', e);
     }
-  }
-
-  Future<int> getTotalCacheSize() async {
-    return getAudioCacheSize();
-  }
-
-  Future<void> clearAll() async {
-    await clearAllAudioCache();
-  }
-
-  Future<void> clearByLibrary(String libraryId) async {
-    await clearAudioCacheByLibrary(libraryId);
   }
 
   Future<bool> _isManagedAudioFilePath(String filePath) async {

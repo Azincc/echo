@@ -654,7 +654,7 @@ class _ExploreSearchPanelState extends ConsumerState<ExploreSearchPanel> {
                 context.echoShellBottomObstruction,
               ),
               child: EchoActionRow(
-                icon: AppIcons.back,
+                icon: AppIcons.restorePlayback,
                 title: '返回之前的播放',
                 subtitle: restoreLabel,
                 onPressed: () =>

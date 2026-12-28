@@ -41,7 +41,6 @@ class EchoSettingRow extends StatelessWidget {
     required this.title,
     this.description,
     this.value,
-    this.valueLeading,
     this.trailing,
     this.onPressed,
     this.selected = false,
@@ -57,7 +56,6 @@ class EchoSettingRow extends StatelessWidget {
   final String title;
   final String? description;
   final String? value;
-  final Widget? valueLeading;
   final Widget? trailing;
   final VoidCallback? onPressed;
   final bool selected;
@@ -161,23 +159,11 @@ class EchoSettingRow extends StatelessWidget {
                       ),
                       if (subtitleParts.isNotEmpty) ...<Widget>[
                         SizedBox(height: spacing.xxs),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            if (!inlineTrailingValue &&
-                                valueLeading != null) ...<Widget>[
-                              valueLeading!,
-                              SizedBox(width: spacing.xxs),
-                            ],
-                            Flexible(
-                              child: Text(
-                                subtitleParts.join(' · '),
-                                style: context.echoTypography.metadata.copyWith(
-                                  color: colors.muted,
-                                ),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          subtitleParts.join(' · '),
+                          style: context.echoTypography.metadata.copyWith(
+                            color: colors.muted,
+                          ),
                         ),
                       ],
                     ],
@@ -189,28 +175,17 @@ class EchoSettingRow extends StatelessWidget {
                     constraints: BoxConstraints(
                       maxWidth: constraints.maxWidth * 0.36,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        if (valueLeading != null) ...<Widget>[
-                          valueLeading!,
-                          SizedBox(width: spacing.xs),
+                    child: Text(
+                      trimmedValue,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: context.echoTypography.metadata.copyWith(
+                        color: colors.muted,
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
                         ],
-                        Flexible(
-                          child: Text(
-                            trimmedValue,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.end,
-                            style: context.echoTypography.metadata.copyWith(
-                              color: colors.muted,
-                              fontFeatures: const <FontFeature>[
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ],

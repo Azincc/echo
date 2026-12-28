@@ -29,7 +29,7 @@ final _song = Song(
 
 class _FakeEmbedServiceClient extends EmbedServiceClient {
   int applyMetadataCalls = 0;
-  int candidateJobCalls = 0;
+  int externalSearchCalls = 0;
 
   // This fixture models the legacy service that only supports metadata writes.
   @override
@@ -40,16 +40,9 @@ class _FakeEmbedServiceClient extends EmbedServiceClient {
     required int page,
     required int limit,
     bool album = false,
-  }) async => null;
-
-  @override
-  Future<String> createMetadataCandidatesJob({
-    required EmbedServiceConfig config,
-    required Song song,
-    MetadataSearchOptions? search,
   }) async {
-    candidateJobCalls += 1;
-    throw StateError('metadata candidate jobs must not be used by the page');
+    externalSearchCalls++;
+    return null;
   }
 
   @override
@@ -228,7 +221,8 @@ void main() {
         path: 'Music/Current.flac',
       );
 
-      await _pumpPage(tester, client: client, song: song);
+      final gdClient = _FakeGdMusicApiClient();
+      await _pumpPage(tester, client: client, gdClient: gdClient, song: song);
       await tester.pumpAndSettle();
 
       expect(find.text('当前歌曲元数据'), findsOneWidget);
@@ -245,7 +239,8 @@ void main() {
       expect(_controllerFor(tester, '年份').text, '2024');
       expect(_controllerFor(tester, '流派').text, 'Dream pop');
       expect(find.text('可检查字段后写入音频文件'), findsOneWidget);
-      expect(client.candidateJobCalls, 0);
+      expect(client.externalSearchCalls, 0);
+      expect(gdClient.calls, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );
@@ -340,7 +335,7 @@ void main() {
         expect(call.keyword, 'Slow Down - 雷米克斯, Settle一虾子');
         expect(call.limit, 3);
       }
-      expect(client.candidateJobCalls, 0);
+      expect(client.externalSearchCalls, 1);
       expect(find.text('网易云音乐'), findsOneWidget);
       expect(find.text('酷我音乐'), findsOneWidget);
       expect(find.text('Slow Down (Official)'), findsOneWidget);
@@ -399,7 +394,7 @@ void main() {
       'netease',
       'kuwo',
     });
-    expect(client.candidateJobCalls, 0);
+    expect(client.externalSearchCalls, 1);
     expect(tester.takeException(), isNull);
   });
 
@@ -463,7 +458,7 @@ void main() {
       hasLength(2),
     );
     expect(gdClient.calls.where((call) => call.source == 'kuwo'), hasLength(1));
-    expect(client.candidateJobCalls, 0);
+    expect(client.externalSearchCalls, 2);
     expect(tester.takeException(), isNull);
   });
 

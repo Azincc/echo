@@ -3,7 +3,6 @@ import 'dart:collection';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:just_audio/just_audio.dart' show LoopMode;
 
 import '../../../core/design/echo_design.dart';
 import '../../../data/models/song.dart';
@@ -73,7 +72,6 @@ class _PlayQueueSheetState extends ConsumerState<PlayQueueSheet> {
           isPreviewSession: state.isPreviewSession,
           stopAfterQueue: state.stopAfterQueue,
           shuffleEnabled: state.shuffleEnabled,
-          loopMode: state.loopMode,
         ),
       ),
     );
@@ -90,7 +88,6 @@ class _PlayQueueSheetState extends ConsumerState<PlayQueueSheet> {
       isPreviewSession: queueSnapshot.isPreviewSession,
       stopAfterQueue: queueSnapshot.stopAfterQueue,
       shuffleEnabled: queueSnapshot.shuffleEnabled,
-      loopMode: queueSnapshot.loopMode,
     );
 
     return PlayQueueSheetView(
@@ -101,8 +98,6 @@ class _PlayQueueSheetState extends ConsumerState<PlayQueueSheet> {
       onRemove: _remove,
       onRestore: ref.read(playerProvider.notifier).restorePreviousQueue,
       onStopAfterQueue: ref.read(playerProvider.notifier).setStopAfterQueue,
-      onModeChanged: (mode) =>
-          unawaited(ref.read(playerProvider.notifier).setPlaybackMode(mode)),
       onSave: () =>
           showAddToPlaylistSheet(context: context, songs: queueSnapshot.queue),
       onUndo: _undo == null
@@ -157,7 +152,6 @@ class PlayQueueSheetView extends StatefulWidget {
     this.onRemove,
     this.onRestore,
     this.onStopAfterQueue,
-    this.onModeChanged,
     this.onSave,
     this.onUndo,
     this.mediaVisuals,
@@ -176,7 +170,6 @@ class PlayQueueSheetView extends StatefulWidget {
   final ValueChanged<int>? onRemove;
   final Future<void> Function()? onRestore;
   final ValueChanged<bool>? onStopAfterQueue;
-  final ValueChanged<PlaybackMode>? onModeChanged;
   final Future<void> Function()? onSave;
   final VoidCallback? onUndo;
 
@@ -432,7 +425,6 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                                 unawaited(_locateCurrent(scrollController)),
                             onExpand: () => _goTo(_open),
                             onCollapse: () => _goTo(_rest),
-                            onModeChanged: widget.onModeChanged,
                           ),
                         ),
                       ),
@@ -446,8 +438,8 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                             onPressed: () => unawaited(widget.onRestore!()),
                             child: Row(
                               children: [
-                                Icon(
-                                  AppIcons.history,
+                                EchoIcon(
+                                  AppIcons.restorePlayback,
                                   size: 18,
                                   color: context.echoColors.accent,
                                 ),
@@ -815,7 +807,6 @@ class _QueueHeader extends StatelessWidget {
     required this.onLocate,
     required this.onExpand,
     required this.onCollapse,
-    required this.onModeChanged,
   });
 
   final PlayerState state;
@@ -823,21 +814,12 @@ class _QueueHeader extends StatelessWidget {
   final VoidCallback onLocate;
   final VoidCallback onExpand;
   final VoidCallback onCollapse;
-  final ValueChanged<PlaybackMode>? onModeChanged;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.echoColors;
     final spacing = context.echoSpacing;
     final target = context.echoInteraction.minimumTouchTarget;
-    final multiple = state.queue.length > 1;
-    final canLocate = hasCurrent && multiple;
-    final shuffled = multiple && state.shuffleEnabled;
-    final repeatOne = state.loopMode == LoopMode.one;
-    final canChangeMode =
-        onModeChanged != null &&
-        state.queue.isNotEmpty &&
-        !state.isPreviewSession;
+    final canLocate = hasCurrent && state.queue.length > 1;
     final title = Semantics(
       header: true,
       onIncrease: state.queue.isEmpty ? null : onExpand,
@@ -869,57 +851,6 @@ class _QueueHeader extends StatelessWidget {
       label: '关闭播放队列',
       onPressed: () => Navigator.of(context).maybePop(),
     );
-    Widget modeButton({
-      required String label,
-      required IconData icon,
-      required bool selected,
-      required PlaybackMode next,
-    }) => EchoIconButton(
-      label: label,
-      icon: icon,
-      selected: selected,
-      backgroundColor: selected
-          ? EchoGlass.selectionFill(context)
-          : Colors.transparent,
-      foregroundColor: selected ? colors.ink : colors.muted,
-      onPressed: () {
-        EchoHaptics.play(context, EchoHaptic.selection);
-        onModeChanged!(next);
-      },
-    );
-    final modes = EchoGlassSurface(
-      interactive: true,
-      color: colors.surface,
-      radius: target / 2 + spacing.xxs,
-      child: Padding(
-        padding: EdgeInsets.all(spacing.xxs),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: spacing.xxs,
-          children: [
-            if (multiple)
-              modeButton(
-                label: '随机播放',
-                icon: AppIcons.shuffle,
-                selected: shuffled,
-                next: shuffled ? PlaybackMode.repeatAll : PlaybackMode.shuffle,
-              ),
-            modeButton(
-              label: repeatOne
-                  ? '单曲循环，切换到列表循环'
-                  : shuffled
-                  ? '切换到列表循环'
-                  : '列表循环，切换到单曲循环',
-              icon: repeatOne ? AppIcons.repeatOne : AppIcons.repeat,
-              selected: !shuffled && !state.stopAfterQueue,
-              next: repeatOne || shuffled
-                  ? PlaybackMode.repeatAll
-                  : PlaybackMode.repeatOne,
-            ),
-          ],
-        ),
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 10, 10),
       child: Column(
@@ -929,22 +860,16 @@ class _QueueHeader extends StatelessWidget {
           const SizedBox(height: 10),
           LayoutBuilder(
             builder: (context, constraints) {
-              // Keep the title and close button together. Move the remaining
-              // controls to the subtitle row before the title starts wrapping.
+              // Move locate to the subtitle row before the title starts wrapping.
               final titleWidth =
                   MediaQuery.textScalerOf(
                     context,
                   ).scale(context.echoTypography.headline.fontSize ?? 22) *
                   4;
-              final modeWidth =
-                  target +
-                  2 * spacing.xxs +
-                  (multiple ? target + spacing.xxs : 0);
               final requiredWidth =
                   titleWidth +
                   target +
                   spacing.xs +
-                  (canChangeMode ? modeWidth + spacing.xs : 0) +
                   (canLocate ? target + spacing.xs : 0);
               if (constraints.maxWidth < requiredWidth) {
                 return Column(
@@ -961,7 +886,6 @@ class _QueueHeader extends StatelessWidget {
                       spacing: spacing.xs,
                       children: [
                         Expanded(child: subtitle),
-                        if (canChangeMode) modes,
                         if (canLocate) locate,
                       ],
                     ),
@@ -977,7 +901,6 @@ class _QueueHeader extends StatelessWidget {
                       children: [title, const SizedBox(height: 2), subtitle],
                     ),
                   ),
-                  if (canChangeMode) modes,
                   if (canLocate) locate,
                   close,
                 ],

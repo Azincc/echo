@@ -69,13 +69,6 @@ class EchoPlayerBackdrop extends StatelessWidget {
   final String? artwork;
   final bool atmosphere;
 
-  /// Context-free material used when no token scope is available.
-  BoxDecoration get decoration => _PlayerBackdropSpec(
-    visuals: visuals,
-    mode: mode,
-    expansion: expansion,
-  ).decoration;
-
   BoxDecoration decorationFor(BuildContext context, EchoMediaVisuals frame) {
     return _PlayerBackdropSpec(
       visuals: frame,

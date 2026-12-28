@@ -5,10 +5,9 @@ import 'echo_divider.dart';
 import 'echo_icon.dart';
 import 'echo_pressable.dart';
 
-enum EchoSurfaceLevel { canvas, surface, raised, floating, modal }
+enum EchoSurfaceLevel { surface, raised, floating }
 
-/// A semantic Echo surface. Ordinary content remains flat; shadows are reserved
-/// for floating and modal layers.
+/// Only floating surfaces cast a shadow.
 class EchoSurface extends StatelessWidget {
   const EchoSurface({
     super.key,
@@ -21,17 +20,6 @@ class EchoSurface extends StatelessWidget {
     this.borderColor,
     this.clipBehavior = Clip.none,
   });
-
-  const EchoSurface.canvas({
-    super.key,
-    required this.child,
-    this.color,
-    this.padding,
-    this.margin,
-    this.borderRadius = BorderRadius.zero,
-    this.borderColor,
-    this.clipBehavior = Clip.none,
-  }) : level = EchoSurfaceLevel.canvas;
 
   final Widget child;
   final EchoSurfaceLevel level;
@@ -46,24 +34,10 @@ class EchoSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final radii = context.echoRadii;
-    final resolvedColor =
-        color ??
-        switch (level) {
-          EchoSurfaceLevel.canvas => colors.canvas,
-          EchoSurfaceLevel.surface => colors.surface,
-          EchoSurfaceLevel.raised => colors.raised,
-          EchoSurfaceLevel.floating => colors.surface,
-          EchoSurfaceLevel.modal => colors.surface,
-        };
+    final raised = level == EchoSurfaceLevel.raised;
+    final resolvedColor = color ?? (raised ? colors.raised : colors.surface);
     final resolvedRadius =
-        borderRadius ??
-        switch (level) {
-          EchoSurfaceLevel.canvas => BorderRadius.zero,
-          EchoSurfaceLevel.surface => radii.surface,
-          EchoSurfaceLevel.raised => radii.control,
-          EchoSurfaceLevel.floating => radii.surface,
-          EchoSurfaceLevel.modal => radii.scene,
-        };
+        borderRadius ?? (raised ? radii.control : radii.surface);
     final shadows = switch (level) {
       EchoSurfaceLevel.floating => <BoxShadow>[
         BoxShadow(
@@ -72,14 +46,6 @@ class EchoSurface extends StatelessWidget {
           blurRadius: 24,
         ),
       ],
-      EchoSurfaceLevel.modal => <BoxShadow>[
-        BoxShadow(
-          color: const Color(0xFF04080C).withValues(alpha: 0.28),
-          offset: const Offset(0, 18),
-          blurRadius: 48,
-        ),
-      ],
-      EchoSurfaceLevel.canvas ||
       EchoSurfaceLevel.surface ||
       EchoSurfaceLevel.raised => const <BoxShadow>[],
     };

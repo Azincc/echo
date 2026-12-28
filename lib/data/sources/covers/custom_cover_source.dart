@@ -22,12 +22,6 @@ class CustomCoverSource implements CoverSource {
   String get id => 'custom';
 
   @override
-  String get displayName => '自定义源';
-
-  @override
-  bool get requiresConfig => true;
-
-  @override
   Future<String?> fetchCoverUrl({
     required String artist,
     String? album,

@@ -1,68 +1,65 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
+import '../../core/constants/api_constants.dart';
 import '../models/music_library.dart'; // New model
 import '../models/server_address.dart'; // New model
 import '../sources/subsonic_api_client.dart';
 import '../../core/utils/logger.dart';
 
+typedef AuthDioFactory = Dio Function(BaseOptions options);
+
 /// Authentication Repository
 /// Handles login verification. Persistence is now handled by LibraryRepository.
 class AuthRepository {
-  // We handle ephemeral clients internally for verification
+  final AuthDioFactory _dioFactory;
 
-  AuthRepository();
+  AuthRepository({AuthDioFactory? dioFactory})
+    : _dioFactory = dioFactory ?? Dio.new;
 
   /// Detect Server Capabilities
   Future<ServerCapabilities> detectServerCapabilities(String serverUrl) async {
+    final stopwatch = Stopwatch()..start();
     try {
-      final tempDio = Dio(
+      final normalizedUrl = _stripTrailingSlashes(serverUrl);
+      final tempDio = _dioFactory(
         BaseOptions(
-          baseUrl: serverUrl,
+          baseUrl: normalizedUrl,
           connectTimeout: const Duration(seconds: 5),
           receiveTimeout: const Duration(seconds: 5),
           responseType: ResponseType.json,
+          validateStatus: (status) => status != null && status < 500,
         ),
       );
 
-      final tempClient = SubsonicApiClient(dio: tempDio);
-      // No setLibrary needed for initial ping if we only check openSubsonic response structure?
-      // Actually ping needs auth usually.
-      // But OpenSubsonic servers might respond to ping without auth?
-      // Let's try with empty auth.
-
-      // We can create a dummy library
-      tempClient.setLibrary(
-        MusicLibrary(
-          id: 'temp',
-          name: 'temp',
-          authType: MusicLibraryAuthType.token,
-          addresses: [
-            ServerAddress(
-              id: 'probe',
-              libraryId: 'temp',
-              label: 'Probe',
-              url: serverUrl,
-              priority: 0,
-            ),
-          ],
-          username: '',
-          password: '',
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
+      // Unauthenticated Subsonic/OpenSubsonic ping often returns Subsonic error
+      // code 10/40 while still advertising `type`, `serverVersion`, and
+      // `openSubsonic` inside `subsonic-response`.
+      final response = await tempDio.get<dynamic>(
+        ApiConstants.ping,
+        queryParameters: const <String, dynamic>{
+          'v': ApiConstants.apiVersion,
+          'c': ApiConstants.clientName,
+          'f': ApiConstants.format,
+        },
       );
+      stopwatch.stop();
 
-      try {
-        final result = await tempClient.ping();
-        return ServerCapabilities(
-          isOpenSubsonic: result.isOpenSubsonic,
-          serverType: result.serverType,
-          serverVersion: result.serverVersion,
-          supportsApiKey: result.isOpenSubsonic,
-        );
-      } catch (e) {
-        return ServerCapabilities(isOpenSubsonic: false, supportsApiKey: false);
+      final body = _decodeJsonMap(response.data);
+      final subsonic = body?['subsonic-response'];
+      if (subsonic is! Map) {
+        throw const FormatException('Not a Subsonic-compatible endpoint');
       }
+
+      final isOpenSubsonic = subsonic['openSubsonic'] == true;
+      return ServerCapabilities(
+        isOpenSubsonic: isOpenSubsonic,
+        serverType: subsonic['type'] as String?,
+        serverVersion: subsonic['serverVersion'] as String?,
+        supportsApiKey: isOpenSubsonic,
+        latencyMs: stopwatch.elapsedMilliseconds,
+      );
     } catch (e) {
       Logger.error('Failed to detect server capabilities', e);
       rethrow;
@@ -115,9 +112,10 @@ class AuthRepository {
     String? addressLabel,
   }) async {
     try {
-      final tempDio = Dio(
+      final normalizedUrl = _stripTrailingSlashes(serverUrl);
+      final tempDio = _dioFactory(
         BaseOptions(
-          baseUrl: serverUrl,
+          baseUrl: normalizedUrl,
           connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 10),
           responseType: ResponseType.json,
@@ -135,7 +133,7 @@ class AuthRepository {
         label: effectiveAddressLabel.isNotEmpty
             ? effectiveAddressLabel
             : 'Primary',
-        url: serverUrl,
+        url: normalizedUrl,
         priority: 0,
         status: ServerAddressStatus.ok,
         lastLatencyMs: 0,
@@ -156,7 +154,9 @@ class AuthRepository {
       tempClient.setLibrary(tempLib);
 
       // Ping
+      final pingWatch = Stopwatch()..start();
       final pingResult = await tempClient.ping();
+      pingWatch.stop();
 
       if (!pingResult.success) {
         return LoginResult(
@@ -186,7 +186,11 @@ class AuthRepository {
 
       // Create final MusicLibrary object
       final effectiveLibraryName = (libraryName ?? '').trim();
+      final measuredAddress = address.copyWith(
+        lastLatencyMs: pingWatch.elapsedMilliseconds,
+      );
       final finalLib = tempLib.copyWith(
+        addresses: [measuredAddress],
         name: effectiveLibraryName.isNotEmpty
             ? effectiveLibraryName
             : (pingResult.serverType ?? 'Subsonic Server'),
@@ -327,11 +331,24 @@ class AuthRepository {
   }
 
   String _normalizeUrl(String url) {
-    var u = url.trim();
-    if (u.endsWith('/')) {
-      u = u.substring(0, u.length - 1);
+    return _stripTrailingSlashes(url).toLowerCase();
+  }
+
+  String _stripTrailingSlashes(String url) {
+    return url.trim().replaceFirst(RegExp(r'/+$'), '');
+  }
+
+  Map<String, dynamic>? _decodeJsonMap(dynamic raw) {
+    if (raw is Map<String, dynamic>) return raw;
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.startsWith('{')) {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      }
     }
-    return u.toLowerCase();
+    return null;
   }
 
   ServerAddress? _getFingerprintSourceAddress(MusicLibrary library) {
@@ -349,12 +366,14 @@ class ServerCapabilities {
   final String? serverType;
   final String? serverVersion;
   final bool supportsApiKey;
+  final int? latencyMs;
 
   ServerCapabilities({
     required this.isOpenSubsonic,
     this.serverType,
     this.serverVersion,
     required this.supportsApiKey,
+    this.latencyMs,
   });
 }
 

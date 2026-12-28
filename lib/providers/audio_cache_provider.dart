@@ -70,9 +70,3 @@ class MaxCacheSizeNotifier extends StateNotifier<int> {
     await LocalStorage.setMaxCacheSize(bytes);
   }
 }
-
-/// 向后兼容：旧 cacheSizeProvider
-final cacheSizeProvider = FutureProvider<int>((ref) async {
-  final service = ref.watch(audioCacheServiceProvider);
-  return service.getTotalCacheSize();
-});

@@ -13,20 +13,4 @@ class ProviderConfig {
     required this.priority,
     this.config,
   });
-
-  ProviderConfig copyWith({
-    String? id,
-    String? sourceId,
-    bool? enabled,
-    int? priority,
-    Map<String, dynamic>? config,
-  }) {
-    return ProviderConfig(
-      id: id ?? this.id,
-      sourceId: sourceId ?? this.sourceId,
-      enabled: enabled ?? this.enabled,
-      priority: priority ?? this.priority,
-      config: config ?? this.config,
-    );
-  }
 }

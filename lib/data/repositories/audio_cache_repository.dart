@@ -113,13 +113,6 @@ class AudioCacheRepository {
     );
   }
 
-  /// 标记缓存为完整
-  Future<void> markComplete(String entryId) async {
-    await (_db.update(_db.audioCacheEntries)
-          ..where((t) => t.id.equals(entryId)))
-        .write(const AudioCacheEntriesCompanion(isComplete: Value(true)));
-  }
-
   /// 获取按淘汰分数排序的非保护条目
   Future<List<AudioCacheEntry>> getEvictablEntries({
     required int protectionThreshold,
@@ -154,12 +147,6 @@ class AudioCacheRepository {
     return (entry.playCount * 0.6) + (recencyScore * 0.4);
   }
 
-  /// 获取缓存总大小
-  Future<int> getTotalCacheSize() async {
-    final rows = await _db.select(_db.audioCacheEntries).get();
-    return rows.fold<int>(0, (sum, row) => sum + row.fileSize);
-  }
-
   /// 删除缓存条目
   Future<void> deleteEntry(String entryId) async {
     await (_db.delete(
@@ -170,13 +157,6 @@ class AudioCacheRepository {
   /// 清除所有缓存条目
   Future<void> clearAll() async {
     await _db.delete(_db.audioCacheEntries).go();
-  }
-
-  /// 清除指定音乐库的缓存
-  Future<void> clearByLibrary(String libraryId) async {
-    await (_db.delete(
-      _db.audioCacheEntries,
-    )..where((t) => t.libraryId.equals(libraryId))).go();
   }
 
   /// 获取所有完整条目，按最近播放时间升序排列（纯 LRU 淘汰用）

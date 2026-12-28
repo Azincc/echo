@@ -23,12 +23,6 @@ class LrclibLyricsSource implements LyricsSource {
   String get id => 'lrclib';
 
   @override
-  String get displayName => 'LRCLIB';
-
-  @override
-  bool get requiresConfig => false;
-
-  @override
   Future<Lyrics?> fetchLyrics({
     required String title,
     required String artist,

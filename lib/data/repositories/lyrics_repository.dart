@@ -144,10 +144,6 @@ class LyricsRepository {
     }
   }
 
-  Future<void> clearCache() async {
-    await _db.delete(_db.lyricsCache).go();
-  }
-
   Future<void> clearCacheForSong(String songId) async {
     await (_db.delete(
       _db.lyricsCache,

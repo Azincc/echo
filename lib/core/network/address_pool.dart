@@ -698,9 +698,4 @@ class AddressPool {
     }
     if (next != null) _setActiveAddress(next);
   }
-
-  /// 用户手动锁定某地址（不参与自动切换）
-  void lockAddress(ServerAddress addr) {
-    setManualMode(addr);
-  }
 }

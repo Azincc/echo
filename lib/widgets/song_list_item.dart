@@ -18,10 +18,8 @@ class EchoSongRow extends StatelessWidget {
     this.index = 0,
     this.variant = EchoSongRowVariant.standard,
     this.rank,
-    this.coverArtId,
     this.loadArtwork = true,
     this.contentPadding,
-    this.borderRadius,
     this.onPressed,
     this.onLongPress,
     this.onMorePressed,
@@ -33,8 +31,6 @@ class EchoSongRow extends StatelessWidget {
     this.isPlaying = false,
     this.prominentCurrent = false,
     this.isDownloaded = false,
-    this.isFavorite,
-    this.isPreview,
   });
 
   static const double _coverSize = 48;
@@ -44,10 +40,8 @@ class EchoSongRow extends StatelessWidget {
   final int index;
   final EchoSongRowVariant variant;
   final int? rank;
-  final String? coverArtId;
   final bool loadArtwork;
   final EdgeInsetsGeometry? contentPadding;
-  final BorderRadius? borderRadius;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
   final VoidCallback? onMorePressed;
@@ -59,11 +53,6 @@ class EchoSongRow extends StatelessWidget {
   final bool isPlaying;
   final bool prominentCurrent;
   final bool isDownloaded;
-  final bool? isFavorite;
-  final bool? isPreview;
-
-  bool get _favorite => isFavorite ?? song.starred;
-  bool get _preview => isPreview ?? song.isPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -111,7 +100,6 @@ class EchoSongRow extends StatelessWidget {
               double.infinity,
             );
     final rowRadius =
-        borderRadius ??
         EchoCanvasGroupSlot.borderRadiusOf(context) ??
         context.echoRadii.control;
     final leading = _buildLeading(context);
@@ -137,10 +125,6 @@ class EchoSongRow extends StatelessWidget {
     final decoration = BoxDecoration(
       color: selectionMode && selected
           ? context.echoColors.selectionFill
-          : isCurrent && !selectionMode
-          ? context.echoColors.ink.withValues(
-              alpha: prominentCurrent ? .15 : .085,
-            )
           : Colors.transparent,
       borderRadius: rowRadius,
     );
@@ -209,11 +193,12 @@ class EchoSongRow extends StatelessWidget {
     // Large text always keeps the full, wrapping layout regardless of style.
     final compact = rowStyle == EchoSongRowStyle.minimal && !showFullText;
     final statusMarkers = <Widget>[
-      if (_favorite)
+      if (song.starred)
         const _SongStatusMarker(icon: AppIcons.heart, label: '已收藏'),
       if (isDownloaded)
         const _SongStatusMarker(icon: AppIcons.download, label: '已下载'),
-      if (_preview) const _SongStatusMarker(icon: AppIcons.cloud, label: '试听'),
+      if (song.isPreview)
+        const _SongStatusMarker(icon: AppIcons.cloud, label: '试听'),
     ];
 
     return Column(
@@ -273,9 +258,7 @@ class EchoSongRow extends StatelessWidget {
           children: <Widget>[
             Positioned.fill(
               child: EchoArtwork(
-                coverArtId: loadArtwork
-                    ? coverArtId ?? song.artworkReference
-                    : null,
+                coverArtId: loadArtwork ? song.artworkReference : null,
                 semanticLabel: '${song.title} 封面',
                 requestSize: 192,
                 borderRadius: context.echoRadii.detail,
@@ -344,9 +327,9 @@ class EchoSongRow extends StatelessWidget {
       song.durationString,
       if (rowStyle == EchoSongRowStyle.detailed && _qualityLabel(song) != null)
         _qualityLabel(song)!,
-      if (_favorite) '已收藏',
+      if (song.starred) '已收藏',
       if (isDownloaded) '已下载',
-      if (_preview) '试听',
+      if (song.isPreview) '试听',
     ].join('，');
   }
 }
@@ -472,10 +455,16 @@ enum SongListItemVariant { albumTrack, standard }
 final _listPlaybackProvider = Provider.autoDispose(
   (ref) => ref.watch(
     playerProvider.select(
-      (state) => (id: state.currentSong?.id, playing: state.isPlaying),
+      (state) =>
+          (id: state.currentSong?.id, playing: state.pauseControlVisible),
     ),
   ),
 );
+
+/// Null for other tracks. A paused track remains the current row, including
+/// when the history provider moves it or refreshes its metadata.
+ProviderListenable<bool?> songRowPlayback(String id) => _listPlaybackProvider
+    .select((playback) => playback.id == id ? playback.playing : null);
 
 /// Compatibility wrapper for call sites that still use [SongListItem].
 class SongListItem extends ConsumerWidget {
@@ -484,7 +473,6 @@ class SongListItem extends ConsumerWidget {
     required this.song,
     required this.index,
     required this.variant,
-    this.coverArtId,
     this.loadArtwork = true,
     this.contentPadding,
     this.onTap,
@@ -493,17 +481,11 @@ class SongListItem extends ConsumerWidget {
     this.selectionMode = false,
     this.selected = false,
     this.onToggleSelected,
-    this.isCurrent,
-    this.isPlaying = false,
-    this.isDownloaded = false,
-    this.isFavorite,
-    this.isPreview,
   });
 
   final Song song;
   final int index;
   final SongListItemVariant variant;
-  final String? coverArtId;
   final bool loadArtwork;
   final EdgeInsetsGeometry? contentPadding;
   final VoidCallback? onTap;
@@ -512,23 +494,10 @@ class SongListItem extends ConsumerWidget {
   final bool selectionMode;
   final bool selected;
   final VoidCallback? onToggleSelected;
-  final bool? isCurrent;
-  final bool isPlaying;
-  final bool isDownloaded;
-  final bool? isFavorite;
-  final bool? isPreview;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playing = switch (isCurrent) {
-      true => isPlaying,
-      false => null,
-      null => ref.watch(
-        _listPlaybackProvider.select(
-          (playback) => playback.id == song.id ? playback.playing : null,
-        ),
-      ),
-    };
+    final playing = ref.watch(songRowPlayback(song.id));
     return EchoSongRow(
       song: song,
       index: index,
@@ -536,7 +505,6 @@ class SongListItem extends ConsumerWidget {
         SongListItemVariant.albumTrack => EchoSongRowVariant.albumTrack,
         SongListItemVariant.standard => EchoSongRowVariant.standard,
       },
-      coverArtId: coverArtId,
       loadArtwork: loadArtwork,
       contentPadding: contentPadding,
       onPressed: onTap,
@@ -547,9 +515,6 @@ class SongListItem extends ConsumerWidget {
       onToggleSelected: onToggleSelected,
       isCurrent: playing != null,
       isPlaying: playing ?? false,
-      isDownloaded: isDownloaded,
-      isFavorite: isFavorite,
-      isPreview: isPreview,
     );
   }
 }

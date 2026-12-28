@@ -28,8 +28,6 @@ class DownloadService {
 
   Stream<Map<String, double>> get progressStream => _progressController.stream;
 
-  int get activeCount => 0;
-
   Future<void> enqueue(Song song, {required String libraryId}) async {
     Logger.warnWithTag(_logTag, 'downloads are disabled on web');
   }
@@ -90,22 +88,11 @@ class DownloadService {
 
   Future<String> getDownloadDir() async => 'Web unsupported';
 
-  Future<void> ensureTaskCoverCached(DownloadTask task) async {}
-
   Future<({int valid, int missing, int orphan})> scanLocalFiles() async {
     return (valid: 0, missing: 0, orphan: 0);
   }
 
   Future<int> cleanOrphanFiles() async => 0;
-
-  Future<({int totalFiles, int totalSizeBytes, int missingFiles})>
-  getDownloadStats() async {
-    final tasks = await _repository.getAllTasks();
-    final completed = tasks
-        .where((task) => task.status == DownloadTaskStatus.completed)
-        .length;
-    return (totalFiles: completed, totalSizeBytes: 0, missingFiles: completed);
-  }
 
   Future<List<DownloadTask>> getDownloadedTasks({String? libraryId}) async {
     return [];

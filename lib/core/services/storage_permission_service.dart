@@ -1,6 +1,5 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:permission_handler/permission_handler.dart';
 import '../utils/logger.dart';
 
@@ -27,44 +26,24 @@ class StoragePermissionService {
       final result = await Permission.audio.request();
       Logger.infoWithTag(_logTag, 'audio permission result=$result');
       return result.isGranted;
-    } else if (sdkInt >= 30) {
-      // Android 11-12: Scoped storage，使用 MediaStore 写入 Music 目录无需特殊权限
-      // 但使用 File API 需要 MANAGE_EXTERNAL_STORAGE 或依赖 requestLegacyExternalStorage
-      // 我们用 getExternalStorageDirectory 作为 fallback
-      final status = await Permission.storage.status;
-      if (status.isGranted) return true;
-
-      final result = await Permission.storage.request();
-      Logger.infoWithTag(_logTag, 'storage permission result=$result');
-      return result.isGranted;
-    } else {
-      // Android 10 及以下
-      final status = await Permission.storage.status;
-      if (status.isGranted) return true;
-
-      final result = await Permission.storage.request();
-      Logger.infoWithTag(_logTag, 'storage permission result=$result');
-      return result.isGranted;
     }
-  }
 
-  /// 检查是否已授权（不弹窗）
-  static Future<bool> hasStoragePermission() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    final status = await Permission.storage.status;
+    if (status.isGranted) return true;
 
-    final sdkInt = await _getAndroidSdkVersion();
-    if (sdkInt >= 33) {
-      return (await Permission.audio.status).isGranted;
-    } else {
-      return (await Permission.storage.status).isGranted;
-    }
+    final result = await Permission.storage.request();
+    Logger.infoWithTag(_logTag, 'storage permission result=$result');
+    return result.isGranted;
   }
 
   /// 获取 Android SDK 版本
   static Future<int> _getAndroidSdkVersion() async {
     try {
       final audioStatus = await Permission.audio.status;
-      Logger.debugWithTag(_logTag, 'audio permission probe result=$audioStatus');
+      Logger.debugWithTag(
+        _logTag,
+        'audio permission probe result=$audioStatus',
+      );
 
       if (audioStatus != PermissionStatus.permanentlyDenied) {
         return 33;

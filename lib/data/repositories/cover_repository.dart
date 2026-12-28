@@ -50,23 +50,4 @@ class CoverRepository {
     }
     return null;
   }
-
-  Future<String?> getCoverUrl({
-    required String artist,
-    String? album,
-    String? musicBrainzId,
-    String? coverArtId,
-    int? size,
-    String? startAfterSourceId,
-  }) async {
-    final result = await getCoverUrlWithSource(
-      artist: artist,
-      album: album,
-      musicBrainzId: musicBrainzId,
-      coverArtId: coverArtId,
-      size: size,
-      startAfterSourceId: startAfterSourceId,
-    );
-    return result?.url;
-  }
 }

@@ -24,12 +24,6 @@ class CustomLyricsSource implements LyricsSource {
   String get id => 'custom';
 
   @override
-  String get displayName => '自定义源';
-
-  @override
-  bool get requiresConfig => true;
-
-  @override
   Future<Lyrics?> fetchLyrics({
     required String title,
     required String artist,

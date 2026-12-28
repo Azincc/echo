@@ -33,7 +33,6 @@ class PlayerState {
   final LoopMode loopMode;
   final bool shuffleEnabled;
   final QueueOrder order;
-  int get shuffleHistoryCount => order.history.length;
   final String sourceLabel;
   final String? restoreLabel;
   final bool isPreviewSession;

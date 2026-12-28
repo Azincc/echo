@@ -22,6 +22,77 @@ import 'package:go_router/go_router.dart';
 void main() {
   group('MainScaffold back decision', () {
     testWidgets(
+      'Android reclaims back after engine reattachment and pops the detail before going home',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        final harness = await _pumpMainScaffold(tester);
+        await harness.container
+            .read(homeLayoutProvider.notifier)
+            .setLibraryMerged(true);
+        await tester.pumpAndSettle();
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final claims = <bool>[];
+        var backgrounds = 0;
+        const lifecycle = MethodChannel('com.az1n.echoes/app_lifecycle');
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
+            claims.add(call.arguments as bool);
+          }
+          return null;
+        });
+        messenger.setMockMethodCallHandler(lifecycle, (call) async {
+          if (call.method == 'moveTaskToBack') backgrounds++;
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+          messenger.setMockMethodCallHandler(lifecycle, null);
+        });
+
+        final context = tester.element(find.text('Home root'));
+        Navigator.of(context).push(
+          EchoPageRoute<void>(
+            context: context,
+            builder: (_) => const _BranchPage('Album detail'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(claims, isNotEmpty);
+        expect(claims.last, isTrue);
+
+        // Reuse the engine across Activity instances with no navigation change.
+        claims.clear();
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.detached,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+        expect(claims, isNotEmpty);
+        expect(claims.last, isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Home root'), findsOneWidget);
+        expect(find.text('Album detail'), findsNothing);
+        expect(backgrounds, 0);
+        expect(claims, isNotEmpty);
+        expect(claims.last, isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(backgrounds, 1);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
       'back targets the visible branch and preserves the hidden detail',
       (tester) async {
         await _pumpMainScaffold(tester);

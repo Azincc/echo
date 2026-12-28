@@ -15,7 +15,7 @@ import 'player_provider.dart';
 
 export '../core/design/media/echo_media_visuals.dart';
 
-enum MediaPaletteSourceKind { coverReference, previewUrl, thumbnail }
+enum MediaPaletteSourceKind { coverReference, previewUrl }
 
 /// Identifies artwork without tying consumers to a particular image backend.
 ///
@@ -28,12 +28,6 @@ class MediaPaletteRequest {
 
   const MediaPaletteRequest.previewUrl(String url)
     : this._(MediaPaletteSourceKind.previewUrl, url);
-
-  /// Sample the visible artwork instead of requesting the player rendition.
-  const MediaPaletteRequest.thumbnail(String reference)
-    : this._(MediaPaletteSourceKind.thumbnail, reference);
-
-  static const thumbnailSize = 320;
 
   const MediaPaletteRequest._(this.kind, this.reference);
 
@@ -227,11 +221,7 @@ _MediaPaletteResource? _resolvePaletteResource(
     activeAddressProvider.select((address) => address?.url),
   );
   final client = ref.watch(subsonicApiClientProvider);
-  final thumbnail = request.kind == MediaPaletteSourceKind.thumbnail;
-  final size = thumbnail
-      ? MediaPaletteRequest.thumbnailSize
-      : playerArtworkSize;
-  final imageUrl = client.getCoverArtUrl(coverArtId, size: size);
+  final imageUrl = client.getCoverArtUrl(coverArtId, size: playerArtworkSize);
   if (imageUrl.isEmpty) {
     ref.watch(activeAddressProvider.select((address) => address?.status));
     return null;
@@ -240,16 +230,10 @@ _MediaPaletteResource? _resolvePaletteResource(
   final sourceId = libraryId?.isNotEmpty == true ? libraryId : endpoint?.trim();
   if (sourceId == null || sourceId.isEmpty) return null;
 
-  final key = thumbnail
-      ? 'thumbnail:$sourceId:$coverArtId:$size'
-      : playerArtworkCacheKey(sourceId, coverArtId);
+  final key = playerArtworkCacheKey(sourceId, coverArtId);
   return _MediaPaletteResource(
     key: key,
-    // Match CoverArtImage's memory and disk cache key for the thumbnail.
-    imageProvider: CachedNetworkImageProvider(
-      imageUrl,
-      cacheKey: thumbnail ? '${coverArtId}_$size' : key,
-    ),
+    imageProvider: CachedNetworkImageProvider(imageUrl, cacheKey: key),
   );
 }
 

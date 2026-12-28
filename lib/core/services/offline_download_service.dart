@@ -29,7 +29,6 @@ class OfflineDownloadService {
     yield* _jobsController.stream;
   }
 
-  List<EmbedJobStatus> get jobs => List.unmodifiable(_jobs);
   Map<String, int>? get statusCounts => _recentPage?.statusCounts;
 
   EmbedJobPage? cachedPage(int offset, int limit) {

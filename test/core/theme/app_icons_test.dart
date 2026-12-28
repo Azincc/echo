@@ -48,6 +48,8 @@ void main() {
       AppIcons.music,
       AppIcons.play,
       AppIcons.lyrics,
+      AppIcons.locateCurrent,
+      AppIcons.restorePlayback,
       AppIcons.settings,
     ];
     for (final icon in symbols) {
@@ -67,6 +69,10 @@ void main() {
     expect(AppIcons.download, isNot(AppIcons.offline));
     expect(AppIcons.download, isNot(AppIcons.downloadOutline));
     expect(AppIcons.cloud, isNot(AppIcons.cloudOutline));
+    expect(AppIcons.restorePlayback, isNot(AppIcons.history));
+    expect(AppIcons.restorePlayback, isNot(AppIcons.back));
+    expect(AppIcons.eye, isNot(AppIcons.eyeOff));
+    expect(AppIcons.copy, isNot(AppIcons.paste));
   });
 }
 

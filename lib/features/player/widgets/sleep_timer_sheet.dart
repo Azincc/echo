@@ -112,7 +112,6 @@ class _SleepTimerSheetState extends ConsumerState<_SleepTimerSheet> {
                 },
               ),
               if (timer.isActive) ...[
-                const EchoDivider(),
                 if (timer.deadlineAt != null)
                   EchoActionRow(
                     icon: AppIcons.add,

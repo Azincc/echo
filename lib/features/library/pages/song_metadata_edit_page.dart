@@ -61,16 +61,15 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
       context.echoWindowClass == EchoWindowClass.expanded &&
       MediaQuery.textScalerOf(context).scale(1) <= 1.3;
 
-  bool _isLoading = false;
   bool _isSearching = false;
   bool _hasSearched = false;
   bool _isSubmitting = false;
   String? _errorText;
   String? _searchErrorText;
-  MetadataCandidatesResponse? _response;
+  late MetadataCandidatesResponse _response;
   int? _selectedCandidateIndex;
   MetadataApplyJobStatus? _jobStatus;
-  EditableSongMetadata? _baselineMetadata;
+  late EditableSongMetadata _baselineMetadata;
   bool _isDirty = false;
   final Set<MetadataSearchDimension> _searchDimensions = {
     MetadataSearchDimension.title,
@@ -205,7 +204,6 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     _applyMetadataToForm(current);
     _syncSearchFields(current);
     void update() {
-      _isLoading = false;
       _errorText = (widget.song.path ?? '').trim().isEmpty
           ? '当前歌曲缺少文件路径，无法写入元数据'
           : null;
@@ -242,8 +240,6 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
       return;
     }
 
-    final currentResponse = _response;
-    if (currentResponse == null) return;
     final query = _searchQueryPreview;
     setState(() {
       _isSearching = true;
@@ -257,14 +253,14 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
         _sourceCandidates[source] = <MetadataCandidate>[];
       }
       _response = MetadataCandidatesResponse(
-        current: currentResponse.current,
+        current: _response.current,
         candidates: const <MetadataCandidate>[],
       );
     });
 
     Logger.infoWithTag(
       _logTag,
-      'direct metadata search started songId=${widget.song.id} query="$query" dimensions=${_searchDimensions.map((dimension) => dimension.jsonValue).join(",")}',
+      'direct metadata search started songId=${widget.song.id} query="$query" dimensions=${_searchDimensions.map((dimension) => dimension.name).join(",")}',
     );
     await Future.wait(
       _metadataSearchSources.map(
@@ -345,9 +341,8 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   }
 
   void _syncCombinedCandidates() {
-    final current = _response?.current ?? _metadataFromSong(widget.song);
     _response = MetadataCandidatesResponse(
-      current: current,
+      current: _response.current,
       candidates: <MetadataCandidate>[
         for (final source in _metadataSearchSources)
           ...?_sourceCandidates[source],
@@ -366,7 +361,6 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
     return MetadataCandidate(
       source: source,
       trackId: trackId,
-      confidence: 0,
       metadata: EditableSongMetadata(
         title: song.title.trim(),
         artist: artist,
@@ -468,9 +462,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
 
   Future<void> _showCandidateFieldSelector(int index) async {
     final response = _response;
-    if (response == null || index < 0 || index >= response.candidates.length) {
-      return;
-    }
+    if (index < 0 || index >= response.candidates.length) return;
 
     final candidate = response.candidates[index];
     final currentMetadata = _metadataFromForm();
@@ -794,12 +786,10 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   }
 
   bool _computeIsDirty() {
-    final baseline = _baselineMetadata;
-    if (baseline == null) return false;
     final current = _metadataFromForm();
     return _metadataFieldOrder.any(
       (field) =>
-          _metadataFieldValue(field, baseline) !=
+          _metadataFieldValue(field, _baselineMetadata) !=
           _metadataFieldValue(field, current),
     );
   }
@@ -867,20 +857,13 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
             EchoIconButton(
               icon: AppIcons.refresh,
               label: '恢复歌曲当前值',
-              onPressed: _isLoading || _isSearching || _isSubmitting || _isDirty
+              onPressed: _isSearching || _isSubmitting || _isDirty
                   ? null
                   : _resetFromSong,
             ),
           ],
         ),
-        body: EchoContentReveal(
-          loading: _isLoading,
-          skeleton: const _MetadataLoadingView(
-            status: '正在准备元数据',
-            message: '正在读取当前歌曲信息',
-          ),
-          child: _isLoading ? const SizedBox.shrink() : _buildBody(context),
-        ),
+        body: _buildBody(context),
         bottomBar: _buildSaveBar(context),
       ),
     );
@@ -896,16 +879,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
       );
     }
 
-    final response = _response;
-    if (response == null) {
-      return const EchoEmptyState(
-        title: '暂无可用数据',
-        description: '当前歌曲还没有可编辑的元数据结果。',
-        icon: AppIcons.fileSearch,
-      );
-    }
-
-    return _buildEditorLayout(response);
+    return _buildEditorLayout(_response);
   }
 
   Widget _buildEditorLayout(MetadataCandidatesResponse response) {
@@ -1548,12 +1522,7 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
 
   Widget _buildSaveBar(BuildContext context) {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    final canSubmit =
-        !_isLoading &&
-        !_isSearching &&
-        !_isSubmitting &&
-        _response != null &&
-        _errorText == null;
+    final canSubmit = !_isSearching && !_isSubmitting && _errorText == null;
     final statusText = _saveStatusText();
     final statusIcon = _isSearching || _isSubmitting
         ? AppIcons.timer
@@ -1637,9 +1606,6 @@ class _SongMetadataEditPageState extends ConsumerState<SongMetadataEditPage> {
   }
 
   String _saveStatusText() {
-    if (_isLoading) {
-      return '正在准备当前值';
-    }
     if (_isSearching) {
       return '客户端正在搜索歌曲与封面';
     }
@@ -2691,70 +2657,6 @@ class _EditorSaveStatus extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _MetadataLoadingView extends StatelessWidget {
-  const _MetadataLoadingView({required this.status, required this.message});
-
-  final String status;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(context.echoSpacing.lg),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Semantics(
-              liveRegion: true,
-              label: '$status，$message',
-              child: ExcludeSemantics(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Align(
-                      child: EchoSkeleton.circle(
-                        size: context.echoInteraction.minimumTouchTarget,
-                      ),
-                    ),
-                    SizedBox(height: context.echoSpacing.md),
-                    Text(
-                      status,
-                      textAlign: TextAlign.center,
-                      style: context.echoTypography.title,
-                    ),
-                    SizedBox(height: context.echoSpacing.xs),
-                    Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      style: context.echoTypography.body.copyWith(
-                        color: context.echoColors.muted,
-                      ),
-                    ),
-                    SizedBox(height: context.echoSpacing.xl),
-                    EchoSkeleton(
-                      height: 112,
-                      borderRadius: context.echoRadii.surface,
-                    ),
-                    SizedBox(height: context.echoSpacing.sm),
-                    const EchoSkeleton.line(width: 220),
-                    SizedBox(height: context.echoSpacing.xs),
-                    const EchoSkeleton.line(),
-                    SizedBox(height: context.echoSpacing.xs),
-                    const EchoSkeleton.line(width: 280),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

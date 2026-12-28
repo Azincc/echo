@@ -4,8 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart' show ProcessingState;
 
 import '../core/services/audio_handler_service.dart';
-import '../data/models/lyrics_line.dart';
-import '../data/models/structured_lyrics.dart';
+import '../data/models/lyric_timeline.dart';
 import 'control_center_lyrics_settings_provider.dart';
 import 'lyric_calibration_provider.dart';
 import 'lyrics_cover_provider.dart';
@@ -13,31 +12,44 @@ import 'player_provider.dart';
 
 final _timeline = currentLyricsProvider.select((result) {
   // A reloading FutureProvider can still contain the previous song's lyrics.
-  final lyrics = result.unwrapPrevious().asData?.value?.getBest();
-  return lyrics != null && lyrics.synced ? lyrics : null;
+  final lyrics = result.unwrapPrevious().asData?.value;
+  return lyrics == null ? null : LyricTimeline.fromLyrics(lyrics);
 });
-
-final _lineBreak = RegExp(r'[\r\n]+');
 
 ControlCenterLyric? _lineAt(
   String songId,
   Duration position,
-  StructuredLyrics? lyrics,
+  LyricTimeline? lyrics,
   int calibrationMs,
   ControlCenterLyricsSettings settings,
 ) {
-  if (lyrics == null) return null;
-  final index = lyrics.lineIndexAt(
+  final line = lyrics?.at(
     position,
     calibrationMs: calibrationMs,
     leadMs: settings.leadMs,
   );
-  if (index < 0) return null;
-  final line = lyrics.lines[index];
-  if (line.startMs == null) return null;
-  final text = line.value.trim().split(_lineBreak).first;
-  if (!LyricsLine.hasVisibleText(text)) return null;
-  return (songId: songId, text: text, useSubtitle: settings.useSubtitle);
+  if (line == null) return null;
+  final original = line.primary;
+  final translation = line.secondary;
+  final language = settings.language;
+  if (language.isBilingual) {
+    final translatedFirst =
+        language == ControlCenterLyricsLanguage.translationFirst &&
+        translation != null;
+    return (
+      songId: songId,
+      title: translatedFirst ? translation : original,
+      subtitle: translatedFirst ? original : translation,
+    );
+  }
+  final text = language == ControlCenterLyricsLanguage.translation
+      ? translation ?? original
+      : original;
+  return (
+    songId: songId,
+    title: settings.useSubtitle ? null : text,
+    subtitle: settings.useSubtitle ? text : null,
+  );
 }
 
 String? _playingSongId(PlayerState state) {
@@ -57,7 +69,7 @@ final controlCenterLyricsSyncProvider = Provider<void>((ref) {
     return;
   }
   final player = ref.watch(playerProvider.notifier);
-  ProviderSubscription<StructuredLyrics?>? timeline;
+  ProviderSubscription<LyricTimeline?>? timeline;
   ProviderSubscription<int>? calibration;
   var disposed = false;
   var scheduled = false;

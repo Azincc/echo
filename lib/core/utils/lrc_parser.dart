@@ -49,11 +49,19 @@ class LrcParser {
       }
     }
 
-    // 按时间排序
+    // Preserve source order for original/translated rows at the same time.
     if (hasTags) {
-      lyricsLines.sort((a, b) => (a.startMs ?? 0).compareTo(b.startMs ?? 0));
+      final ordered = lyricsLines.indexed.toList()
+        ..sort((a, b) {
+          final time = (a.$2.startMs ?? 0).compareTo(b.$2.startMs ?? 0);
+          return time != 0 ? time : a.$1.compareTo(b.$1);
+        });
+      return StructuredLyrics(
+        synced: true,
+        lines: [for (final row in ordered) row.$2],
+      );
     }
 
-    return StructuredLyrics(synced: hasTags, lines: lyricsLines);
+    return StructuredLyrics(synced: false, lines: lyricsLines);
   }
 }

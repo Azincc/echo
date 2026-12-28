@@ -490,11 +490,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                     EchoSettingRow(
                       icon: AppIcons.lyrics,
                       title: '控制中心歌词',
-                      value: !controlCenterLyrics.enabled
-                          ? '关闭'
-                          : controlCenterLyrics.useSubtitle
-                          ? '副标题'
-                          : '标题',
+                      value: _controlCenterLyricsLabel(controlCenterLyrics),
                       description: '在锁屏和兼容的蓝牙屏上显示同步歌词',
                       onPressed: () => showEchoBottomSheet<void>(
                         context: context,
@@ -1048,4 +1044,10 @@ class _ServerCard extends StatelessWidget {
 String _crossfadeLabel(int milliseconds) {
   if (milliseconds <= 0) return '关闭';
   return '${(milliseconds / 1000).toStringAsFixed(1)} 秒';
+}
+
+String _controlCenterLyricsLabel(ControlCenterLyricsSettings settings) {
+  if (!settings.enabled) return '关闭';
+  if (settings.language.isBilingual) return '双语';
+  return settings.useSubtitle ? '副标题' : '标题';
 }

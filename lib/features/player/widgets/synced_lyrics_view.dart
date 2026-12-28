@@ -10,13 +10,6 @@ import '../../../data/models/lyrics_line.dart';
 import '../../../data/models/structured_lyrics.dart';
 import '../../../providers/player_provider.dart';
 
-class _LyricsRenderParts {
-  const _LyricsRenderParts(this.primary, [this.secondary]);
-
-  final String primary;
-  final String? secondary;
-}
-
 class SyncedLyricsView extends ConsumerWidget {
   const SyncedLyricsView({
     super.key,
@@ -109,14 +102,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     ],
     stops: [0, 0.09, 0.91, 1],
   );
-  static final RegExp _cjkRegExp = RegExp(r'[\u4e00-\u9fff]');
-  static final RegExp _latinRegExp = RegExp(r'[A-Za-z]');
-  static final RegExp _enZhBoundary = RegExp(
-    r'^(.*?[A-Za-z0-9][^\u4e00-\u9fff]*?)\s+([\u4e00-\u9fff].*)$',
-  );
-  static final RegExp _zhEnBoundary = RegExp(
-    r'^([\u4e00-\u9fff].*?)\s+([A-Za-z].*)$',
-  );
 
   final ItemScrollController _itemScrollController = ItemScrollController();
   final ItemPositionsListener _itemPositionsListener =
@@ -145,7 +130,7 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
 
   double _alignmentForIndex(int index) {
     if (index < 0 || index >= widget.lyrics.lines.length) return 0.47;
-    final parts = _splitBilingualLine(widget.lyrics.lines[index].value);
+    final parts = widget.lyrics.lines[index].parts;
     return parts.secondary?.isNotEmpty == true ? 0.44 : 0.47;
   }
 
@@ -177,33 +162,6 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
   }
 
   int get _offsetMs => widget.lyrics.offsetMs + widget.calibrationMs;
-
-  _LyricsRenderParts _splitBilingualLine(String raw) {
-    final text = raw.trim();
-    if (text.isEmpty) return const _LyricsRenderParts('');
-    if (!_cjkRegExp.hasMatch(text) || !_latinRegExp.hasMatch(text)) {
-      return _LyricsRenderParts(text);
-    }
-
-    final enZh = _enZhBoundary.firstMatch(text);
-    if (enZh != null) {
-      final first = enZh.group(1)?.trim() ?? '';
-      final second = enZh.group(2)?.trim() ?? '';
-      if (first.isNotEmpty && second.isNotEmpty) {
-        return _LyricsRenderParts(first, second);
-      }
-    }
-
-    final zhEn = _zhEnBoundary.firstMatch(text);
-    if (zhEn != null) {
-      final first = zhEn.group(1)?.trim() ?? '';
-      final second = zhEn.group(2)?.trim() ?? '';
-      if (first.isNotEmpty && second.isNotEmpty) {
-        return _LyricsRenderParts(first, second);
-      }
-    }
-    return _LyricsRenderParts(text);
-  }
 
   bool _handleScroll(ScrollNotification notification) {
     if (!widget.lyrics.synced || notification.depth != 0) return false;
@@ -334,7 +292,7 @@ class _SyncedLyricsSurfaceState extends State<SyncedLyricsSurface> {
     );
     final line = widget.lyrics.lines[index];
     final isCurrent = widget.lyrics.synced && index == _currentIndex;
-    final parts = _splitBilingualLine(line.value);
+    final parts = line.parts;
     final secondary = parts.secondary;
     final hasVisibleLyrics = LyricsLine.hasVisibleText(line.value);
     final canSeek = widget.lyrics.synced && line.startMs != null;

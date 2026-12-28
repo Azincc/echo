@@ -49,7 +49,7 @@ void main() {
       artist: 'Artist',
       album: 'Album',
     );
-    const line = (songId: 'a', text: 'Line 1', useSubtitle: false);
+    const line = (songId: 'a', title: 'Line 1', subtitle: null);
     await handler.updateMediaItem(song, position: const Duration(seconds: 14));
     final clock = handler.playbackState.value;
     handler.setControlCenterLyric(line);
@@ -61,14 +61,20 @@ void main() {
     handler.setControlCenterLyric(line);
     expect(handler.mediaItem.value, same(displayed));
 
+    handler.setControlCenterLyric((
+      songId: 'a',
+      title: 'Line 1',
+      subtitle: '译文',
+    ));
     final cover = Uri.file('/cover.jpg');
     handler.updateArtwork(song, cover);
     expect(handler.mediaItem.value!.title, 'Line 1');
+    expect(handler.mediaItem.value!.artist, '译文');
     expect(handler.mediaItem.value!.artUri, cover);
     handler.setControlCenterLyric((
       songId: 'a',
-      text: 'Line 2',
-      useSubtitle: true,
+      title: null,
+      subtitle: 'Line 2',
     ));
     expect(handler.mediaItem.value!.title, 'Song');
     expect(handler.mediaItem.value!.artist, 'Line 2');

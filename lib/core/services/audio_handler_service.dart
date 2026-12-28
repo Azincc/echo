@@ -5,7 +5,8 @@ import '../utils/logger.dart';
 
 const echoPlaybackSystemActions = <MediaAction>{MediaAction.seek};
 
-typedef ControlCenterLyric = ({String songId, String text, bool useSubtitle});
+/// A null title keeps the song name. A null subtitle shows song and artist.
+typedef ControlCenterLyric = ({String songId, String? title, String? subtitle});
 
 /// 音频处理器 - 处理后台播放和通知栏控制
 class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
@@ -182,12 +183,12 @@ class EchoAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
     final artist = item.artist?.trim() ?? '';
     mediaItem.add(
-      lyric.useSubtitle
-          ? item.copyWith(artist: lyric.text)
-          : item.copyWith(
-              title: lyric.text,
-              artist: artist.isEmpty ? item.title : '${item.title} - $artist',
-            ),
+      item.copyWith(
+        title: lyric.title ?? item.title,
+        artist:
+            lyric.subtitle ??
+            (artist.isEmpty ? item.title : '${item.title} - $artist'),
+      ),
     );
   }
 

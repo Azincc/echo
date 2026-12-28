@@ -47,8 +47,15 @@ void main() {
     expect(find.text('歌词提前量'), findsNothing);
     await tester.tap(find.text('显示同步歌词'));
     await tester.pumpAndSettle();
+    expect(find.text('仅原文'), findsOneWidget);
     await tester.tap(find.text('在副标题显示歌词'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('歌词语言'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('双语 · 译文优先'));
+    await tester.pumpAndSettle();
+    expect(find.text('在副标题显示歌词'), findsNothing);
+    expect(find.text('双语 · 译文优先'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('增加 0.5 秒'));
     await tester.pumpAndSettle();
     expect(find.text('0.5 秒'), findsOneWidget);
@@ -58,8 +65,20 @@ void main() {
     await restored.read(controlCenterLyricsSettingsProvider.notifier).ready;
     final settings = restored.read(controlCenterLyricsSettingsProvider);
     expect(settings.enabled, isTrue);
+    expect(settings.language, ControlCenterLyricsLanguage.translationFirst);
     expect(settings.useSubtitle, isTrue);
     expect(settings.leadMs, 500);
+  });
+
+  test('existing preferences default to the original language', () {
+    final settings = ControlCenterLyricsSettings.fromJson({
+      'enabled': true,
+      'useSubtitle': true,
+      'leadMs': 1500,
+    });
+    expect(settings.language, ControlCenterLyricsLanguage.original);
+    expect(settings.useSubtitle, isTrue);
+    expect(settings.leadMs, 1500);
   });
 
   testWidgets('lyrics follow playback and track changes without UI frames', (
@@ -126,37 +145,63 @@ void main() {
     // Flush async work, but deliberately do not render any more frames.
     await player.seek(const Duration(milliseconds: 1500));
     await tester.idle();
-    expect(player.displayed?.text, 'First line');
+    expect(player.displayed?.title, 'First line');
+    await settings.update(language: ControlCenterLyricsLanguage.translation);
+    await tester.idle();
+    expect(player.displayed?.title, 'Translation');
+    await settings.update(language: ControlCenterLyricsLanguage.originalFirst);
+    await tester.idle();
+    expect(player.displayed, (
+      songId: 'a',
+      title: 'First line',
+      subtitle: 'Translation',
+    ));
+    await settings.update(
+      language: ControlCenterLyricsLanguage.translationFirst,
+    );
+    await tester.idle();
+    expect(player.displayed, (
+      songId: 'a',
+      title: 'Translation',
+      subtitle: 'First line',
+    ));
     await player.seek(const Duration(seconds: 2));
     await tester.idle();
-    expect(player.displayed?.text, 'First line');
+    expect(player.displayed?.title, 'Translation');
     await settings.update(leadMs: 500, useSubtitle: true);
     await tester.idle();
     expect(player.displayed, (
       songId: 'a',
-      text: 'Second line',
-      useSubtitle: true,
+      title: 'Second line',
+      subtitle: null,
+    ));
+    await settings.update(language: ControlCenterLyricsLanguage.translation);
+    await tester.idle();
+    expect(player.displayed, (
+      songId: 'a',
+      title: null,
+      subtitle: 'Second line',
     ));
     final timing = container.read(lyricCalibrationProvider('a').notifier);
     await timing.adjust(deltaMs: 500);
     await player.seek(const Duration(milliseconds: 2100));
     await tester.idle();
-    expect(player.displayed?.text, 'First line');
+    expect(player.displayed?.subtitle, 'Translation');
     await player.seek(const Duration(milliseconds: 2500));
     await tester.idle();
-    expect(player.displayed?.text, 'Second line');
+    expect(player.displayed?.subtitle, 'Second line');
     await player.togglePlayPause();
     await tester.idle();
     expect(player.displayed, isNull);
     await player.togglePlayPause();
     await tester.idle();
-    expect(player.displayed?.text, 'Second line');
+    expect(player.displayed?.subtitle, 'Second line');
     await player.seek(const Duration(milliseconds: 3500));
     await tester.idle();
     expect(player.displayed, isNull);
     await player.seek(const Duration(milliseconds: 1500));
     await tester.idle();
-    expect(player.displayed?.text, 'First line');
+    expect(player.displayed?.subtitle, 'Translation');
     expect(loads, 1);
 
     player.emit(

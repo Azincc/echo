@@ -1,6 +1,33 @@
 {
   "items": [
     {
+      "tag_name": "1.1.9-dev.22",
+      "name": "Echoes 1.1.9-dev.22",
+      "published_at": "2026-12-28T09:46:30Z",
+      "prerelease": true,
+      "body": "开发版 · 54c13ba9f5f8a2f5e8a67625437656a24ff24bb6\n\nchore(embed): 更新子模块引用，移除未使用的封面和元数据方法\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 31262123,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 29560351,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 32758035,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "1.1.9-dev.21",
       "name": "Echoes 1.1.9-dev.21",
       "published_at": "2026-12-28T09:34:50Z",
@@ -286,39 +313,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 32692331,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "1.1.9-dev.12",
-      "name": "Echoes 1.1.9-dev.12",
-      "published_at": "2026-12-23T08:39:43Z",
-      "prerelease": true,
-      "body": "开发版 · 134d9ea888019d80c581a3b20d10b722c6cd0ffa\n\nfeat(ui): 支持四档液态玻璃画质，优化静态模式并迁移旧版偏好\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 31065259,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 29429023,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 11083826,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 32692239,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

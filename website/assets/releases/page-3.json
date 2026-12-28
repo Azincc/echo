@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "tag_name": "v1.1.7",
+      "name": "v1.1.7",
+      "published_at": "2026-12-06T08:39:10Z",
+      "prerelease": false,
+      "body": "chore: release v1.1.7",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29222590,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27504434,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 10351386,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30784034,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "v1.1.6",
       "name": "v1.1.6",
       "published_at": "2026-12-05T13:16:33Z",
@@ -298,39 +331,6 @@
         {
           "name": "Echo-v1.0.3-arm64-v8a-release.apk",
           "size": 28831041,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v1.0.2",
-      "name": "v1.0.2",
-      "published_at": "2026-05-10T11:31:57Z",
-      "prerelease": false,
-      "body": "# v1.0.2\n\n## Release Notes\n- 完善 iOS Release 打包与上传 IPA 流程\n- 统一 Android/iOS Release asset 上传逻辑，避免重复和覆盖\n- 优化所有歌曲字母导航，支持滚动显示、静止隐藏、按住不隐藏与淡入淡出\n- 修复迷你播放器横滑布局溢出并改进移动端专辑页面体验\n- 完善播放器交互与跨平台服务支持\n- 同步发布版本号到 1.0.2 并更新 README 后续规划\n\n## Verification\n- Local checks: passed\n- Runtime/manual check: passed\n\n## Commit\n- 839e2e23 docs: 更新 README 后续规划说明\n- a84bc554 feat: 完善播放器交互与跨平台服务支持\n- 7c42a47b Remove .idea from git\n- 0f554000 Fix mobile album layout and player swipe\n- 48cfa1f1 优化歌曲字母导航显示体验\n- e061ba4a 完善 iOS 发布打包流程\n- 2f446181 同步发布版本号到 1.0.2\n\n",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29360092,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27641936,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 10370523,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30921536,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

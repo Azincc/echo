@@ -171,18 +171,27 @@ class _HomeSectionRow extends StatelessWidget {
                   semanticLabel: label,
                   toggled: visible,
                   onPressed: onToggle,
-                  child: Row(
-                    children: [
-                      Icon(
-                        visible ? AppIcons.checkCircle : AppIcons.radio,
-                        color: visible ? colors.accent : colors.muted,
-                        size: 20,
-                      ),
-                      SizedBox(width: context.echoSpacing.xs),
-                      Expanded(
-                        child: Text(label, style: context.echoTypography.title),
-                      ),
-                    ],
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.echoSpacing.xs,
+                      vertical: context.echoSpacing.xs,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          visible ? AppIcons.checkCircle : AppIcons.radio,
+                          color: visible ? colors.accent : colors.muted,
+                          size: 20,
+                        ),
+                        SizedBox(width: context.echoSpacing.xs),
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: context.echoTypography.title,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

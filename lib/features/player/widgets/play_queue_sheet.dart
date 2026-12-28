@@ -483,26 +483,15 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                             : ReorderableListView.builder(
                                 scrollController: scrollController,
                                 buildDefaultDragHandles: false,
+                                header: currentIndex == 0
+                                    ? null
+                                    : _QueueSectionHeading(
+                                        hasCurrent ? '已播放' : '接下来播放',
+                                      ),
                                 proxyDecorator: (child, _, animation) =>
-                                    AnimatedBuilder(
+                                    _ReorderProxyScope(
                                       animation: animation,
                                       child: child,
-                                      builder: (context, row) {
-                                        final lift = context.echoReduceMotion
-                                            ? 0.0
-                                            : animation.value;
-                                        return Transform.scale(
-                                          scale: 1 - .03 * lift,
-                                          child: Material(
-                                            color: visuals.panelSurface,
-                                            borderRadius:
-                                                context.echoRadii.control,
-                                            elevation: 10 * lift,
-                                            clipBehavior: Clip.antiAlias,
-                                            child: row,
-                                          ),
-                                        );
-                                      },
                                     ),
                                 onReorderStart: (_) => EchoHaptics.play(
                                   context,
@@ -528,14 +517,15 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                                 itemBuilder: (context, index) {
                                   final song = queue[index];
                                   final slot = _slots[index];
+                                  final isCurrent = index == currentIndex;
                                   final row = EchoSongRow(
                                     index: index,
                                     song: song,
                                     variant: EchoSongRowVariant.standard,
-                                    isCurrent: index == currentIndex,
+                                    isCurrent: isCurrent,
                                     prominentCurrent: true,
                                     isPlaying:
-                                        index == currentIndex &&
+                                        isCurrent &&
                                         widget.playerState.isPlaying,
                                     contentPadding:
                                         EdgeInsetsDirectional.fromSTEB(
@@ -545,7 +535,7 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                                           context.echoSpacing.xs,
                                         ),
                                     onPressed: () {
-                                      if (index != currentIndex) {
+                                      if (!isCurrent) {
                                         EchoHaptics.play(
                                           context,
                                           EchoHaptic.detent,
@@ -569,107 +559,74 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
                                     ),
                                     moreSemanticLabel: '${song.title}，更多操作',
                                   );
-                                  final heading = switch (index) {
-                                    _ when index == currentIndex => '正在播放',
-                                    _ when index == currentIndex + 1 => '接下来播放',
-                                    0 => '已播放',
-                                    _ => null,
-                                  };
-                                  return Column(
-                                    key: slot.key,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (heading != null)
-                                        Semantics(
-                                          header: true,
-                                          child: Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                              16,
-                                              8,
-                                              16,
-                                              4,
-                                            ),
-                                            child: Text(
-                                              heading,
-                                              style: context
-                                                  .echoTypography
-                                                  .label
-                                                  .copyWith(
-                                                    color: index == currentIndex
-                                                        ? context.echoColors.ink
-                                                        : context
-                                                              .echoColors
-                                                              .muted,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                            ),
-                                          ),
+                                  final card = Dismissible(
+                                    key: ObjectKey(slot),
+                                    direction: widget.onRemove == null
+                                        ? DismissDirection.none
+                                        : DismissDirection.endToStart,
+                                    background: ColoredBox(
+                                      color: context.echoColors.error,
+                                      child: Padding(
+                                        padding: EdgeInsetsDirectional.only(
+                                          end: context.echoSpacing.md,
                                         ),
-                                      Dismissible(
-                                        key: ObjectKey(slot),
-                                        direction: widget.onRemove == null
-                                            ? DismissDirection.none
-                                            : DismissDirection.endToStart,
-                                        background: ColoredBox(
-                                          color: context.echoColors.error,
-                                          child: Padding(
-                                            padding: EdgeInsetsDirectional.only(
-                                              end: context.echoSpacing.md,
-                                            ),
-                                            child: Align(
-                                              alignment: AlignmentDirectional
-                                                  .centerEnd,
-                                              child: Icon(
-                                                AppIcons.delete,
-                                                color:
-                                                    context.echoColors.onError,
-                                              ),
-                                            ),
+                                        child: Align(
+                                          alignment:
+                                              AlignmentDirectional.centerEnd,
+                                          child: Icon(
+                                            AppIcons.delete,
+                                            color: context.echoColors.onError,
                                           ),
-                                        ),
-                                        onDismissed: (_) {
-                                          final liveIndex = _slots.indexOf(
-                                            slot,
-                                          );
-                                          if (liveIndex < 0) return;
-                                          EchoHaptics.play(
-                                            context,
-                                            EchoHaptic.detent,
-                                          );
-                                          _editedSlots = [..._slots]
-                                            ..removeAt(liveIndex);
-                                          widget.onRemove!(liveIndex);
-                                        },
-                                        child: Row(
-                                          children: [
-                                            Expanded(child: row),
-                                            if (widget.onReorder != null &&
-                                                queue.length > 1)
-                                              ReorderableDragStartListener(
-                                                index: index,
-                                                child: MouseRegion(
-                                                  cursor:
-                                                      SystemMouseCursors.grab,
-                                                  child: SizedBox.square(
-                                                    dimension: context
-                                                        .echoInteraction
-                                                        .minimumTouchTarget,
-                                                    child: Icon(
-                                                      AppIcons.dragHandle,
-                                                      size: 18,
-                                                      color: context
-                                                          .echoColors
-                                                          .muted,
-                                                      semanticLabel: '拖动调整顺序',
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
                                         ),
                                       ),
-                                    ],
+                                    ),
+                                    onDismissed: (_) {
+                                      final liveIndex = _slots.indexOf(slot);
+                                      if (liveIndex < 0) return;
+                                      EchoHaptics.play(
+                                        context,
+                                        EchoHaptic.detent,
+                                      );
+                                      _editedSlots = [..._slots]
+                                        ..removeAt(liveIndex);
+                                      widget.onRemove!(liveIndex);
+                                    },
+                                    child: Row(
+                                      children: [
+                                        Expanded(child: row),
+                                        if (widget.onReorder != null &&
+                                            queue.length > 1)
+                                          ReorderableDragStartListener(
+                                            index: index,
+                                            child: MouseRegion(
+                                              cursor: SystemMouseCursors.grab,
+                                              child: SizedBox.square(
+                                                dimension: context
+                                                    .echoInteraction
+                                                    .minimumTouchTarget,
+                                                child: Icon(
+                                                  AppIcons.dragHandle,
+                                                  size: 18,
+                                                  color:
+                                                      context.echoColors.muted,
+                                                  semanticLabel: '拖动调整顺序',
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                  return _QueueReorderEntry(
+                                    key: slot.key,
+                                    topHeading: isCurrent ? '正在播放' : null,
+                                    bottomHeading:
+                                        isCurrent && index + 1 < queue.length
+                                        ? '接下来播放'
+                                        : null,
+                                    currentHeading: isCurrent,
+                                    panelColor: visuals.panelSurface,
+                                    child: card,
                                   );
                                 },
                               ),
@@ -712,6 +669,140 @@ class _PlayQueueSheetViewState extends State<PlayQueueSheetView> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+class _ReorderProxyScope extends InheritedWidget {
+  const _ReorderProxyScope({required this.animation, required super.child});
+
+  final Animation<double> animation;
+
+  static Animation<double>? maybeAnimationOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_ReorderProxyScope>()
+      ?.animation;
+
+  @override
+  bool updateShouldNotify(_ReorderProxyScope oldWidget) =>
+      oldWidget.animation != animation;
+}
+
+class _QueueReorderEntry extends StatelessWidget {
+  const _QueueReorderEntry({
+    super.key,
+    this.topHeading,
+    this.bottomHeading,
+    required this.currentHeading,
+    required this.panelColor,
+    required this.child,
+  });
+
+  final String? topHeading;
+  final String? bottomHeading;
+  final bool currentHeading;
+  final Color panelColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final proxyAnimation = _ReorderProxyScope.maybeAnimationOf(context);
+    if (proxyAnimation == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (topHeading != null)
+            _QueueSectionHeading(topHeading!, current: currentHeading),
+          child,
+          // Keep the drop gap below the heading when reordering upcoming rows.
+          if (bottomHeading != null) _QueueSectionHeading(bottomHeading!),
+        ],
+      );
+    }
+
+    // Float only the song row in the overlay so section headings never move
+    // with the dragged card while preserving vertical grip alignment.
+    final card = AnimatedBuilder(
+      animation: proxyAnimation,
+      child: child,
+      builder: (context, row) {
+        final lift = context.echoReduceMotion ? 0.0 : proxyAnimation.value;
+        return Transform.scale(
+          scale: 1 - .03 * lift,
+          child: Material(
+            color: panelColor,
+            borderRadius: context.echoRadii.control,
+            elevation: 10 * lift,
+            clipBehavior: Clip.antiAlias,
+            child: row,
+          ),
+        );
+      },
+    );
+    if (topHeading == null) return card;
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: _QueueSectionHeading.measureHeight(
+              context,
+              topHeading!,
+              maxWidth: constraints.maxWidth,
+              current: currentHeading,
+            ),
+          ),
+          card,
+        ],
+      ),
+    );
+  }
+}
+
+class _QueueSectionHeading extends StatelessWidget {
+  const _QueueSectionHeading(this.title, {this.current = false});
+
+  final String title;
+  final bool current;
+
+  static const EdgeInsets _padding = EdgeInsets.fromLTRB(16, 8, 16, 4);
+
+  static TextStyle _styleFor(BuildContext context, {required bool current}) =>
+      context.echoTypography.label.copyWith(
+        color: current ? context.echoColors.ink : context.echoColors.muted,
+        fontWeight: FontWeight.w700,
+      );
+
+  static double measureHeight(
+    BuildContext context,
+    String title, {
+    required double maxWidth,
+    required bool current,
+  }) {
+    final defaultStyle = DefaultTextStyle.of(context);
+    final style = defaultStyle.style.merge(
+      _styleFor(context, current: current),
+    );
+    final painter = TextPainter(
+      text: TextSpan(text: title, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      textHeightBehavior:
+          defaultStyle.textHeightBehavior ??
+          DefaultTextHeightBehavior.maybeOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    )..layout(maxWidth: (maxWidth - _padding.horizontal).clamp(0.0, 1e6));
+    return painter.height + _padding.vertical;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: _padding,
+        child: Text(title, style: _styleFor(context, current: current)),
       ),
     );
   }
@@ -961,6 +1052,7 @@ class _QueueActions extends StatelessWidget {
     final stop = EchoPressable(
       semanticLabel: '播完队列停止',
       toggled: player.stopAfterQueue,
+      feedbackAlignment: Alignment.center,
       borderRadius: context.echoRadii.pill,
       onPressed: player.queue.isEmpty
           ? null
@@ -968,18 +1060,28 @@ class _QueueActions extends StatelessWidget {
               EchoHaptics.play(context, EchoHaptic.selection);
               onStopAfterQueue!(!player.stopAfterQueue);
             },
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            player.stopAfterQueue ? AppIcons.radioSelected : AppIcons.radio,
-            size: 19,
-            color: player.stopAfterQueue ? colors.accent : colors.muted,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: context.echoInteraction.buttonHeight,
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                player.stopAfterQueue ? AppIcons.radioSelected : AppIcons.radio,
+                size: 19,
+                color: player.stopAfterQueue ? colors.accent : colors.muted,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text('播完停止', style: context.echoTypography.label),
+              ),
+            ],
           ),
-          const SizedBox(width: 5),
-          Flexible(child: Text('播完停止', style: context.echoTypography.label)),
-        ],
+        ),
       ),
     );
     final clear = EchoIconButton(

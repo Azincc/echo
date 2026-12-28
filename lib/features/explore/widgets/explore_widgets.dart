@@ -125,7 +125,7 @@ class ExploreRemoteSongRow extends StatelessWidget {
           borderRadius: context.echoRadii.control,
         ),
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xs),
+          padding: EdgeInsets.all(context.echoSpacing.xs),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[

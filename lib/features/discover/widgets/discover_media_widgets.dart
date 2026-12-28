@@ -30,25 +30,33 @@ class DiscoverSongTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metrics = context.echoInteraction;
+    final spacing = context.echoSpacing;
+    final slot = EchoCanvasGroupSlot.maybeOf(context);
+    final grouped = slot != null;
+    final verticalEdge = grouped ? spacing.xs : 0.0;
+    final row = EchoSongRow(
+      song: song,
+      variant: number == null
+          ? EchoSongRowVariant.standard
+          : EchoSongRowVariant.topRank,
+      rank: number,
+      contentPadding: EdgeInsetsDirectional.fromSTEB(
+        grouped ? spacing.sm : spacing.xs,
+        spacing.xxs + (slot?.isFirst == true ? verticalEdge : 0),
+        grouped ? spacing.sm : spacing.xs,
+        spacing.xxs + (slot?.isLast == true ? verticalEdge : 0),
+      ),
+      onPressed: onPressed,
+      onLongPress: onLongPress ?? onOpenActions,
+      onMorePressed: onOpenActions,
+      moreSemanticLabel: '${song.title} 操作',
+    );
+    if (grouped) return row;
     return Padding(
       padding: EdgeInsets.symmetric(
         vertical: (metrics.expandedSongRowHeight - metrics.songRowHeight) / 2,
       ),
-      child: EchoSongRow(
-        song: song,
-        variant: number == null
-            ? EchoSongRowVariant.standard
-            : EchoSongRowVariant.topRank,
-        rank: number,
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: context.echoSpacing.xs,
-          vertical: context.echoSpacing.xxs,
-        ),
-        onPressed: onPressed,
-        onLongPress: onLongPress ?? onOpenActions,
-        onMorePressed: onOpenActions,
-        moreSemanticLabel: '${song.title} 操作',
-      ),
+      child: row,
     );
   }
 }
@@ -511,7 +519,7 @@ class _DiscoverFrequentAlbumGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spacing = context.echoSpacing;
-    final radius = context.echoRadii.surface;
+    final radius = context.echoRadii.scene;
     return SizedBox(
       width: width,
       child: Semantics(
@@ -520,26 +528,24 @@ class _DiscoverFrequentAlbumGroup extends StatelessWidget {
         child: ClipRRect(
           borderRadius: radius,
           child: _AlbumCardSurface(
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: spacing.sm,
-                vertical: spacing.xxs,
-              ),
-              child: Column(
-                children: <Widget>[
-                  for (
-                    var index = 0;
-                    index < albums.length;
-                    index++
-                  ) ...<Widget>[
-                    if (index > 0) const EchoDivider(),
-                    Expanded(
+            child: Column(
+              children: <Widget>[
+                for (var index = 0; index < albums.length; index++) ...<Widget>[
+                  if (index > 0) const EchoDivider(),
+                  Expanded(
+                    child: EchoCanvasGroupSlot(
+                      isFirst: index == 0,
+                      isLast: index == albums.length - 1,
                       child: EchoAlbumRow(
                         album: albums[index],
                         heroTag: heroTagFor(albums[index]),
                         allowFullText: false,
-                        contentPadding: EdgeInsets.symmetric(
-                          vertical: spacing.xs,
+                        contentPadding: EdgeInsets.fromLTRB(
+                          spacing.sm,
+                          spacing.xs + (index == 0 ? spacing.xxs : 0),
+                          spacing.sm,
+                          spacing.xs +
+                              (index == albums.length - 1 ? spacing.xxs : 0),
                         ),
                         onPressed: () => onAlbumPressed(albums[index]),
                         onLongPress: onAlbumLongPress == null
@@ -547,9 +553,9 @@ class _DiscoverFrequentAlbumGroup extends StatelessWidget {
                             : () => onAlbumLongPress!(albums[index]),
                       ),
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
         ),
@@ -851,7 +857,7 @@ class DiscoverFrequentAlbumLoading extends StatelessWidget {
               return SizedBox(
                 width: tileWidth,
                 child: ClipRRect(
-                  borderRadius: context.echoRadii.surface,
+                  borderRadius: context.echoRadii.scene,
                   child: _AlbumCardSurface(
                     child: Padding(
                       padding: EdgeInsets.symmetric(

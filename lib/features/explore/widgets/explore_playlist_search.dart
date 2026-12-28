@@ -130,9 +130,9 @@ class _ExplorePlaylistSearchState extends ConsumerState<ExplorePlaylistSearch> {
     return ListView.builder(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: EdgeInsets.fromLTRB(
-        context.echoPageHorizontalPadding,
+        context.echoPageHorizontalPadding - context.echoSpacing.xs,
         context.echoSpacing.sm,
-        context.echoPageHorizontalPadding,
+        context.echoPageHorizontalPadding - context.echoSpacing.xs,
         context.echoShellBottomObstruction + context.echoSpacing.lg,
       ),
       itemCount: _items.length + (_hasMore ? 1 : 0),
@@ -161,7 +161,7 @@ class _ExplorePlaylistSearchState extends ConsumerState<ExplorePlaylistSearch> {
             ),
           ),
           child: Padding(
-            padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xs),
+            padding: EdgeInsets.all(context.echoSpacing.xs),
             child: Row(
               children: [
                 _PlaylistCover(item: item, size: 54),

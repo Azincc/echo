@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../echo_context.dart';
+import 'echo_divider.dart';
+import 'echo_icon.dart';
+import 'echo_pressable.dart';
 
 enum EchoSurfaceLevel { canvas, surface, raised, floating, modal }
 
@@ -178,6 +181,70 @@ class EchoCanvasGroup extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       padding: padding,
       child: content,
+    );
+  }
+}
+
+/// Full-width bottom action row that fits seamlessly inside an
+/// [EchoCanvasGroup] beneath flush list rows.
+class EchoCanvasGroupFooterAction extends StatelessWidget {
+  const EchoCanvasGroupFooterAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const EchoDivider(),
+        EchoCanvasGroupSlot(
+          isFirst: false,
+          isLast: true,
+          child: Builder(
+            builder: (slotContext) {
+              final colors = slotContext.echoColors;
+              final spacing = slotContext.echoSpacing;
+              return EchoPressable(
+                semanticLabel: label,
+                onPressed: onPressed,
+                minimumSize: Size(
+                  double.infinity,
+                  slotContext.echoInteraction.buttonHeight,
+                ),
+                borderRadius: EchoCanvasGroupSlot.borderRadiusOf(slotContext),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: spacing.sm,
+                    vertical: spacing.sm,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      EchoIcon(icon, size: 20, color: colors.ink),
+                      SizedBox(width: spacing.xs),
+                      Text(
+                        label,
+                        style: slotContext.echoTypography.label.copyWith(
+                          color: colors.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -909,12 +909,18 @@ class _PlayerQueueTitle extends ConsumerWidget {
       semanticLabel: back == null
           ? '正在播放，$title，$location打开播放队列'
           : '结束试听，返回$back',
+      feedbackAlignment: Alignment.center,
+      borderRadius: context.echoRadii.control,
       onPressed: () => back == null
           ? unawaited(showPlayQueueSheet(context: context))
           : unawaited(ref.read(playerProvider.notifier).restorePreviousQueue()),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.sm,
+          vertical: context.echoSpacing.xxs,
+        ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Flexible(
@@ -933,6 +939,7 @@ class _PlayerQueueTitle extends ConsumerWidget {
             const SizedBox(height: 3),
             Flexible(
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (back != null) ...[
@@ -1043,7 +1050,13 @@ class _LyricPreview extends ConsumerWidget {
     return EchoPressable(
       onPressed: onTap,
       semanticLabel: '当前歌词，$line，打开歌词',
-      child: Center(
+      feedbackAlignment: Alignment.center,
+      borderRadius: context.echoRadii.pill,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: context.echoSpacing.sm,
+          vertical: context.echoSpacing.xs,
+        ),
         child: EchoKeyedSwitcher(
           token: line,
           duration: context.echoMotion.resolve(

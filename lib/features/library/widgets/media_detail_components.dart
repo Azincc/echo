@@ -226,29 +226,33 @@ class MediaDetailAlbumTile extends StatelessWidget {
       semanticLabel: '${album.name}，$metadata',
       onPressed: onPressed,
       onLongPress: onLongPress,
+      borderRadius: context.echoRadii.surface,
       minimumSize: const Size(double.infinity, 64),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          AspectRatio(
-            aspectRatio: 1,
-            child: MediaDetailArtwork(
-              coverArtId: album.coverArt,
-              semanticLabel: '${album.name} 封面',
-              heroTag: 'album-cover-${album.id}',
-              requestSize: 480,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: context.echoSpacing.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            AspectRatio(
+              aspectRatio: 1,
+              child: MediaDetailArtwork(
+                coverArtId: album.coverArt,
+                semanticLabel: '${album.name} 封面',
+                heroTag: 'album-cover-${album.id}',
+                requestSize: 480,
+              ),
             ),
-          ),
-          SizedBox(height: context.echoSpacing.xs),
-          Text(album.name, style: context.echoTypography.title, maxLines: 2),
-          SizedBox(height: context.echoSpacing.xxs),
-          Text(
-            metadata,
-            style: context.echoTypography.metadata.copyWith(
-              color: context.echoColors.muted,
+            SizedBox(height: context.echoSpacing.xs),
+            Text(album.name, style: context.echoTypography.title, maxLines: 2),
+            SizedBox(height: context.echoSpacing.xxs),
+            Text(
+              metadata,
+              style: context.echoTypography.metadata.copyWith(
+                color: context.echoColors.muted,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

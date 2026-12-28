@@ -370,9 +370,9 @@ class _ArtistDetailPageState extends ConsumerState<ArtistDetailPage> {
       return <Widget>[
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
-            context.echoSpacing.md,
+            context.echoSpacing.md - context.echoSpacing.xs,
             context.echoSpacing.lg,
-            context.echoSpacing.md,
+            context.echoSpacing.md - context.echoSpacing.xs,
             0,
           ),
           sliver: SliverList(
@@ -677,9 +677,10 @@ class _ArtistAlbumRow extends StatelessWidget {
       semanticLabel: '${album.name}，${album.songCount} 首',
       onPressed: onPressed,
       onLongPress: onLongPress,
+      borderRadius: context.echoRadii.surface,
       minimumSize: const Size(double.infinity, 104),
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: context.echoSpacing.xs),
+        padding: EdgeInsets.all(context.echoSpacing.xs),
         child: Row(
           children: <Widget>[
             SizedBox.square(

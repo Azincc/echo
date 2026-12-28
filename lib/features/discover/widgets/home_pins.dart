@@ -100,51 +100,54 @@ class HomePinsSection extends StatelessWidget {
                     onLongPress: () => _manage(context),
                     child: SizedBox(
                       width: size,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (pin.type == HomePinType.favorites)
-                            SizedBox.square(
-                              dimension: size,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: context.echoColors.raised,
-                                  borderRadius: context.echoRadii.control,
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: spacing.xxs),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (pin.type == HomePinType.favorites)
+                              SizedBox.square(
+                                dimension: size,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: context.echoColors.raised,
+                                    borderRadius: context.echoRadii.control,
+                                  ),
+                                  child: Icon(
+                                    AppIcons.heart,
+                                    size: size * .38,
+                                    color: context.echoColors.accent,
+                                  ),
                                 ),
-                                child: Icon(
-                                  AppIcons.heart,
-                                  size: size * .38,
-                                  color: context.echoColors.accent,
-                                ),
+                              )
+                            else
+                              EchoArtwork(
+                                coverArtId: pin.coverArt,
+                                semanticLabel: pin.name,
+                                size: size,
+                                requestSize: pin.type == HomePinType.playlist
+                                    ? playlistArtworkRequestSize
+                                    : null,
+                                borderRadius: context.echoRadii.control,
+                                shape: pin.type == HomePinType.artist
+                                    ? EchoArtworkShape.circle
+                                    : EchoArtworkShape.rounded,
                               ),
-                            )
-                          else
-                            EchoArtwork(
-                              coverArtId: pin.coverArt,
-                              semanticLabel: pin.name,
-                              size: size,
-                              requestSize: pin.type == HomePinType.playlist
-                                  ? playlistArtworkRequestSize
-                                  : null,
-                              borderRadius: context.echoRadii.control,
-                              shape: pin.type == HomePinType.artist
-                                  ? EchoArtworkShape.circle
-                                  : EchoArtworkShape.rounded,
+                            SizedBox(height: spacing.xs),
+                            Text(
+                              pin.name,
+                              style: context.echoTypography.label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          SizedBox(height: spacing.xs),
-                          Text(
-                            pin.name,
-                            style: context.echoTypography.label,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            pin.type.label,
-                            style: context.echoTypography.metadata.copyWith(
-                              color: context.echoColors.muted,
+                            Text(
+                              pin.type.label,
+                              style: context.echoTypography.metadata.copyWith(
+                                color: context.echoColors.muted,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

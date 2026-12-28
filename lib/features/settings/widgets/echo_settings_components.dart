@@ -405,10 +405,9 @@ class EchoProviderSettingRow extends StatelessWidget {
               toggled: enabled,
               onPressed: () => change(!enabled),
               minimumSize: const Size(60, 48),
+              feedbackAlignment: Alignment.center,
               borderRadius: context.echoRadii.pill,
-              child: Center(
-                child: EchoToggleIndicator(value: enabled, onChanged: change),
-              ),
+              child: EchoToggleIndicator(value: enabled, onChanged: change),
             );
             final textScale = MediaQuery.textScalerOf(context).scale(1);
             final stackActions = constraints.maxWidth < 300 || textScale >= 1.4;

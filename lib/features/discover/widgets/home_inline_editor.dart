@@ -211,13 +211,14 @@ class _HomeInlineEditorState extends State<HomeInlineEditor> {
                         _expanded.add(section);
                       }
                     }),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              vertical: context.echoSpacing.xs,
-                            ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: context.echoSpacing.xs,
+                        vertical: context.echoSpacing.xs,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -226,13 +227,15 @@ class _HomeInlineEditorState extends State<HomeInlineEditor> {
                               ],
                             ),
                           ),
-                        ),
-                        Icon(
-                          expanded ? AppIcons.chevronUp : AppIcons.chevronDown,
-                          size: 20,
-                          color: colors.muted,
-                        ),
-                      ],
+                          Icon(
+                            expanded
+                                ? AppIcons.chevronUp
+                                : AppIcons.chevronDown,
+                            size: 20,
+                            color: colors.muted,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
           ),

@@ -190,13 +190,19 @@ class _ModePicker extends StatelessWidget {
 
     if (MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
         MediaQuery.sizeOf(context).width < 330) {
+      final slot = EchoCanvasGroupSlot.maybeOf(context);
+      final entries = modes.entries.toList(growable: false);
       return Column(
         children: [
-          for (final mode in modes.keys)
-            EchoChoiceRow(
-              title: modes[mode]!,
-              selected: settings.mode == mode,
-              onPressed: () => select(mode),
+          for (var i = 0; i < entries.length; i++)
+            EchoCanvasGroupSlot(
+              isFirst: i == 0 && (slot?.isFirst ?? true),
+              isLast: i == entries.length - 1 && (slot?.isLast ?? true),
+              child: EchoChoiceRow(
+                title: entries[i].value,
+                selected: settings.mode == entries[i].key,
+                onPressed: () => select(entries[i].key),
+              ),
             ),
         ],
       );

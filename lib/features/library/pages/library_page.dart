@@ -160,36 +160,49 @@ class _FavoriteShortcuts extends StatelessWidget {
             );
           }
 
+          final corner = context.echoRadii.scene.topLeft;
+          final direction = Directionality.of(context);
           return Row(
             children: [
-              for (final entry in entries)
+              for (var i = 0; i < entries.length; i++)
                 Expanded(
-                  child: EchoPressable(
-                    semanticLabel: '${entry.title}，${entry.detail}',
-                    onPressed: () => open(entry.tab),
-                    borderRadius: context.echoRadii.scene,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: spacing.md),
-                      child: Column(
-                        children: [
-                          Icon(
-                            entry.icon,
-                            size: 28,
-                            color: context.echoColors.ink,
+                  child: EchoCanvasGroupSlot(
+                    borderRadius: BorderRadiusDirectional.horizontal(
+                      start: i == 0 ? corner : Radius.zero,
+                      end: i == entries.length - 1 ? corner : Radius.zero,
+                    ).resolve(direction),
+                    child: Builder(
+                      builder: (slotContext) => EchoPressable(
+                        semanticLabel:
+                            '${entries[i].title}，${entries[i].detail}',
+                        onPressed: () => open(entries[i].tab),
+                        borderRadius: EchoCanvasGroupSlot.borderRadiusOf(
+                          slotContext,
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: spacing.md),
+                          child: Column(
+                            children: [
+                              Icon(
+                                entries[i].icon,
+                                size: 28,
+                                color: slotContext.echoColors.ink,
+                              ),
+                              SizedBox(height: spacing.xs),
+                              Text(
+                                entries[i].title,
+                                style: slotContext.echoTypography.body.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              SizedBox(height: spacing.xxs),
+                              Text(
+                                entries[i].detail,
+                                style: slotContext.echoTypography.metadata,
+                              ),
+                            ],
                           ),
-                          SizedBox(height: spacing.xs),
-                          Text(
-                            entry.title,
-                            style: context.echoTypography.body.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          SizedBox(height: spacing.xxs),
-                          Text(
-                            entry.detail,
-                            style: context.echoTypography.metadata,
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -545,10 +558,6 @@ class _LibraryPlaylistsSectionState
             SizedBox(height: context.echoSpacing.xs),
           ],
           EchoCanvasGroup(
-            padding: EdgeInsets.symmetric(
-              horizontal: context.echoSpacing.sm,
-              vertical: context.echoSpacing.xs,
-            ),
             child: playlistsAsync.whenEchoContent(
               skipLoadingOnRefresh:
                   playlistsAsync.asData?.value.isNotEmpty == true,
@@ -576,6 +585,7 @@ class _LibraryPlaylistsSectionState
                 );
                 final limited =
                     widget.limit > 0 && sortedPlaylists.length > widget.limit;
+                final hasFooter = limited && !widget.preview;
                 final count = limited && !_expanded
                     ? widget.limit
                     : sortedPlaylists.length;
@@ -601,22 +611,56 @@ class _LibraryPlaylistsSectionState
                       },
                     ),
                 ];
+                if (widget.grid) {
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.echoSpacing.sm,
+                      vertical: context.echoSpacing.xs,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        CoverGrid(children: rows),
+                        if (hasFooter)
+                          EchoButton.ghost(
+                            label: _expanded ? '收起歌单' : '更多歌单',
+                            leadingIcon: _expanded
+                                ? AppIcons.chevronUp
+                                : AppIcons.chevronDown,
+                            onPressed: () =>
+                                setState(() => _expanded = !_expanded),
+                          ),
+                      ],
+                    ),
+                  );
+                }
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (widget.grid) CoverGrid(children: rows) else ...rows,
-                    if (limited && !widget.preview)
-                      EchoButton.ghost(
-                        label: _expanded ? '收起歌单' : '更多歌单',
-                        leadingIcon: _expanded
+                    for (var i = 0; i < rows.length; i++)
+                      EchoCanvasGroupSlot(
+                        isFirst: i == 0,
+                        isLast: i == rows.length - 1 && !hasFooter,
+                        child: rows[i],
+                      ),
+                    if (hasFooter)
+                      EchoCanvasGroupFooterAction(
+                        icon: _expanded
                             ? AppIcons.chevronUp
                             : AppIcons.chevronDown,
+                        label: _expanded ? '收起歌单' : '更多歌单',
                         onPressed: () => setState(() => _expanded = !_expanded),
                       ),
                   ],
                 );
               },
-              loading: () => const _LibraryRowsSkeleton(count: 3),
+              loading: () => Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: context.echoSpacing.sm,
+                  vertical: context.echoSpacing.xs,
+                ),
+                child: const _LibraryRowsSkeleton(count: 3),
+              ),
               error: (_, _) => EchoErrorState(
                 title: '歌单加载失败',
                 description: '无法读取歌单，请检查网络后重试。',
@@ -795,46 +839,67 @@ class _PlaylistRow extends StatelessWidget {
         ],
       );
     }
-    return Row(
+    final spacing = context.echoSpacing;
+    final metrics = context.echoInteraction;
+    final slot = EchoCanvasGroupSlot.maybeOf(context);
+    final topInset = spacing.xs + (slot?.isFirst == true ? spacing.xxs : 0);
+    final bottomInset = spacing.xs + (slot?.isLast == true ? spacing.xxs : 0);
+    final rowRadius =
+        EchoCanvasGroupSlot.borderRadiusOf(context) ??
+        context.echoRadii.control;
+
+    return Stack(
+      fit: StackFit.passthrough,
       children: <Widget>[
-        Expanded(
-          child: EchoPressable(
-            semanticLabel: label,
-            onPressed: open,
-            minimumSize: const Size(double.infinity, 72),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: context.echoSpacing.xs,
-                vertical: context.echoSpacing.xs,
-              ),
-              child: Row(
-                children: <Widget>[
-                  artwork,
-                  SizedBox(width: context.echoSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          playlist.name,
-                          style: context.echoTypography.title,
+        EchoPressable(
+          semanticLabel: label,
+          onPressed: open,
+          onLongPress: onMore,
+          minimumSize: const Size(double.infinity, 72),
+          borderRadius: rowRadius,
+          child: Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              spacing.sm + spacing.xs,
+              topInset,
+              spacing.sm + spacing.xs + metrics.minimumTouchTarget,
+              bottomInset,
+            ),
+            child: Row(
+              children: <Widget>[
+                artwork,
+                SizedBox(width: spacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(playlist.name, style: context.echoTypography.title),
+                      SizedBox(height: spacing.xxs),
+                      Text(
+                        '${playlist.songCount} 首 · ${playlist.durationString}',
+                        style: context.echoTypography.metadata.copyWith(
+                          color: context.echoColors.muted,
                         ),
-                        SizedBox(height: context.echoSpacing.xxs),
-                        Text(
-                          '${playlist.songCount} 首 · ${playlist.durationString}',
-                          style: context.echoTypography.metadata.copyWith(
-                            color: context.echoColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
-        more,
+        Positioned.fill(
+          child: Padding(
+            padding: EdgeInsetsDirectional.only(
+              end: spacing.sm,
+              top: topInset - spacing.xs,
+              bottom: bottomInset - spacing.xs,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: more,
+            ),
+          ),
+        ),
       ],
     );
   }

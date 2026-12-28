@@ -386,4 +386,39 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'provider toggle keeps 60x48 hit target while feedback hugs 52x30 switch',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: EchoProviderSettingRow(
+              index: 0,
+              title: 'LRCLIB',
+              description: '同步歌词源',
+              enabled: true,
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final toggle = find.ancestor(
+        of: toggleTrack(),
+        matching: find.byType(EchoPressable),
+      );
+      final feedback = find.descendant(
+        of: toggle,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox && w.position == DecorationPosition.foreground,
+        ),
+      );
+      expect(tester.getSize(toggle), const Size(60, 48));
+      expect(tester.getSize(feedback), const Size(52, 30));
+    },
+  );
 }

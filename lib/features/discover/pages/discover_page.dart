@@ -351,23 +351,27 @@ class _RecentSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!preview)
-          Padding(
-            padding: gutter,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: context.echoSpacing.sm,
-              runSpacing: context.echoSpacing.xs,
-              children: [
-                Semantics(
-                  header: true,
-                  child: EchoPressable(
-                    semanticLabel: '最近播放，查看单曲历史',
-                    onPressed: () => Navigator.of(context).push<void>(
-                      EchoPageRoute<void>(
-                        context: context,
-                        builder: (_) => const SongHistoryPage(),
-                      ),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: context.echoSpacing.sm,
+            runSpacing: context.echoSpacing.xs,
+            children: [
+              Semantics(
+                header: true,
+                child: EchoPressable(
+                  semanticLabel: '最近播放，查看单曲历史',
+                  feedbackAlignment: AlignmentDirectional.centerStart,
+                  onPressed: () => Navigator.of(context).push<void>(
+                    EchoPageRoute<void>(
+                      context: context,
+                      builder: (_) => const SongHistoryPage(),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.echoSpacing.xs,
+                      vertical: context.echoSpacing.xxs,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -387,7 +391,10 @@ class _RecentSection extends ConsumerWidget {
                     ),
                   ),
                 ),
-                SizedBox(
+              ),
+              Padding(
+                padding: gutter,
+                child: SizedBox(
                   width:
                       132 *
                       MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
@@ -406,8 +413,8 @@ class _RecentSection extends ConsumerWidget {
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         if (!preview) SizedBox(height: context.echoSpacing.sm),
         if (!songs)
@@ -549,35 +556,48 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
           );
     }
 
+    final cardPadding = EdgeInsets.symmetric(
+      horizontal: context.echoSpacing.sm - context.echoSpacing.xs,
+      vertical: context.echoSpacing.xs,
+    );
+    Widget padCard(Widget child) =>
+        widget.preview ? child : Padding(padding: cardPadding, child: child);
+
     final content = randomSongsAsync.whenEchoContent(
       skipLoadingOnRefresh: loadedSongs?.isNotEmpty == true,
       data: (songs) {
         if (songs.isEmpty && !random) {
-          return DiscoverSectionMessage(
-            title: '暂无符合条件的歌曲',
-            description: switch (mix.kind) {
-              MixKind.similar => '曲库没有返回相似歌曲，请更换曲目或选择其他主题。',
-              MixKind.favorites => '给喜欢的歌曲点亮红心后再来看看。',
-              _ => '试试换一批，或选择其他主题。',
-            },
-            icon: AppIcons.music,
+          return padCard(
+            DiscoverSectionMessage(
+              title: '暂无符合条件的歌曲',
+              description: switch (mix.kind) {
+                MixKind.similar => '曲库没有返回相似歌曲，请更换曲目或选择其他主题。',
+                MixKind.favorites => '给喜欢的歌曲点亮红心后再来看看。',
+                _ => '试试换一批，或选择其他主题。',
+              },
+              icon: AppIcons.music,
+            ),
           );
         }
         if (songs.isEmpty) {
-          return DiscoverSectionMessage(
-            title: loadFailed ? '随心听暂时不可用' : '还没有可播放的歌曲',
-            description: loadFailed
-                ? '请检查网络或当前线路，然后重试。'
-                : '音乐库中有歌曲后，这里会准备一组随心选择。',
-            icon: loadFailed ? AppIcons.cloudOff : AppIcons.music,
-            onRetry: loadFailed
-                ? () => ref.invalidate(randomSongsProvider)
-                : null,
+          return padCard(
+            DiscoverSectionMessage(
+              title: loadFailed ? '随心听暂时不可用' : '还没有可播放的歌曲',
+              description: loadFailed
+                  ? '请检查网络或当前线路，然后重试。'
+                  : '音乐库中有歌曲后，这里会准备一组随心选择。',
+              icon: loadFailed ? AppIcons.cloudOff : AppIcons.music,
+              onRetry: loadFailed
+                  ? () => ref.invalidate(randomSongsProvider)
+                  : null,
+            ),
           );
         }
 
         final displayCount = _expanded ? songs.length : widget.display.count;
         final visibleSongs = songs.take(displayCount).toList(growable: false);
+        final hasMoreToggle =
+            !widget.preview && songs.length > widget.display.count;
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -585,58 +605,97 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
             final columns = textScale > 1.3 || constraints.maxWidth < 720
                 ? 1
                 : 2;
-            final gap = context.echoSpacing.md;
-            final itemWidth =
-                (constraints.maxWidth - gap * (columns - 1)) / columns;
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Wrap(
-                  spacing: gap,
-                  runSpacing: context.echoSpacing.xxs,
-                  children: <Widget>[
-                    for (var index = 0; index < visibleSongs.length; index++)
-                      SizedBox(
-                        width: itemWidth,
-                        child: DiscoverSongTile(
+            if (columns == 1 && !widget.preview) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (var index = 0; index < visibleSongs.length; index++)
+                    EchoCanvasGroupSlot(
+                      isFirst: index == 0,
+                      isLast:
+                          index == visibleSongs.length - 1 && !hasMoreToggle,
+                      child: DiscoverSongTile(
+                        song: visibleSongs[index],
+                        number: widget.display.style == HomeStyle.numbered
+                            ? index + 1
+                            : null,
+                        onPressed: () => play(index),
+                        onOpenActions: () => showSongOptionsSheet(
+                          context: context,
                           song: visibleSongs[index],
-                          number: widget.display.style == HomeStyle.numbered
-                              ? index + 1
-                              : null,
-                          onPressed: () => play(index),
-                          onOpenActions: () => showSongOptionsSheet(
-                            context: context,
-                            song: visibleSongs[index],
-                          ),
                         ),
                       ),
-                  ],
-                ),
-                if (!widget.preview &&
-                    songs.length > widget.display.count) ...<Widget>[
-                  SizedBox(height: context.echoSpacing.xs),
-                  EchoButton.ghost(
-                    label: _expanded ? '收起' : '更多歌曲',
-                    leadingIcon: _expanded
-                        ? AppIcons.chevronUp
-                        : AppIcons.chevronDown,
-                    onPressed: () => setState(() => _expanded = !_expanded),
-                  ),
+                    ),
+                  if (hasMoreToggle)
+                    EchoCanvasGroupFooterAction(
+                      icon: _expanded
+                          ? AppIcons.chevronUp
+                          : AppIcons.chevronDown,
+                      label: _expanded ? '收起' : '更多歌曲',
+                      onPressed: () => setState(() => _expanded = !_expanded),
+                    ),
                 ],
-              ],
+              );
+            }
+
+            final gap = context.echoSpacing.md;
+            final itemWidth =
+                (constraints.maxWidth -
+                    (widget.preview ? 0 : cardPadding.horizontal) -
+                    gap * (columns - 1)) /
+                columns;
+
+            return padCard(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Wrap(
+                    spacing: gap,
+                    runSpacing: context.echoSpacing.xxs,
+                    children: <Widget>[
+                      for (var index = 0; index < visibleSongs.length; index++)
+                        SizedBox(
+                          width: itemWidth,
+                          child: DiscoverSongTile(
+                            song: visibleSongs[index],
+                            number: widget.display.style == HomeStyle.numbered
+                                ? index + 1
+                                : null,
+                            onPressed: () => play(index),
+                            onOpenActions: () => showSongOptionsSheet(
+                              context: context,
+                              song: visibleSongs[index],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (hasMoreToggle) ...<Widget>[
+                    SizedBox(height: context.echoSpacing.xs),
+                    EchoButton.ghost(
+                      label: _expanded ? '收起' : '更多歌曲',
+                      leadingIcon: _expanded
+                          ? AppIcons.chevronUp
+                          : AppIcons.chevronDown,
+                      onPressed: () => setState(() => _expanded = !_expanded),
+                    ),
+                  ],
+                ],
+              ),
             );
           },
         );
       },
-      loading: () => const DiscoverSongLoading(),
-      error: (error, stackTrace) => DiscoverSectionMessage(
-        title: '随心听加载失败',
-        description: mix.kind == MixKind.similar
-            ? '请检查网络和曲库的相似歌曲支持，或选择其他主题。'
-            : '请检查网络或切换线路后重试。',
-        icon: AppIcons.cloudOff,
-        onRetry: () => ref.invalidate(source),
+      loading: () => padCard(const DiscoverSongLoading()),
+      error: (error, stackTrace) => padCard(
+        DiscoverSectionMessage(
+          title: '随心听加载失败',
+          description: mix.kind == MixKind.similar
+              ? '请检查网络和曲库的相似歌曲支持，或选择其他主题。'
+              : '请检查网络或切换线路后重试。',
+          icon: AppIcons.cloudOff,
+          onRetry: () => ref.invalidate(source),
+        ),
       ),
     );
 
@@ -728,13 +787,7 @@ class _RandomSongsSectionState extends ConsumerState<RandomSongsSection> {
             ),
           ),
         SizedBox(height: spacing.sm),
-        EchoCanvasGroup(
-          padding: EdgeInsets.symmetric(
-            horizontal: spacing.sm - spacing.xs,
-            vertical: spacing.xs,
-          ),
-          child: content,
-        ),
+        EchoCanvasGroup(child: content),
       ],
     );
   }

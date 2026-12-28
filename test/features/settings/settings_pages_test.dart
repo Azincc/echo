@@ -561,4 +561,48 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'vertical mode picker choices inherit outer group slot corners cleanly',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(1.5)),
+              child: ThemeSettingsPage(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      const sceneCorner = Radius.circular(26);
+      final systemRow = find.ancestor(
+        of: find.text('跟随系统'),
+        matching: find.byType(EchoPressable),
+      );
+      final lightRow = find.ancestor(
+        of: find.text('浅色'),
+        matching: find.byType(EchoPressable),
+      );
+      final darkRow = find.ancestor(
+        of: find.text('深色'),
+        matching: find.byType(EchoPressable),
+      );
+      expect(
+        tester.widget<EchoPressable>(systemRow).borderRadius,
+        const BorderRadius.vertical(top: sceneCorner),
+      );
+      expect(
+        tester.widget<EchoPressable>(lightRow).borderRadius,
+        BorderRadius.zero,
+      );
+      expect(
+        tester.widget<EchoPressable>(darkRow).borderRadius,
+        BorderRadius.zero,
+      );
+    },
+  );
 }

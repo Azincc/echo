@@ -314,6 +314,199 @@ void main() {
   });
 
   testWidgets(
+    'up next heading stays put when dragging a song into first place',
+    (tester) async {
+      var queue = [
+        songs.first,
+        Song(id: 'b', title: 'Next song'),
+        Song(id: 'c', title: 'Later song'),
+      ];
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, update) => buildSubject(
+            state: PlayerState(currentSong: songs.first, queue: queue),
+            onSelect: (_) async {},
+            onClear: () async {},
+            onOpenSongActions: (_, _, _) async {},
+            onReorder: (from, to) => update(() {
+              queue = [...queue];
+              queue.insert(to, queue.removeAt(from));
+            }),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final heading = find.text('接下来播放');
+      final headingY = tester.getTopLeft(heading).dy;
+      final handles = find.byType(ReorderableDragStartListener);
+      final target = tester.getCenter(handles.at(1));
+      final drag = await tester.startGesture(tester.getCenter(handles.at(2)));
+      await drag.moveBy(const Offset(0, -20));
+      await tester.pump();
+      await drag.moveTo(target + const Offset(0, 24));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading).dy, headingY);
+
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(queue.map((song) => song.id), ['a', 'c', 'b']);
+      expect(tester.getTopLeft(heading).dy, headingY);
+    },
+  );
+
+  testWidgets(
+    'up next heading stays put when dragging the first upcoming song down',
+    (tester) async {
+      var queue = [
+        songs.first,
+        Song(id: 'b', title: 'Next song'),
+        Song(id: 'c', title: 'Later song'),
+      ];
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, update) => buildSubject(
+            state: PlayerState(currentSong: songs.first, queue: queue),
+            onSelect: (_) async {},
+            onClear: () async {},
+            onOpenSongActions: (_, _, _) async {},
+            onReorder: (from, to) => update(() {
+              queue = [...queue];
+              queue.insert(to, queue.removeAt(from));
+            }),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final heading = find.text('接下来播放');
+      final headingY = tester.getTopLeft(heading).dy;
+      final handles = find.byType(ReorderableDragStartListener);
+      final start = tester.getCenter(handles.at(1));
+      final target = tester.getCenter(handles.at(2));
+      final drag = await tester.startGesture(start);
+      await drag.moveBy(const Offset(0, 20));
+      await tester.pumpAndSettle();
+
+      final floatingCard = find.byWidgetPredicate(
+        (w) =>
+            w is Material &&
+            w.borderRadius != null &&
+            find
+                .descendant(
+                  of: find.byWidget(w),
+                  matching: find.text('Next song'),
+                )
+                .evaluate()
+                .isNotEmpty,
+      );
+      expect(floatingCard, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PlayQueueSheetView),
+          matching: find.text('接下来播放'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: floatingCard, matching: find.text('接下来播放')),
+        findsNothing,
+      );
+      expect(tester.getTopLeft(heading).dy, headingY);
+
+      for (final fraction in [.35, .60, .85, 1.0]) {
+        await drag.moveTo(Offset.lerp(start, target, fraction)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading).dy, headingY);
+
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(queue.map((song) => song.id), ['a', 'c', 'b']);
+      expect(tester.getTopLeft(heading).dy, headingY);
+    },
+  );
+
+  testWidgets(
+    'dragging the current song floats only its row without section headings',
+    (tester) async {
+      final current = Song(id: 'cur', title: 'Current track');
+      var queue = [
+        Song(id: 'prev', title: 'Played track'),
+        current,
+        Song(id: 'next', title: 'Next track'),
+      ];
+      var currentIndex = 1;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, update) => buildSubject(
+            state: PlayerState(
+              currentSong: current,
+              currentIndex: currentIndex,
+              queue: queue,
+            ),
+            onSelect: (_) async {},
+            onClear: () async {},
+            onOpenSongActions: (_, _, _) async {},
+            onReorder: (from, to) => update(() {
+              queue = [...queue];
+              queue.insert(to, queue.removeAt(from));
+              currentIndex = queue.indexOf(current);
+            }),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rowTop = tester.getTopLeft(find.text('Current track')).dy;
+      final handles = find.byType(ReorderableDragStartListener);
+      final start = tester.getCenter(handles.at(1));
+      final target = tester.getCenter(handles.at(2));
+      final drag = await tester.startGesture(start);
+      await drag.moveBy(const Offset(0, 20));
+      await tester.pumpAndSettle();
+
+      final floatingCard = find.byWidgetPredicate(
+        (w) =>
+            w is Material &&
+            w.borderRadius != null &&
+            find
+                .descendant(
+                  of: find.byWidget(w),
+                  matching: find.text('Current track'),
+                )
+                .evaluate()
+                .isNotEmpty,
+      );
+      expect(floatingCard, findsOneWidget);
+      expect(
+        find.descendant(of: floatingCard, matching: find.text('正在播放')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: floatingCard, matching: find.text('接下来播放')),
+        findsNothing,
+      );
+      expect(
+        (tester.getTopLeft(find.text('Current track')).dy - (rowTop + 20))
+            .abs(),
+        lessThan(4.0),
+      );
+
+      for (final fraction in [.35, .60, .85, 1.0]) {
+        await drag.moveTo(Offset.lerp(start, target, fraction)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(queue.map((song) => song.id), ['prev', 'next', 'cur']);
+      expect(currentIndex, 2);
+    },
+  );
+
+  testWidgets(
     'locate, reorder and swipe work deep in a queue with duplicates',
     (tester) async {
       final current = Song(id: 'same', title: 'Repeated track');
@@ -456,4 +649,39 @@ void main() {
     expect(clear.onPressed, isNull);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'stop-after-queue feedback hugs its label pill on a wide queue sheet',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(640, 800);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        buildSubject(
+          state: PlayerState(currentSong: songs.first, queue: songs),
+          onSelect: (_) async {},
+          onClear: () async {},
+          onOpenSongActions: (_, _, _) async {},
+          onSave: () async {},
+          onStopAfterQueue: (_) {},
+        ),
+      );
+      await tester.pump();
+
+      final stop = find.bySemanticsLabel('播完队列停止');
+      final feedback = find.descendant(
+        of: stop,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox && w.position == DecorationPosition.foreground,
+        ),
+      );
+      expect(
+        tester.getSize(feedback).width,
+        lessThan(tester.getSize(stop).width),
+      );
+      expect(tester.getSize(feedback).height, 48);
+    },
+  );
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/theme/app_theme.dart';
 import 'package:echoes/data/models/music_library.dart';
+import 'package:echoes/data/models/playlist.dart';
 import 'package:echoes/data/repositories/music_repository.dart';
 import 'package:echoes/data/sources/remote/embed_service_client.dart';
 import 'package:echoes/features/library/pages/library_page.dart';
@@ -123,4 +124,113 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(OfflineDownloadStatusPage), findsOneWidget);
   });
+
+  testWidgets(
+    'library shortcuts and playlist grouped rows fit outer corners edge to edge',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(420, 1200);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final playlists = List<Playlist>.generate(
+        4,
+        (i) => Playlist(id: 'pl-$i', name: '歌单 $i', songCount: 3, duration: 90),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeLibraryProvider.overrideWithValue(null),
+            playlistsProvider.overrideWith((_) async => playlists),
+            starredProvider.overrideWith(
+              (_) async => StarredResult(artists: [], albums: [], songs: []),
+            ),
+            activeDownloadCountProvider.overrideWith((_) => Stream.value(0)),
+            offlineDownloadJobsProvider.overrideWith((_) => Stream.value([])),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    LibraryFavoritesSection(),
+                    LibraryPlaylistsSection(limit: 2),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      const sceneCorner = Radius.circular(26);
+      final favoritesGroup = find.descendant(
+        of: find.byType(LibraryFavoritesSection),
+        matching: find.byType(EchoCanvasGroup),
+      );
+      final favoritesRect = tester.getRect(favoritesGroup);
+      final songsShortcut = find.ancestor(
+        of: find.text('收藏歌曲'),
+        matching: find.byType(EchoPressable),
+      );
+      final albumsShortcut = find.ancestor(
+        of: find.text('收藏专辑'),
+        matching: find.byType(EchoPressable),
+      );
+      final artistsShortcut = find.ancestor(
+        of: find.text('收藏歌手'),
+        matching: find.byType(EchoPressable),
+      );
+      expect(tester.getRect(songsShortcut).left, favoritesRect.left);
+      expect(tester.getRect(artistsShortcut).right, favoritesRect.right);
+      expect(
+        tester.widget<EchoPressable>(songsShortcut).borderRadius,
+        const BorderRadius.horizontal(left: sceneCorner),
+      );
+      expect(
+        tester.widget<EchoPressable>(albumsShortcut).borderRadius,
+        BorderRadius.zero,
+      );
+      expect(
+        tester.widget<EchoPressable>(artistsShortcut).borderRadius,
+        const BorderRadius.horizontal(right: sceneCorner),
+      );
+
+      final playlistsGroup = find.descendant(
+        of: find.byType(LibraryPlaylistsSection),
+        matching: find.byType(EchoCanvasGroup),
+      );
+      final playlistsRect = tester.getRect(playlistsGroup);
+      final firstRow = find.ancestor(
+        of: find.text('歌单 0'),
+        matching: find.byType(EchoPressable),
+      );
+      final secondRow = find.ancestor(
+        of: find.text('歌单 1'),
+        matching: find.byType(EchoPressable),
+      );
+      final moreRow = find.ancestor(
+        of: find.text('更多歌单'),
+        matching: find.byType(EchoPressable),
+      );
+      expect(tester.getRect(firstRow).left, playlistsRect.left);
+      expect(tester.getRect(firstRow).right, playlistsRect.right);
+      expect(tester.getRect(firstRow).top, playlistsRect.top);
+      expect(
+        tester.widget<EchoPressable>(firstRow).borderRadius,
+        const BorderRadius.vertical(top: sceneCorner),
+      );
+      expect(
+        tester.widget<EchoPressable>(secondRow).borderRadius,
+        BorderRadius.zero,
+      );
+      expect(tester.getRect(moreRow).bottom, playlistsRect.bottom);
+      expect(
+        tester.widget<EchoPressable>(moreRow).borderRadius,
+        const BorderRadius.vertical(bottom: sceneCorner),
+      );
+    },
+  );
 }

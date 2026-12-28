@@ -113,6 +113,7 @@ class EchoAlbumRow extends StatelessWidget {
     this.heroTag,
     this.onLongPress,
     this.contentPadding,
+    this.borderRadius,
     this.allowFullText = true,
   });
 
@@ -121,6 +122,7 @@ class EchoAlbumRow extends StatelessWidget {
   final VoidCallback onPressed;
   final VoidCallback? onLongPress;
   final EdgeInsetsGeometry? contentPadding;
+  final BorderRadius? borderRadius;
   final bool allowFullText;
 
   @override
@@ -134,6 +136,7 @@ class EchoAlbumRow extends StatelessWidget {
       ].join('，'),
       onPressed: onPressed,
       onLongPress: onLongPress,
+      borderRadius: borderRadius ?? EchoCanvasGroupSlot.borderRadiusOf(context),
       minimumSize: Size(
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,
@@ -209,12 +212,14 @@ class EchoArtistRow extends StatelessWidget {
     required this.onPressed,
     this.heroTag,
     this.contentPadding,
+    this.borderRadius,
   });
 
   final Artist artist;
   final Object? heroTag;
   final VoidCallback onPressed;
   final EdgeInsetsGeometry? contentPadding;
+  final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context) {
@@ -226,6 +231,7 @@ class EchoArtistRow extends StatelessWidget {
         if (albumCount != null) '$albumCount 张专辑',
       ].join('，'),
       onPressed: onPressed,
+      borderRadius: borderRadius ?? EchoCanvasGroupSlot.borderRadiusOf(context),
       minimumSize: Size(
         double.infinity,
         context.echoInteraction.expandedSongRowHeight,

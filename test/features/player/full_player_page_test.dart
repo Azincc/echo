@@ -1506,4 +1506,105 @@ void main() {
     expect(find.byType(FullPlayerPage), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'quality badge, lyric preview, and queue title feedback hug visual content within 48dp targets',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final lyrics = Lyrics(
+        sourceId: 'subsonic',
+        entries: [
+          StructuredLyrics(
+            synced: true,
+            lines: [LyricsLine(startMs: 0, value: 'Hi')],
+          ),
+        ],
+      );
+      final notifier = _QueueTransport(
+        initialState().copyWith(position: const Duration(milliseconds: 500)),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            libraryRepositoryProvider.overrideWithValue(
+              _EmptyLibraryRepository(),
+            ),
+            playerProvider.overrideWith((ref) => notifier),
+            currentSongPaletteProvider.overrideWith((ref) async => null),
+            themedPlayerVisualsProvider(Brightness.dark).overrideWithValue(
+              EchoMediaVisuals.fallback(brightness: Brightness.dark),
+            ),
+            currentLyricsProvider.overrideWith((ref) async => lyrics),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark(),
+            home: const Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: MiniPlayer(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('mini-player-track')));
+      await tester.pumpAndSettle();
+
+      final quality = find.byKey(
+        const ValueKey('full_player_quality_metadata'),
+      );
+      final qualityFeedback = find.descendant(
+        of: quality,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox && w.position == DecorationPosition.foreground,
+        ),
+      );
+      expect(tester.getSize(quality).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(qualityFeedback).height, lessThan(32));
+      expect(
+        tester.widget<EchoPressable>(quality).borderRadius,
+        BorderRadius.circular(6),
+      );
+
+      final lyric = find.ancestor(
+        of: find.text('Hi'),
+        matching: find.byType(EchoPressable),
+      );
+      final lyricFeedback = find.descendant(
+        of: lyric,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox && w.position == DecorationPosition.foreground,
+        ),
+      );
+      expect(tester.getSize(lyric).height, greaterThanOrEqualTo(48));
+      expect(
+        tester.getSize(lyricFeedback).width,
+        lessThan(tester.getSize(lyric).width - 100),
+      );
+
+      final queueTitle = find.ancestor(
+        of: find.text('正在播放'),
+        matching: find.byType(EchoPressable),
+      );
+      final queueFeedback = find.descendant(
+        of: queueTitle,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox && w.position == DecorationPosition.foreground,
+        ),
+      );
+      expect(tester.getSize(queueTitle).height, greaterThanOrEqualTo(48));
+      expect(
+        tester.getSize(queueFeedback).width,
+        lessThan(tester.getSize(queueTitle).width),
+      );
+    },
+  );
 }

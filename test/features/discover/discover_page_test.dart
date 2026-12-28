@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:echoes/core/design/echo_design.dart';
 import 'package:echoes/core/network/address_pool.dart';
 import 'package:echoes/core/network/connectivity_monitor.dart';
@@ -908,6 +910,195 @@ void main() {
     done.complete();
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'frequent album shelf press highlight reaches card edges and 26dp corners',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(440, 480);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      const boundaryKey = ValueKey<String>('frequent-shelf-boundary');
+      final albums = _albums('常听', count: 2);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: RepaintBoundary(
+                key: boundaryKey,
+                child: ColoredBox(
+                  color: EchoColors.dayCanvas,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: DiscoverFrequentAlbumShelf(
+                      albums: albums,
+                      heroTagFor: (album) => 'freq-${album.id}',
+                      onAlbumPressed: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final groupFinder = find.byKey(const Key('discover-frequent-group-0'));
+      final groupRect = tester.getRect(groupFinder);
+      final pressables = find.descendant(
+        of: groupFinder,
+        matching: find.byType(EchoPressable),
+      );
+      expect(pressables, findsNWidgets(2));
+      final firstPressable = pressables.first;
+      final secondPressable = pressables.last;
+      final divider = find.descendant(
+        of: groupFinder,
+        matching: find.byType(EchoDivider),
+      );
+      const sceneCorner = Radius.circular(26);
+      expect(
+        tester.widget<EchoPressable>(firstPressable).borderRadius,
+        const BorderRadius.vertical(top: sceneCorner),
+      );
+      expect(
+        tester.widget<EchoPressable>(secondPressable).borderRadius,
+        const BorderRadius.vertical(bottom: sceneCorner),
+      );
+      final firstRect = tester.getRect(firstPressable);
+      expect(firstRect.left, groupRect.left);
+      expect(firstRect.right, groupRect.right);
+      expect(firstRect.top, groupRect.top);
+      expect(firstRect.bottom, tester.getRect(divider).top);
+
+      final colors = tester.element(groupFinder).echoColors;
+      final pressColor = Color.alphaBlend(
+        colors.ink.withValues(alpha: .06),
+        colors.surface,
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(firstPressable),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundaryKey),
+      );
+      final samples = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          final bytes = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          Color at(double dx, double dy) {
+            final x = dx.round().clamp(0, image.width - 1);
+            final y = dy.round().clamp(0, image.height - 1);
+            final i = (y * image.width + x) * 4;
+            return Color.fromARGB(
+              bytes.getUint8(i + 3),
+              bytes.getUint8(i),
+              bytes.getUint8(i + 1),
+              bytes.getUint8(i + 2),
+            );
+          }
+
+          return (
+            topCenter: at(groupRect.center.dx, groupRect.top + 2),
+            leftEdge: at(groupRect.left + 2, firstRect.top + 28),
+            rightEdge: at(groupRect.right - 3, firstRect.center.dy),
+            outerTopCorner: at(groupRect.left + 2, groupRect.top + 2),
+          );
+        } finally {
+          image.dispose();
+        }
+      });
+
+      Color quantize(Color c) => Color.fromARGB(
+        (c.a * 255).round(),
+        (c.r * 255).round(),
+        (c.g * 255).round(),
+        (c.b * 255).round(),
+      );
+
+      expect(samples!.topCenter, quantize(pressColor), reason: 'top=$samples');
+      expect(samples.leftEdge, quantize(pressColor), reason: 'left=$samples');
+      expect(samples.rightEdge, quantize(pressColor), reason: 'right=$samples');
+      expect(samples.outerTopCorner, quantize(EchoColors.dayCanvas));
+
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'random songs grouped card keeps flush rows, footer corners, and snug recent header',
+    (tester) async {
+      await _pumpDiscover(tester, songs: _songs(count: 8));
+
+      final recentHeader = find.ancestor(
+        of: find.text('最近播放'),
+        matching: find.byType(EchoPressable),
+      );
+      final recentFeedback = find.descendant(
+        of: recentHeader,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox && w.position == DecorationPosition.foreground,
+        ),
+      );
+      expect(tester.getSize(recentHeader).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(recentFeedback).height, lessThan(48));
+
+      final mix = find.byKey(const Key('discover-random-mix'));
+      final group = find.descendant(
+        of: mix,
+        matching: find.byType(EchoCanvasGroup),
+      );
+      final groupRect = tester.getRect(group);
+      final tiles = find.descendant(
+        of: group,
+        matching: find.byType(DiscoverSongTile),
+      );
+      expect(tiles, findsNWidgets(6));
+
+      final firstRow = find
+          .descendant(of: tiles.first, matching: find.byType(EchoPressable))
+          .first;
+      final lastRow = find
+          .descendant(of: tiles.last, matching: find.byType(EchoPressable))
+          .first;
+      final footer = find.ancestor(
+        of: find.text('更多歌曲'),
+        matching: find.byType(EchoPressable),
+      );
+      const sceneCorner = Radius.circular(26);
+
+      final firstRect = tester.getRect(firstRow);
+      expect(firstRect.left, groupRect.left);
+      expect(firstRect.right, groupRect.right);
+      expect(firstRect.top, groupRect.top);
+      expect(
+        tester.widget<EchoPressable>(firstRow).borderRadius,
+        const BorderRadius.vertical(top: sceneCorner),
+      );
+      expect(
+        tester.widget<EchoPressable>(lastRow).borderRadius,
+        BorderRadius.zero,
+      );
+
+      final footerRect = tester.getRect(footer);
+      expect(footerRect.left, groupRect.left);
+      expect(footerRect.right, groupRect.right);
+      expect(footerRect.bottom, groupRect.bottom);
+      expect(
+        tester.widget<EchoPressable>(footer).borderRadius,
+        const BorderRadius.vertical(bottom: sceneCorner),
+      );
+    },
+  );
 }
 
 class _LocalLibraries extends Fake implements LibraryRepository {

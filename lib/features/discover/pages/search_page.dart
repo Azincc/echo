@@ -469,6 +469,7 @@ class _SearchHistory extends ConsumerWidget {
       );
     }
     final gutter = context.echoPageHorizontalPadding;
+    final listGutter = gutter - context.echoSpacing.xs;
     return EchoPageList(
       header: Padding(
         padding: EdgeInsets.symmetric(horizontal: gutter),
@@ -480,9 +481,9 @@ class _SearchHistory extends ConsumerWidget {
       ),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: EdgeInsets.fromLTRB(
-        gutter,
+        listGutter,
         0,
-        gutter,
+        listGutter,
         context.echoShellBottomObstruction + context.echoSpacing.lg,
       ),
       children: [
@@ -497,23 +498,26 @@ class _SearchHistory extends ConsumerWidget {
                     context.echoInteraction.minimumTouchTarget,
                   ),
                   onPressed: () => onSearch(query),
-                  child: Row(
-                    children: [
-                      Icon(
-                        AppIcons.history,
-                        color: context.echoColors.muted,
-                        size: 20,
-                      ),
-                      SizedBox(width: context.echoSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          query,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.echoTypography.body,
+                  child: Padding(
+                    padding: EdgeInsets.all(context.echoSpacing.xs),
+                    child: Row(
+                      children: [
+                        Icon(
+                          AppIcons.history,
+                          color: context.echoColors.muted,
+                          size: 20,
                         ),
-                      ),
-                    ],
+                        SizedBox(width: context.echoSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            query,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.echoTypography.body,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

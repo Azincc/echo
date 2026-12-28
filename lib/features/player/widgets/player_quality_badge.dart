@@ -138,7 +138,9 @@ class _PlayerQualityBadgeState extends ConsumerState<PlayerQualityBadge> {
       key: key,
       semanticLabel: '$label，${_details ? '显示音频格式' : '显示播放详情'}',
       onPressed: () => setState(() => _details = !_details),
-      child: Center(widthFactor: 1, child: badge),
+      feedbackAlignment: Alignment.center,
+      borderRadius: BorderRadius.circular(6),
+      child: badge,
     );
   }
 }

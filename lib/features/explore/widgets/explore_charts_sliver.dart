@@ -112,7 +112,10 @@ class _ChartSongRow extends StatelessWidget {
       semanticsMode: EchoPressableSemanticsMode.explicitChildren,
       onPressed: onSearch,
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: spacing.xs),
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.xs,
+          vertical: spacing.xs,
+        ),
         child: Row(
           children: [
             ExcludeSemantics(
@@ -144,10 +147,10 @@ class _ChartSongRow extends StatelessWidget {
                     semanticLabel: '${song.artist}，长按可复制或搜索歌手',
                     onPressed: onSearch,
                     onLongPress: onArtistLongPress,
+                    feedbackAlignment: AlignmentDirectional.centerStart,
                     minimumSize: const Size(48, 30),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      widthFactor: 1,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Text(
                         song.artist,
                         maxLines: 2,
@@ -163,7 +166,6 @@ class _ChartSongRow extends StatelessWidget {
             ExcludeSemantics(
               child: Icon(AppIcons.search, size: 18, color: colors.muted),
             ),
-            SizedBox(width: spacing.xs),
           ],
         ),
       ),

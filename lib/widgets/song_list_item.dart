@@ -21,6 +21,7 @@ class EchoSongRow extends StatelessWidget {
     this.coverArtId,
     this.loadArtwork = true,
     this.contentPadding,
+    this.borderRadius,
     this.onPressed,
     this.onLongPress,
     this.onMorePressed,
@@ -46,6 +47,7 @@ class EchoSongRow extends StatelessWidget {
   final String? coverArtId;
   final bool loadArtwork;
   final EdgeInsetsGeometry? contentPadding;
+  final BorderRadius? borderRadius;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
   final VoidCallback? onMorePressed;
@@ -81,6 +83,8 @@ class EchoSongRow extends StatelessWidget {
         : _buildSemanticLabel(context, artistText);
     final metrics = context.echoInteraction;
     final spacing = context.echoSpacing;
+    final slot = EchoCanvasGroupSlot.maybeOf(context);
+    final grouped = slot != null;
     final padding =
         contentPadding?.resolve(Directionality.of(context)) ??
         EdgeInsets.symmetric(
@@ -88,15 +92,28 @@ class EchoSongRow extends StatelessWidget {
           vertical: (metrics.songRowHeight - metrics.minimumTouchTarget) / 2,
         );
     // Keep the content aligned to the page gutter, but put the last few
-    // pixels of that gutter inside the row's shared feedback surface.
-    final inset = padding
-        .clamp(EdgeInsets.zero, EdgeInsets.all(spacing.xs))
-        .resolve(Directionality.of(context));
+    // pixels of that gutter inside the row's shared feedback surface. Inside
+    // a grouped card, keep the entire inset within the row so highlights reach
+    // the card boundary cleanly.
+    final inset = grouped
+        ? padding
+        : padding
+              .clamp(EdgeInsets.zero, EdgeInsets.all(spacing.xs))
+              .resolve(Directionality.of(context));
     final margin = padding - inset;
-    final height = (metrics.songRowHeight - margin.vertical).clamp(
-      metrics.minimumTouchTarget + inset.vertical,
-      double.infinity,
-    );
+    final height =
+        (grouped
+                ? metrics.songRowHeight +
+                      (inset.vertical - spacing.xs).clamp(0.0, double.infinity)
+                : metrics.songRowHeight - margin.vertical)
+            .clamp(
+              metrics.minimumTouchTarget + (grouped ? 0 : inset.vertical),
+              double.infinity,
+            );
+    final rowRadius =
+        borderRadius ??
+        EchoCanvasGroupSlot.borderRadiusOf(context) ??
+        context.echoRadii.control;
     final leading = _buildLeading(context);
     final Widget? trailing;
     if (selectionMode && selectionAction != null) {
@@ -125,7 +142,7 @@ class EchoSongRow extends StatelessWidget {
               alpha: prominentCurrent ? .15 : .085,
             )
           : Colors.transparent,
-      borderRadius: context.echoRadii.control,
+      borderRadius: rowRadius,
     );
     final content = Padding(
       padding: inset,
@@ -146,6 +163,7 @@ class EchoSongRow extends StatelessWidget {
             onPressed: mainAction,
             onLongPress: mainLongPress,
             minimumSize: Size(0, height),
+            borderRadius: rowRadius,
             decoration: decoration,
             child: content,
           )

@@ -3,6 +3,8 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+import '../platform/platform_file_bridge.dart' show httpExceptionReason;
+
 enum LogLevel { debug, info, warn, error }
 
 /// Session diagnostics for Settings → Export logs.
@@ -140,7 +142,8 @@ final class DiagnosticLog {
       final detail = releaseMode
           ? '<redacted:${error.runtimeType}>'
           : _redact(error.toString());
-      append('error=$detail');
+      final reason = releaseMode ? httpExceptionReason(error) : null;
+      append(reason == null ? 'error=$detail' : 'error=$detail reason=$reason');
     }
     if (stackTrace != null) {
       final trace = releaseMode

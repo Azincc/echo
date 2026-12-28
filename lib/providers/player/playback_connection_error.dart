@@ -13,6 +13,13 @@ class PlaybackRouteUnavailable implements Exception {
   const PlaybackRouteUnavailable();
 }
 
+class PlaybackLoadTimeout extends TimeoutException {
+  PlaybackLoadTimeout(Duration duration, {required this.canBypassProxy})
+    : super('Audio stream did not become ready', duration);
+
+  final bool canBypassProxy;
+}
+
 /// Rebuilds the same stream on a verified route before allowing codec fallback.
 Future<bool> loadWithPlaybackRouteRecovery({
   required AddressPool pool,
@@ -37,6 +44,8 @@ Future<bool> loadWithPlaybackRouteRecovery({
       final ambiguous = isAmbiguousPlaybackSourceError(error);
       if (!ambiguous && !isPlaybackConnectionError(error)) rethrow;
       if (isOffline()) throw const PlaybackRouteUnavailable();
+      // Let the caller bypass the cache on this route before switching servers.
+      if (error is PlaybackLoadTimeout && error.canBypassProxy) rethrow;
 
       // The API interceptor or connectivity monitor may already have switched.
       var next = pool.readyAddress;
@@ -60,6 +69,23 @@ Future<bool> loadWithPlaybackRouteRecovery({
         }
       }
       if (attempt == 1) break;
+      // A healthy ping can mask a stalled /rest/stream. Try a verified
+      // alternative first, without marking the whole server as unreachable.
+      if (error is PlaybackLoadTimeout &&
+          needsRoute(next) &&
+          !pool.isManualMode) {
+        final backup = pool.getNextAvailable();
+        if (backup != null && backup.libraryId == route.libraryId) {
+          await pool.switchTo(
+            backup,
+            manual: false,
+            stillCurrent: () => stillCurrent() && !isOffline(),
+          );
+          if (!stillCurrent()) return false;
+          if (isOffline()) throw const PlaybackRouteUnavailable();
+          next = pool.readyAddress;
+        }
+      }
       if (needsRoute(next)) {
         next = await pool.waitForReadyAddress(
           refresh: true,

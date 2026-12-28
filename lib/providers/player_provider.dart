@@ -49,6 +49,7 @@ import 'player/transcoded_stream_seek.dart';
 
 const _playerLogTag = 'PLAYER';
 const _playDbgTag = 'PLAYDBG';
+const _mobileStreamLoadTimeout = Duration(seconds: 12);
 
 bool get _isDesktopPlatform =>
     !kIsWeb &&
@@ -1110,6 +1111,47 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     );
     var attemptedRoute = initialRoute;
     var openedCacheFile = false;
+
+    Future<void> awaitStreamLoad(
+      AudioPlayer player,
+      Future<Duration?> loading, {
+      required String label,
+      required bool canBypassProxy,
+    }) async {
+      if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS)) {
+        final generation = _sourceGeneration;
+        bool ownsLoad() => isCurrent() && generation == _sourceGeneration;
+        await loading.timeout(
+          _mobileStreamLoadTimeout,
+          onTimeout: () async {
+            if (!ownsLoad()) return null;
+            _playDbg(
+              'source=$label load timeout song=${song.id} '
+              'generation=$generation after=${_mobileStreamLoadTimeout.inSeconds}s',
+            );
+            // Future.timeout leaves the native load running. Release it before
+            // setUrl, which can otherwise wait on that same load.
+            _audioStopped = player.stop();
+            await _audioStopped;
+            if (!ownsLoad()) return null;
+            throw PlaybackLoadTimeout(
+              _mobileStreamLoadTimeout,
+              canBypassProxy: canBypassProxy,
+            );
+          },
+        );
+      } else if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.linux)) {
+        // media_kit can enter idle without completing the load.
+        await loading.timeout(const Duration(seconds: 30));
+      } else {
+        await loading;
+      }
+    }
+
     Future<bool> loadSource({required bool cache}) {
       return loadWithPlaybackRouteRecovery(
         pool: pool,
@@ -1154,23 +1196,21 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             );
           }
           final source = cachedSource;
+          final label = source == null ? 'direct_stream' : 'lock_cache';
           final ready = await _replaceLoadedSource(
             songId: song.id,
-            label: source == null ? 'direct_stream' : 'lock_cache',
+            label: label,
             ownsSource: isCurrent,
-            setSource: (player) async {
+            setSource: (player) {
               final loading = source == null
                   ? player.setUrl(url)
                   : player.setAudioSource(source);
-              // media_kit can enter idle on a connection error without
-              // completing the native load future.
-              if (!kIsWeb &&
-                  (defaultTargetPlatform == TargetPlatform.windows ||
-                      defaultTargetPlatform == TargetPlatform.linux)) {
-                await loading.timeout(const Duration(seconds: 30));
-              } else {
-                await loading;
-              }
+              return awaitStreamLoad(
+                player,
+                loading,
+                label: label,
+                canBypassProxy: source != null && cacheOriginal,
+              );
             },
           );
           if (!ready || !isCurrent()) return false;

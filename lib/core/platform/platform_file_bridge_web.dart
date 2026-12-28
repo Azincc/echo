@@ -1,5 +1,7 @@
 bool isSocketException(Object? error) => false;
 
+String? httpExceptionReason(Object error) => null;
+
 dynamic fileForPath(String path) => null;
 
 bool fileExistsSync(String path) => false;

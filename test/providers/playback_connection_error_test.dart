@@ -168,6 +168,35 @@ void main() {
     );
 
     test(
+      'only a direct load timeout switches away from a healthy ping',
+      () async {
+        await configure([_primary, _backup]);
+        const timeout = Duration(seconds: 12);
+        final stalledProxy = PlaybackLoadTimeout(timeout, canBypassProxy: true);
+        await expectLater(
+          load((_) async => throw stalledProxy),
+          throwsA(same(stalledProxy)),
+        );
+        expect(pool.probes, isEmpty);
+
+        final loaded = <String>[];
+        expect(
+          await load((address) async {
+            loaded.add(address.id);
+            if (address.id == _primary.id) {
+              throw PlaybackLoadTimeout(timeout, canBypassProxy: false);
+            }
+            return true;
+          }),
+          isTrue,
+        );
+        expect(loaded, [_primary.id, _backup.id]);
+        expect(pool.probes, [_backup.id]);
+        expect(pool.readyAddress?.id, _backup.id);
+      },
+    );
+
+    test(
       'a transport timeout on a healthy single route retries once',
       () async {
         await configure([_primary]);

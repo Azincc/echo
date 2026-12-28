@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:echoes/core/utils/logger.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,6 +53,38 @@ void main() {
     expect(exported, contains('stackTrace=<omitted in release>'));
     expect(exported.split('\n'), hasLength(log.length));
     expect(console.join('\n'), isNot(contains('private')));
+  });
+
+  test('release HTTP errors only expose known reason codes', () {
+    final console = <String>[];
+    final log = DiagnosticLog(releaseMode: true, console: console.add);
+    final uri = Uri.parse('https://private.invalid/private?token=private');
+    for (final message in [
+      'Connection closed before full header was received',
+      'Content size exceeds specified contentLength. [private body]',
+      'private error\nConnection timed out',
+    ]) {
+      log.write(
+        LogLevel.error,
+        'Uncaught zone error',
+        error: HttpException(message, uri: uri),
+        stackTrace: StackTrace.fromString('private trace'),
+      );
+    }
+    final lines = log.exportLogs().split('\n');
+    expect(console, lines);
+    expect(lines, hasLength(9));
+    expect(
+      lines[1],
+      endsWith('error=<redacted:HttpException> reason=incomplete_headers'),
+    );
+    expect(
+      lines[4],
+      endsWith('error=<redacted:HttpException> reason=body_too_long'),
+    );
+    expect(lines[7], endsWith('error=<redacted:HttpException>'));
+    expect(log.exportLogs(), isNot(contains('private')));
+    expect(log.exportLogs(), isNot(contains('Connection closed')));
   });
 
   test(

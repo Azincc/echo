@@ -67,7 +67,7 @@ class _Client extends SubsonicApiClient {
 // Keep both just_audio and its cache proxy in the path. Only the native
 // decoder is replaced, at the channel where ExoPlayer reports a source error.
 void _installDecoder(
-  void Function(Uri source) load, {
+  FutureOr<void> Function(Uri source) load, {
   void Function(MockStreamHandlerEventSink)? onListen,
   void Function(String)? onCommand,
   void Function(Duration)? onSeek,
@@ -104,7 +104,9 @@ void _installDecoder(
           );
         }
         if (method.method == 'load') {
-          load(Uri.parse(method.arguments['audioSource']['uri'] as String));
+          await load(
+            Uri.parse(method.arguments['audioSource']['uri'] as String),
+          );
           events!.success({
             'processingState': 3,
             'updateTime': DateTime.now().millisecondsSinceEpoch,
@@ -761,6 +763,77 @@ void main() {
       },
     );
   });
+
+  for (final skip in [false, true]) {
+    test(
+      skip
+          ? 'a late mobile load timeout cannot interrupt the next song'
+          : 'a stalled mobile cache load releases the decoder and streams directly',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final loads = <Uri>[];
+        final stalled = Completer<void>();
+        _installDecoder((uri) async {
+          loads.add(uri);
+          if (loads.length == (skip ? 2 : 1)) {
+            stalled.complete();
+            // A stuck native load may never resolve, even after disposal.
+            await Completer<void>().future;
+          }
+        });
+        final (:container, :client) = await _openStreamingPlayer(
+          () => NetworkType.mobile,
+          quality: AudioQualityLevel.original,
+        );
+        final player = container.read(playerProvider.notifier);
+        debugDefaultTargetPlatformOverride = skip
+            ? TargetPlatform.iOS
+            : TargetPlatform.android;
+        await container.pump();
+        Song track(String id) => Song(
+          id: id,
+          title: id,
+          duration: 180,
+          suffix: 'flac',
+          bitRate: 1000,
+        );
+        // Exercise both a hung first activation and a replacement on an
+        // already active decoder (where the user can skip immediately).
+        if (skip) await player.playSong(track('previous'), autoPlay: false);
+        final time = FakeAsync();
+        final clockZone = time.run((_) => Zone.current);
+        final pending = runZoned(
+          () => player.playSong(track('stalled')),
+          zoneSpecification: ZoneSpecification(
+            createTimer: (_, parent, zone, delay, callback) =>
+                delay == const Duration(seconds: 12)
+                ? clockZone.createTimer(delay, zone.bindCallback(callback))
+                : parent.createTimer(zone, delay, callback),
+          ),
+        );
+        await stalled.future.timeout(const Duration(seconds: 3));
+        expect(loads.last.host, '127.0.0.1');
+        if (skip) await player.playSong(track('next'));
+        time.elapse(const Duration(seconds: 12));
+        await pending.timeout(const Duration(seconds: 3));
+
+        expect(
+          client.urls.map((uri) => uri.queryParameters['id']),
+          skip ? ['previous', 'stalled', 'next'] : ['stalled', 'stalled'],
+        );
+        if (!skip) {
+          expect(loads.last, client.urls.last);
+          expect(loads.last.queryParameters['format'], isNull);
+        }
+        final state = container.read(playerProvider);
+        expect(state.currentSong?.id, skip ? 'next' : 'stalled');
+        expect(state.currentQuality, AudioQualityLevel.original);
+        expect(state.isPlaying, isTrue);
+      },
+    );
+  }
 
   test('stalled network buffering resumes the song at its playhead', () async {
     SharedPreferences.setMockInitialValues({});

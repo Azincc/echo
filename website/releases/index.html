@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0C0F12">
-  <meta name="description" content="下载 Echoes 的 Android APK 和未签名 iOS IPA，查看各版本的更新说明。">
+  <meta name="description" content="下载 Echoes 稳定版或 Dev 开发版的 Android APK 和未签名 iOS IPA，查看各版本的更新说明。">
   <title>版本与下载 · Echoes 回响</title>
   <link rel="icon" href="../assets/logo.png" type="image/png">
   <link rel="stylesheet" href="../styles.css">
@@ -20,14 +20,21 @@
   </header>
   <main id="main" class="shell release-page" tabindex="-1">
     <h1>版本与下载</h1>
-    <h2 class="release-section-title">最新稳定版</h2>
-    <p class="release-intro">大多数 Android 手机请选择 ARM64。iOS 安装包需要自行签名。</p>
+    <h2 class="release-section-title" id="stable">最新稳定版</h2>
+    <p class="release-intro">推荐日常使用。大多数 Android 手机请选择 ARM64。iOS 安装包需要自行签名。</p>
     <div class="release-packages stable-packages">
       <a class="release-package" href="https://echoesmusic.app/download/latest/app-arm64-v8a-release.apk">Android · ARM64</a>
       <a class="release-package" href="https://echoesmusic.app/download/latest/app-armeabi-v7a-release.apk">Android · ARM 32 位</a>
       <a class="release-package" href="https://echoesmusic.app/download/latest/app-x86_64-release.apk">Android · x86_64</a>
       <a class="release-package" href="https://echoesmusic.app/download/latest/app-release-unsigned.ipa">iOS · IPA（未签名）</a>
     </div>
+    <section aria-labelledby="dev" class="dev-section">
+      <h2 class="release-section-title" id="dev" tabindex="-1">Dev 开发版 <span id="dev-version"></span></h2>
+      <p class="release-intro">抢先体验新功能，运行可能不稳定。开发版与稳定版共用应用数据，只能覆盖安装更高版本。</p>
+      <div class="release-packages" id="dev-packages" aria-live="polite">
+        <a class="release-original" href="https://github.com/Azincc/echo/releases?q=dev">在 GitHub 查看 Dev 开发版</a>
+      </div>
+    </section>
     <h2 class="release-section-title">版本历史</h2>
     <a class="release-original" href="https://github.com/Azincc/echo/releases">在 GitHub 查看全部版本</a>
     <div id="release-list"></div>

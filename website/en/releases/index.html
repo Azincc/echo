@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0C0F12">
-  <meta name="description" content="Download Echoes for Android or iOS and browse the release notes for each version.">
+  <meta name="description" content="Download stable releases or Dev builds of Echoes for Android and iOS and browse release notes.">
   <title>Releases and downloads · Echoes</title>
   <link rel="icon" href="../../assets/logo.png" type="image/png">
   <link rel="stylesheet" href="../../styles.css">
@@ -20,14 +20,21 @@
   </header>
   <main id="main" class="shell release-page" tabindex="-1">
     <h1>Releases and downloads</h1>
-    <h2 class="release-section-title">Latest stable release</h2>
-    <p class="release-intro">Choose ARM64 for most Android phones. The iOS package requires signing.</p>
+    <h2 class="release-section-title" id="stable">Latest stable release</h2>
+    <p class="release-intro">Recommended for everyday listening. Choose ARM64 for most Android phones. The iOS package requires signing.</p>
     <div class="release-packages stable-packages">
       <a class="release-package" href="https://echoesmusic.app/download/latest/app-arm64-v8a-release.apk">Android · ARM64</a>
       <a class="release-package" href="https://echoesmusic.app/download/latest/app-armeabi-v7a-release.apk">Android · 32-bit ARM</a>
       <a class="release-package" href="https://echoesmusic.app/download/latest/app-x86_64-release.apk">Android · x86_64</a>
       <a class="release-package" href="https://echoesmusic.app/download/latest/app-release-unsigned.ipa">iOS · IPA (unsigned)</a>
     </div>
+    <section aria-labelledby="dev" class="dev-section">
+      <h2 class="release-section-title" id="dev" tabindex="-1">Dev builds <span id="dev-version"></span></h2>
+      <p class="release-intro">Try new features early. Dev builds may be unstable and share app data with stable releases. You can only upgrade to a newer version.</p>
+      <div class="release-packages" id="dev-packages" aria-live="polite">
+        <a class="release-original" href="https://github.com/Azincc/echo/releases?q=dev">View Dev builds on GitHub</a>
+      </div>
+    </section>
     <h2 class="release-section-title">Release history</h2>
     <a class="release-original" href="https://github.com/Azincc/echo/releases">All releases on GitHub</a>
     <div id="release-list"></div>

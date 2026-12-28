@@ -1,270 +1,318 @@
 {
   "items": [
     {
-      "tag_name": "v0.4.6",
-      "name": "v0.4.6",
-      "published_at": "2026-03-13T11:52:51Z",
+      "tag_name": "v1.1.1",
+      "name": "v1.1.1",
+      "published_at": "2026-12-02T14:08:18Z",
       "prerelease": false,
-      "body": "修复首页随机推荐布局问题\n\n重新发布：修复 GitHub Actions Node 24 兼容性、补回子模块映射并清理发布告警。\n\nFull Changelog: v0.4.5...v0.4.6",
+      "body": "## Android 侧滑返回\n\n- 从专辑详情侧滑返回并按住时，封面跟随详情页移动。松手确认后，封面从手指停下时的位置飞回列表缩略图。取消手势会让详情页和封面一起复位。\n\n本次覆盖发布的构建号为 19，版本号仍为 1.1.1。已安装上一构建的 Android 用户可以下载相同架构的 APK 直接覆盖安装。应用内更新检查按版本号判断，因此不会提示这次同版本更新。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29152376,
+          "size": 29157398,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27401452,
+          "size": 27406474,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
+          "name": "app-release-unsigned.ipa",
+          "size": 10267163,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
           "name": "app-x86_64-release.apk",
-          "size": 30713820,
+          "size": 30718842,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.4.5",
-      "name": "v0.4.5",
-      "published_at": "2026-03-13T02:10:25Z",
+      "tag_name": "v1.1.0",
+      "name": "v1.1.0",
+      "published_at": "2026-12-02T13:20:11Z",
       "prerelease": false,
-      "body": "chore: bump version to v0.4.5",
+      "body": "# v1.1.0\n\n基于 `v1.0.5..v1.1.0`\n\n## 1. 特性新增\n\n- 音乐流首页可以调整板块顺序、隐藏板块，也可以将「我的」并入首页。顶栏服务器胶囊显示当前音乐库、线路和延迟，点开即可测速、切换线路或管理音乐库。\n- 每个音乐库单独保存播放队列、歌曲、进度和最近听过的 100 首单曲。切回音乐库后，可以从上次停下的位置继续。\n- 下载管理支持离线点播和连续播放当前库已下载的歌曲。「我的」集中展示下载任务、离线状态和聆听统计。\n- 播放器新增睡眠定时器，可自选 1 至 180 分钟或在本曲结束时暂停。ReplayGain 提供智能、曲目和专辑模式，可调整预放大并启用防削波。\n- 搜索结果按歌曲、专辑和歌手独立翻页，曲库长列表支持字母索引。\n\n## 2. bug修复\n\n- 消除迷你播放器单击展开前约 300 毫秒的双击判定等待。轻点封面、曲目信息或左侧区域的上下边缘即可展开，底边横拖可调进度。\n- 下载文件被移走时，单曲播放会提示重新下载；批量播放会跳过缺失文件，继续播放可用曲目。\n\n## 3. 其他修改\n\n- `1.0.5+16` 保存的旧播放会话缺少音乐库标识。升级后，各库从首次点歌起保存独立队列和进度，原始记录保留在本机。\n- 上线中英双语官网，并增加项目文档与下载入口。[Echoes 官网](https://echoesmusic.app/)",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29382840,
+          "size": 29156946,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27615532,
+          "size": 27406022,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
+          "name": "app-release-unsigned.ipa",
+          "size": 10266676,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
           "name": "app-x86_64-release.apk",
-          "size": 30944284,
+          "size": 30718390,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.4.4",
-      "name": "v0.4.4",
-      "published_at": "2026-03-11T15:52:24Z",
+      "tag_name": "v1.0.5",
+      "name": "v1.0.5",
+      "published_at": "2026-07-30T12:14:18Z",
       "prerelease": false,
-      "body": "chore: bump version to v0.4.4",
+      "body": "fix: stabilize playlist and playback flows",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29382840,
+          "size": 28830941,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27615532,
+          "size": 27096401,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
+          "name": "app-release-unsigned.ipa",
+          "size": 10059232,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
           "name": "app-x86_64-release.apk",
-          "size": 30944284,
+          "size": 30392385,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.4.3",
-      "name": "v0.4.3",
-      "published_at": "2026-03-08T02:58:09Z",
+      "tag_name": "v1.0.4",
+      "name": "v1.0.4",
+      "published_at": "2026-07-22T11:09:44Z",
       "prerelease": false,
-      "body": "build: bump version to 0.4.3",
+      "body": "# v1.0.4\r\n\r\n基于 `v1.0.3..HEAD`\r\n\r\n## 1. 特性新增\n- 元数据歌曲搜索与封面查询改为客户端直连 GMusic，Embed Service 仅负责最终写入。\n- 支持按单曲名称、专辑名称和艺术家的任意组合进行搜索。\n- 网易云音乐与酷我音乐各保留前 3 条有效结果，支持独立刷新并保留其他渠道的成功结果。\n- 封面在客户端优先请求 500px，失败后回退到 300px。\n\n## 2. bug修复\n- 兼容 GMusic 艺术家和专辑字段返回字符串、数组或对象的情况。\n- 单条封面为空时不再丢弃歌曲结果，空列表或单渠道失败也不会阻塞另一渠道。\n\n## 3. 其他修改\n- 客户端版本更新为 `1.0.4+15`。\n- Embed Service 子模块同步至 `v0.2.15`，保留旧版候选接口兼容性。\n- Flutter Analyze 和 310 项完整测试通过。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29382632,
+          "size": 28765405,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27533404,
+          "size": 27047249,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
+          "name": "app-release-unsigned.ipa",
+          "size": 10037788,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
           "name": "app-x86_64-release.apk",
-          "size": 30944076,
+          "size": 30326849,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.4.2",
-      "name": "v0.4.2",
-      "published_at": "2026-03-06T13:28:03Z",
+      "tag_name": "v1.0.3",
+      "name": "v1.0.3",
+      "published_at": "2026-07-17T15:34:56Z",
       "prerelease": false,
-      "body": "chore: bump version to 0.4.2",
+      "body": "chore: release v1.0.3",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29205298,
+          "size": 28830941,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27405222,
+          "size": 27047249,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
+          "name": "app-release-unsigned.ipa",
+          "size": 10041033,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
           "name": "app-x86_64-release.apk",
-          "size": 30766742,
+          "size": 30326849,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "Echo-v1.0.3-arm64-v8a-release.apk",
+          "size": 28831041,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.4.1",
-      "name": "v0.4.1",
-      "published_at": "2026-03-06T01:39:14Z",
+      "tag_name": "v1.0.2",
+      "name": "v1.0.2",
+      "published_at": "2026-05-10T11:31:57Z",
       "prerelease": false,
-      "body": "v0.4.1: 移除开屏动画、首页随机歌曲改为2列网格布局、修复缓存淘汰竞态条件",
+      "body": "# v1.0.2\n\n## Release Notes\n- 完善 iOS Release 打包与上传 IPA 流程\n- 统一 Android/iOS Release asset 上传逻辑，避免重复和覆盖\n- 优化所有歌曲字母导航，支持滚动显示、静止隐藏、按住不隐藏与淡入淡出\n- 修复迷你播放器横滑布局溢出并改进移动端专辑页面体验\n- 完善播放器交互与跨平台服务支持\n- 同步发布版本号到 1.0.2 并更新 README 后续规划\n\n## Verification\n- Local checks: passed\n- Runtime/manual check: passed\n\n## Commit\n- 839e2e23 docs: 更新 README 后续规划说明\n- a84bc554 feat: 完善播放器交互与跨平台服务支持\n- 7c42a47b Remove .idea from git\n- 0f554000 Fix mobile album layout and player swipe\n- 48cfa1f1 优化歌曲字母导航显示体验\n- e061ba4a 完善 iOS 发布打包流程\n- 2f446181 同步发布版本号到 1.0.2\n\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29205298,
+          "size": 29360092,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27372454,
+          "size": 27641936,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
+          "name": "app-release-unsigned.ipa",
+          "size": 10370523,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
           "name": "app-x86_64-release.apk",
-          "size": 30766742,
+          "size": 30921536,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.17",
-      "name": "v0.3.17",
-      "published_at": "2026-03-03T15:38:07Z",
+      "tag_name": "v1.0.1",
+      "name": "v1.0.1",
+      "published_at": "2026-04-06T11:25:45Z",
       "prerelease": false,
-      "body": "feat: 探索模块重构(本地/远程分离+无限滚动+批量下载) & 修复缓存LRU淘汰不生效",
+      "body": "build: prepare 1.0.1 release",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29205302,
+          "size": 29294284,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27372458,
+          "size": 27510592,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30766742,
+          "size": 30855728,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.16",
-      "name": "v0.3.16",
-      "published_at": "2026-03-03T07:58:56Z",
+      "tag_name": "v1.0.0",
+      "name": "v1.0.0",
+      "published_at": "2026-03-29T03:20:06Z",
       "prerelease": false,
-      "body": "fix: 播放会话冲突导致歌曲显示不一致, 预取调色板优化全屏播放器色彩过渡",
+      "body": "build: prepare 1.0.0 release",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29139718,
+          "size": 29294224,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27356026,
+          "size": 27494148,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
+          "name": "app-release-ipa-unsigned-v1.0.0.zip",
+          "size": 10258619,
+          "content_type": "application/x-zip-compressed",
+          "state": "uploaded"
+        },
+        {
           "name": "app-x86_64-release.apk",
-          "size": 30701158,
+          "size": 30855668,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.15",
-      "name": "v0.3.15",
-      "published_at": "2026-03-03T01:51:36Z",
+      "tag_name": "v0.5.0",
+      "name": "v0.5.0",
+      "published_at": "2026-03-28T11:31:16Z",
       "prerelease": false,
-      "body": "feat: add storage permission, download service improvements, and cache management updates",
+      "body": "docs: update multi-endpoint edit screenshot",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29139718,
+          "size": 29294240,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27356026,
+          "size": 27494164,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30701158,
+          "size": 30855680,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.14",
-      "name": "v0.3.14",
-      "published_at": "2026-03-02T07:12:23Z",
+      "tag_name": "v0.4.11",
+      "name": "v0.4.11",
+      "published_at": "2026-03-22T15:33:14Z",
       "prerelease": false,
-      "body": "fix(offline): handle job already exists, allow retry for failed jobs, and fix job list sorting",
+      "body": "chore(release): 0.4.11+8",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29073790,
+          "size": 29283532,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27273714,
+          "size": 27483460,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30635234,
+          "size": 30844980,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

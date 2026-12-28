@@ -1,6 +1,93 @@
 {
   "items": [
     {
+      "tag_name": "v1.0.0",
+      "name": "v1.0.0",
+      "published_at": "2026-03-29T03:20:06Z",
+      "prerelease": false,
+      "body": "build: prepare 1.0.0 release",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29294224,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27494148,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-ipa-unsigned-v1.0.0.zip",
+          "size": 10258619,
+          "content_type": "application/x-zip-compressed",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30855668,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.5.0",
+      "name": "v0.5.0",
+      "published_at": "2026-03-28T11:31:16Z",
+      "prerelease": false,
+      "body": "docs: update multi-endpoint edit screenshot",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29294240,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27494164,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30855680,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.4.11",
+      "name": "v0.4.11",
+      "published_at": "2026-03-22T15:33:14Z",
+      "prerelease": false,
+      "body": "chore(release): 0.4.11+8",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29283532,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27483460,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30844980,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "v0.4.10",
       "name": "v0.4.10",
       "published_at": "2026-03-21T10:55:11Z",
@@ -184,87 +271,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 30944284,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v0.4.3",
-      "name": "v0.4.3",
-      "published_at": "2026-03-08T02:58:09Z",
-      "prerelease": false,
-      "body": "build: bump version to 0.4.3",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29382632,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27533404,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30944076,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v0.4.2",
-      "name": "v0.4.2",
-      "published_at": "2026-03-06T13:28:03Z",
-      "prerelease": false,
-      "body": "chore: bump version to 0.4.2",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29205298,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27405222,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30766742,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v0.4.1",
-      "name": "v0.4.1",
-      "published_at": "2026-03-06T01:39:14Z",
-      "prerelease": false,
-      "body": "v0.4.1: 移除开屏动画、首页随机歌曲改为2列网格布局、修复缓存淘汰竞态条件",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29205298,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27372454,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30766742,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

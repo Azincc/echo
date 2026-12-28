@@ -1,6 +1,105 @@
 {
   "items": [
     {
+      "tag_name": "v1.1.5",
+      "name": "v1.1.5",
+      "published_at": "2026-12-04T07:52:25Z",
+      "prerelease": false,
+      "body": "feat(explore): release NetEase playlist search and offline imports",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29157054,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27422514,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 10321380,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30718498,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
+      "tag_name": "v1.1.4",
+      "name": "v1.1.4",
+      "published_at": "2026-12-03T11:28:10Z",
+      "prerelease": false,
+      "body": "## 外部探索\n\n- 搜索前可切换香港、日本和美国的 iTunes 热门歌曲榜。点选榜单歌曲，即可用歌名和歌手在当前音源搜索。\n- 支持按歌曲、歌手或专辑搜索。长按歌手或专辑名称，可以复制到剪贴板，或沿用当前音源进入对应类别搜索。\n\n## 下载历史\n\n- 「离线下载状态」每页显示 20 条，可翻看第 51 条及更早的任务。App 按音乐库记住页码，任务摘要统计全部历史。\n- 配套的 [Embed v0.2.18](https://github.com/Azincc/gdstudio-embeded-service/releases/tag/v0.2.18) 支持暂停、断点继续和失败重试，管理台会显示下载速度、百分比、总大小及剩余大小。\n\n## 应用更新\n\n- 设置页可以选择从官网或 GitHub 下载新版本。\r",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29157054,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27389746,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 10303641,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30718498,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
+      "tag_name": "v1.1.2",
+      "name": "v1.1.2",
+      "published_at": "2026-12-03T00:24:11Z",
+      "prerelease": false,
+      "body": "chore: release v1.1.2",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29091410,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27356870,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 10283716,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30652854,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "v1.1.1",
       "name": "v1.1.1",
       "published_at": "2026-12-02T14:08:18Z",
@@ -226,93 +325,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 30855728,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v1.0.0",
-      "name": "v1.0.0",
-      "published_at": "2026-03-29T03:20:06Z",
-      "prerelease": false,
-      "body": "build: prepare 1.0.0 release",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29294224,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27494148,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-ipa-unsigned-v1.0.0.zip",
-          "size": 10258619,
-          "content_type": "application/x-zip-compressed",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30855668,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v0.5.0",
-      "name": "v0.5.0",
-      "published_at": "2026-03-28T11:31:16Z",
-      "prerelease": false,
-      "body": "docs: update multi-endpoint edit screenshot",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29294240,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27494164,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30855680,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v0.4.11",
-      "name": "v0.4.11",
-      "published_at": "2026-03-22T15:33:14Z",
-      "prerelease": false,
-      "body": "chore(release): 0.4.11+8",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29283532,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27483460,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30844980,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

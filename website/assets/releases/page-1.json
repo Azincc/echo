@@ -1,6 +1,99 @@
 {
   "items": [
     {
+      "tag_name": "1.1.9-dev.20",
+      "name": "Echoes 1.1.9-dev.20",
+      "published_at": "2026-12-28T08:22:38Z",
+      "prerelease": true,
+      "body": "开发版 · c55a87423442ef284b36cd7deb1fea0c09ca5b79\n\nfix(ui): 统一卡片与控件焦点按压边界并修复播放队列拖动代理\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 31130795,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 29510947,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 11121163,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 32757779,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
+      "tag_name": "1.1.9-dev.19",
+      "name": "Echoes 1.1.9-dev.19",
+      "published_at": "2026-12-28T08:22:46Z",
+      "prerelease": true,
+      "body": "开发版 · 13af7da67e481885da16063cea4f1e9d7766c178\n\nfix(player): 为移动端流媒体加载增加超时旁路恢复与网络错误分类日志\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 31130795,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 29510943,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 32757775,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
+      "tag_name": "1.1.9-dev.18",
+      "name": "Echoes 1.1.9-dev.18",
+      "published_at": "2026-12-28T08:22:33Z",
+      "prerelease": true,
+      "body": "开发版 · 9065a3a4b53beca349100c3132c6fad0fcd3376f\n\nfeat(website): 支持展示 dev 渠道安装包并更新发布目录\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 31130795,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 29494559,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 11112891,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 32757775,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "1.1.9-dev.17",
       "name": "Echoes 1.1.9-dev.17",
       "published_at": "2026-12-28T02:52:29Z",
@@ -226,105 +319,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 32692327,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "1.1.9-dev.10",
-      "name": "Echoes 1.1.9-dev.10",
-      "published_at": "2026-12-23T07:32:22Z",
-      "prerelease": true,
-      "body": "开发版 · 5a21c4407ab31a881463378a584ec6b4be9a957f\n\nperf(ui): 减少播放器开合时的重复绘制，优化专辑玻璃控件和歌曲编辑页加载\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 31065347,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 29412727,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 11078976,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 32692327,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "1.1.9-dev.8",
-      "name": "Echoes 1.1.9-dev.8",
-      "published_at": "2026-12-22T12:26:11Z",
-      "prerelease": true,
-      "body": "开发版 · e509d06f3e03dde09ef54e94c390d5e2ed82ae68\n\nfix(ui): 让二级页面滚动穿过玻璃顶栏，修复歌手页遮挡与多选反馈\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 31065347,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 29396347,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 11060255,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 32692331,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "1.1.9-dev.7",
-      "name": "Echoes 1.1.9-dev.7",
-      "published_at": "2026-12-22T11:40:32Z",
-      "prerelease": true,
-      "body": "开发版 · 7a9bae863887d4750204747365c7133321bb6f79\n\nfeat(ui): 统一液态玻璃与按压反馈，重构滚动顶栏、搜索和外观设置\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 31065351,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 29379963,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 11058670,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 32626795,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

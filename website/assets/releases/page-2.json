@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "tag_name": "1.1.9-dev.11",
+      "name": "Echoes 1.1.9-dev.11",
+      "published_at": "2026-12-23T08:17:31Z",
+      "prerelease": true,
+      "body": "开发版 · 400f64be743254107e52ea55613d1441e35456ea\n\nperf(ui): 分帧加载播放器、搜索和编辑界面，预热玻璃渲染管线\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 31065347,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 29429111,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 11080793,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 32692327,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "1.1.9-dev.10",
       "name": "Echoes 1.1.9-dev.10",
       "published_at": "2026-12-23T07:32:22Z",
@@ -292,39 +325,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 30784034,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v1.1.6",
-      "name": "v1.1.6",
-      "published_at": "2026-12-05T13:16:33Z",
-      "prerelease": false,
-      "body": "## 网络与播放\n\n- 切换网络后会立即重新探测线路。如果回家连上 Wi-Fi 时 NAS 尚未就绪，首次失败后从 1 分钟退避重新开始。\n- 启用自动回退时，可用线路一旦通过验证即可承接请求。Android 播放中遇到主线路连接故障时会尝试备用线路，重试保留当前歌曲的音质与缓存策略。\n- 应用进入后台会暂停定时巡检。短暂断网和备用线路超时引起的重复连接提示已减少，命中本地缓存时可继续浏览。\n\n## 曲库与浏览\n\n- 曲库歌单、专辑、歌曲、歌手及收藏列表在空态点「重试」后显示加载反馈。已有内容时，刷新期间仍可浏览原列表。\n- 首页和搜索页在恢复连接后保留已有结果。线路延迟波动时，封面与播放器的展示更稳定。",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29157054,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27422510,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 10320765,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30718494,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

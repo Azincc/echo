@@ -156,7 +156,9 @@ node website/check.mjs
 
 ## 版本列表和安装包下载
 
-中英文首页的 Android 下载按钮直接获取最新稳定版 ARM64 APK。其他架构、未签名 iOS IPA 和历史版本分别在 `/releases/` 和 `/en/releases/` 提供。两个版本页的稳定版下载入口在禁用 JavaScript 时也可使用。
+中英文首页的首屏和下载区都提供两个入口。「下载稳定版」直接获取最新稳定版 Android ARM64 APK。「Dev 开发版」跳到对应语言版本页的 `#dev` 区域，显示安装提示和可用安装包。开发版与稳定版共用数据，只能覆盖安装更高版本。
+
+版本页按预发布标记和 `X.Y.Z-dev.N` 标签识别开发版，按数值比较已加载的版本，只展示该开发版已上传的安装包。版本历史分别标注稳定版、Dev 开发版和其他预发布版本。关闭 JavaScript 后，仍可直接下载稳定版，或通过 GitHub 查看 Dev 开发版。
 
 | 公开路径 | 用途 |
 | --- | --- |
@@ -167,7 +169,7 @@ node website/check.mjs
 
 代理读取公开仓库 `Azincc/echo`。边缘缓存有可用记录时先响应，再按需向 GitHub 刷新。冷缓存可以直接读取随站发布的 `assets/releases/` 版本快照。网页请求版本接口失败时，也会直接读取对应页的静态快照。新版客户端优先从官网获取最新版本，官网不可用时回退 GitHub。
 
-Android、iOS 构建完成或 GitHub Release 有变动时，[`refresh_website_releases.yml`](../.github/workflows/refresh_website_releases.yml) 更新已发布的版本与附件清单。有变更才提交到 `main`，触发现有 Pages Git 集成部署。也可从仓库根目录运行 `node website/update-release-catalog.mjs` 刷新快照。
+Android、iOS 或 `Development builds` 工作流完成，或 GitHub Release 有变动时，[`refresh_website_releases.yml`](../.github/workflows/refresh_website_releases.yml) 更新已发布的版本与附件清单。有变更才提交到 `main`，触发现有 Pages Git 集成部署。也可从仓库根目录运行 `node website/update-release-catalog.mjs` 刷新快照。
 
 在仓库根目录运行 `node website/build.mjs`，再运行 `npx wrangler@4 pages dev website/dist` 可同时预览页面与代理。要复现直接发布源码目录的配置，可运行 `npx wrangler@4 pages dev website`。打开本地 `/releases/` 可查看版本列表，访问 `/api/releases?page=1` 可查看同一份 JSON 数据。Docker 或其他静态托管提供版本页面，由浏览器访问官方代理获取数据。页面不收集音乐服务器地址、账号或密码。
 

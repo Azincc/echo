@@ -1,270 +1,270 @@
 {
   "items": [
     {
-      "tag_name": "v0.3.13",
-      "name": "v0.3.13",
-      "published_at": "2026-03-01T16:20:29Z",
+      "tag_name": "v0.4.10",
+      "name": "v0.4.10",
+      "published_at": "2026-03-21T10:55:11Z",
       "prerelease": false,
-      "body": "fix: 全屏播放器展开动画颜色跳变修复及状态栏智能色彩",
+      "body": "chore: align app version with release tag",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29073790,
+          "size": 29152484,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27273714,
+          "size": 27450712,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30635234,
+          "size": 30713928,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.12",
-      "name": "v0.3.12",
-      "published_at": "2026-02-28T11:32:59Z",
+      "tag_name": "v0.4.9",
+      "name": "v0.4.9",
+      "published_at": "2026-03-20T05:37:12Z",
       "prerelease": false,
-      "body": "feat: cloud-driven offline download with retry/cancel/delete",
+      "body": "chore(release): rebuild 0.4.9 as 0.4.9+6",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29073750,
+          "size": 29152480,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27240906,
+          "size": 27450708,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30635194,
+          "size": 30713924,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.11",
-      "name": "v0.3.11",
-      "published_at": "2026-02-28T08:27:44Z",
+      "tag_name": "v0.4.8",
+      "name": "v0.4.8",
+      "published_at": "2026-03-17T16:13:19Z",
       "prerelease": false,
-      "body": "feat: support force re-download and improve explore refresh",
+      "body": "chore(release): bump version to 0.4.8+4",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29008014,
+          "size": 29152480,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27175170,
+          "size": 27450708,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30569458,
+          "size": 30713924,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.10",
-      "name": "v0.3.10",
-      "published_at": "2026-02-27T16:13:02Z",
+      "tag_name": "v0.4.7",
+      "name": "v0.4.7",
+      "published_at": "2026-03-16T08:21:25Z",
       "prerelease": false,
-      "body": "feat: 统一缓存系统、友好错误提示、播放器与侧栏修复",
+      "body": "ci(android): publish release directly without artifacts",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29008010,
+          "size": 29152480,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27175170,
+          "size": 27434324,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30569458,
+          "size": 30713924,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.9",
-      "name": "v0.3.9",
-      "published_at": "2026-02-26T16:24:34Z",
+      "tag_name": "v0.4.6",
+      "name": "v0.4.6",
+      "published_at": "2026-03-13T11:52:51Z",
       "prerelease": false,
-      "body": "feat: improve back behavior, favorites, cover config, and app naming",
+      "body": "修复首页随机推荐布局问题\n\n重新发布：修复 GitHub Actions Node 24 兼容性、补回子模块映射并清理发布告警。\n\nFull Changelog: v0.4.5...v0.4.6",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 28924606,
+          "size": 29152376,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27042610,
+          "size": 27401452,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30420514,
+          "size": 30713820,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.8",
-      "name": "v0.3.8",
-      "published_at": "2026-02-21T13:05:41Z",
+      "tag_name": "v0.4.5",
+      "name": "v0.4.5",
+      "published_at": "2026-03-13T02:10:25Z",
       "prerelease": false,
-      "body": "chore: commit all pending changes",
+      "body": "chore: bump version to v0.4.5",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 28726758,
+          "size": 29382840,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 26861150,
+          "size": 27615532,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30288202,
+          "size": 30944284,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.7",
-      "name": "v0.3.7",
-      "published_at": "2026-02-17T12:36:25Z",
+      "tag_name": "v0.4.4",
+      "name": "v0.4.4",
+      "published_at": "2026-03-11T15:52:24Z",
       "prerelease": false,
-      "body": "feat: add playlist management and unify options sheet UI",
+      "body": "chore: bump version to v0.4.4",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 28398194,
+          "size": 29382840,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 26548970,
+          "size": 27615532,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 29959638,
+          "size": 30944284,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.6",
-      "name": "v0.3.6",
-      "published_at": "2026-02-16T06:39:58Z",
+      "tag_name": "v0.4.3",
+      "name": "v0.4.3",
+      "published_at": "2026-03-08T02:58:09Z",
       "prerelease": false,
-      "body": "feat: improve observability and startup error logging",
+      "body": "build: bump version to 0.4.3",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 28332566,
+          "size": 29382632,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 26466958,
+          "size": 27533404,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 29894010,
+          "size": 30944076,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.5",
-      "name": "v0.3.5",
-      "published_at": "2026-02-16T03:57:54Z",
+      "tag_name": "v0.4.2",
+      "name": "v0.4.2",
+      "published_at": "2026-03-06T13:28:03Z",
       "prerelease": false,
-      "body": "fix(player): smooth mini-to-full transition and reuse hd cover",
+      "body": "chore: bump version to 0.4.2",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 28087596,
+          "size": 29205298,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 26172836,
+          "size": 27405222,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 29583508,
+          "size": 30766742,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v0.3.4",
-      "name": "v0.3.4",
-      "published_at": "2026-02-15T12:25:17Z",
+      "tag_name": "v0.4.1",
+      "name": "v0.4.1",
+      "published_at": "2026-03-06T01:39:14Z",
       "prerelease": false,
-      "body": "fix: improve seek reliability and tighten lyrics matching",
+      "body": "v0.4.1: 移除开屏动画、首页随机歌曲改为2列网格布局、修复缓存淘汰竞态条件",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 28087596,
+          "size": 29205298,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 26156452,
+          "size": 27372454,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 29583508,
+          "size": 30766742,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

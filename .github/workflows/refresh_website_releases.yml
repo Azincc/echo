@@ -2,7 +2,7 @@ name: Refresh website release catalog
 
 on:
   workflow_run:
-    workflows: [Build Android, Build iOS]
+    workflows: [Build Android, Build iOS, Development builds]
     types: [completed]
   release:
     types: [published, edited, deleted, released, unpublished]

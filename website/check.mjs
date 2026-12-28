@@ -64,15 +64,21 @@ for (const [path, language, section] of [
   }
   if (section === 'releases/') {
     assert.match(html, /id="release-list"/, `${path}: release list`);
+    assert.match(html, /id="dev-packages"/, `${path}: separate Dev packages`);
+    assert.match(html, /href="https:\/\/github\.com\/Azincc\/echo\/releases\?q=dev"/, `${path}: no-JS Dev fallback`);
     for (const url of stableDownloads) assert.ok(html.includes(`href="${url}"`), `${path}: missing stable package ${url}`);
     assert.match(html, /href="https:\/\/github\.com\/Azincc\/echo\/releases"/, `${path}: no-JS download fallback`);
   } else {
     const screenshotLinks = [...html.matchAll(/<a\b[^>]*class="[^"]*screenshot-trigger[^>]*>/g)];
     assert.equal(screenshotLinks.length, 5, `${path}: progressive screenshot links`);
     assert.ok(screenshotLinks.every((link) => attribute(link[0], 'href').endsWith('.png')), `${path}: no-JS screenshot destinations`);
-    const downloadButtons = [...html.matchAll(/<a\b[^>]*class="button button-primary"[^>]*>/g)];
+    const downloadButtons = [...html.matchAll(/<a\b[^>]*class="button button-primary"[^>]*>.*?<\/a>/g)];
     assert.equal(downloadButtons.length, 2, `${path}: hero and download section buttons`);
     assert.ok(downloadButtons.every(([tag]) => attribute(tag, 'href') === stableDownloads[0]), `${path}: default ARM64 download`);
+    assert.ok(downloadButtons.every(([tag]) => /稳定版|stable/i.test(tag)), `${path}: label stable downloads`);
+    const devButtons = [...html.matchAll(/<a\b[^>]*href="releases\/#dev"[^>]*>.*?<\/a>/g)];
+    assert.equal(devButtons.length, 2, `${path}: hero and download section Dev links`);
+    assert.ok(devButtons.every(([tag]) => />Dev\b/.test(tag)), `${path}: label Dev links`);
     assert.match(html, /class="release-link" href="releases\/"/, `${path}: alternative packages and history`);
   }
   assert.match(html, /hreflang="(?:en|zh-CN)"[^>]*lang="(?:en|zh-CN)"|lang="(?:en|zh-CN)"[^>]*hreflang="(?:en|zh-CN)"/, `${path}: language switch`);

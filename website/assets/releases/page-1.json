@@ -1,330 +1,330 @@
 {
   "items": [
     {
-      "tag_name": "v1.1.8",
-      "name": "v1.1.8",
-      "published_at": "2026-12-06T12:34:10Z",
-      "prerelease": false,
-      "body": "## 网易云搜索、试听与下载\n\n- 启用 Embed 的音乐库会按服务端设置的音源顺序搜索网易云歌曲、专辑和歌单。专辑搜索支持按原曲序翻页。\n- 试听、封面、歌词与元数据候选也使用当前音乐库的 Embed。提交下载任务时会附带已知的封面和歌词 ID、曲序及年份。\n- 配合 [Embed v0.2.22](https://github.com/Azincc/gdstudio-embeded-service/releases/tag/v0.2.22) 可使用局域网网易云增强 API 下载带内嵌封面的歌曲。\n\n## 播放器\n\n- Navidrome 更新曲目封面后，恢复队列或重新打开播放器即可获取新图，并同步更新队列和媒体通知。\r\n",
+      "tag_name": "1.1.9-dev.17",
+      "name": "Echoes 1.1.9-dev.17",
+      "published_at": "2026-12-28T02:52:29Z",
+      "prerelease": true,
+      "body": "开发版 · 88540fb148f663fc2f829b55fc4a7d75f5604929\n\nfeat(player): 控制中心歌词支持原文、优先译文和双语显示\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29222590,
+          "size": 31130795,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27537202,
+          "size": 29494559,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10361111,
+          "size": 11112768,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30784034,
+          "size": 32757775,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.1.7",
-      "name": "v1.1.7",
-      "published_at": "2026-12-06T08:39:10Z",
-      "prerelease": false,
-      "body": "chore: release v1.1.7",
+      "tag_name": "1.1.9-dev.16",
+      "name": "Echoes 1.1.9-dev.16",
+      "published_at": "2026-12-25T08:21:44Z",
+      "prerelease": true,
+      "body": "开发版 · 57d71457b962ce08c0e8089bdc85bd60214d8a32\n\nMerge feature/control-center-lyrics into dev\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29222590,
+          "size": 31130791,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27504434,
+          "size": 29494559,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10351386,
+          "size": 11105728,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30784034,
+          "size": 32757775,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.1.6",
-      "name": "v1.1.6",
-      "published_at": "2026-12-05T13:16:33Z",
-      "prerelease": false,
-      "body": "## 网络与播放\n\n- 切换网络后会立即重新探测线路。如果回家连上 Wi-Fi 时 NAS 尚未就绪，首次失败后从 1 分钟退避重新开始。\n- 启用自动回退时，可用线路一旦通过验证即可承接请求。Android 播放中遇到主线路连接故障时会尝试备用线路，重试保留当前歌曲的音质与缓存策略。\n- 应用进入后台会暂停定时巡检。短暂断网和备用线路超时引起的重复连接提示已减少，命中本地缓存时可继续浏览。\n\n## 曲库与浏览\n\n- 曲库歌单、专辑、歌曲、歌手及收藏列表在空态点「重试」后显示加载反馈。已有内容时，刷新期间仍可浏览原列表。\n- 首页和搜索页在恢复连接后保留已有结果。线路延迟波动时，封面与播放器的展示更稳定。",
+      "tag_name": "1.1.9-dev.14",
+      "name": "Echoes 1.1.9-dev.14",
+      "published_at": "2026-12-24T11:23:13Z",
+      "prerelease": true,
+      "body": "开发版 · 0b9482cad5cac2905f580688c93806acf61aea22\n\nfix(dev): 恢复诊断日志导出中的操作记录，修复快速切歌和歌词转场，完善随机播放封面预览\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29157054,
+          "size": 31130795,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27422510,
+          "size": 29461791,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10320765,
+          "size": 11099587,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30718494,
+          "size": 32692239,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.1.5",
-      "name": "v1.1.5",
-      "published_at": "2026-12-04T07:52:25Z",
-      "prerelease": false,
-      "body": "feat(explore): release NetEase playlist search and offline imports",
+      "tag_name": "1.1.9-dev.13",
+      "name": "Echoes 1.1.9-dev.13",
+      "published_at": "2026-12-24T07:19:10Z",
+      "prerelease": true,
+      "body": "开发版 · cd45ef6c4407c01bca8d4b9d732218109f6768d8\n\nfix(ui): 优化播放器滑动切歌与玻璃转场，统一资料库和设置分组的按压效果\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29157054,
+          "size": 31130795,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27422514,
+          "size": 29461791,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10321380,
+          "size": 11090167,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30718498,
+          "size": 32692239,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.1.4",
-      "name": "v1.1.4",
-      "published_at": "2026-12-03T11:28:10Z",
-      "prerelease": false,
-      "body": "## 外部探索\n\n- 搜索前可切换香港、日本和美国的 iTunes 热门歌曲榜。点选榜单歌曲，即可用歌名和歌手在当前音源搜索。\n- 支持按歌曲、歌手或专辑搜索。长按歌手或专辑名称，可以复制到剪贴板，或沿用当前音源进入对应类别搜索。\n\n## 下载历史\n\n- 「离线下载状态」每页显示 20 条，可翻看第 51 条及更早的任务。App 按音乐库记住页码，任务摘要统计全部历史。\n- 配套的 [Embed v0.2.18](https://github.com/Azincc/gdstudio-embeded-service/releases/tag/v0.2.18) 支持暂停、断点继续和失败重试，管理台会显示下载速度、百分比、总大小及剩余大小。\n\n## 应用更新\n\n- 设置页可以选择从官网或 GitHub 下载新版本。\r",
+      "tag_name": "1.1.9-dev.9",
+      "name": "Echoes 1.1.9-dev.9",
+      "published_at": "2026-12-23T04:20:52Z",
+      "prerelease": true,
+      "body": "开发版 · 9bae222f9fb60d57f449d31a70686fa3f5f7c8d7\n\nfix(ui): 修复播放器开合空帧和专辑长按误跳，优化菜单及详情页转场\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29157054,
+          "size": 31065347,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27389746,
+          "size": 29412727,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10303641,
+          "size": 11073105,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30718498,
+          "size": 32692331,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.1.2",
-      "name": "v1.1.2",
-      "published_at": "2026-12-03T00:24:11Z",
-      "prerelease": false,
-      "body": "chore: release v1.1.2",
+      "tag_name": "1.1.9-dev.12",
+      "name": "Echoes 1.1.9-dev.12",
+      "published_at": "2026-12-23T08:39:43Z",
+      "prerelease": true,
+      "body": "开发版 · 134d9ea888019d80c581a3b20d10b722c6cd0ffa\n\nfeat(ui): 支持四档液态玻璃画质，优化静态模式并迁移旧版偏好\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29091410,
+          "size": 31065259,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27356870,
+          "size": 29429023,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10283716,
+          "size": 11083826,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30652854,
+          "size": 32692239,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.1.1",
-      "name": "v1.1.1",
-      "published_at": "2026-12-02T14:08:18Z",
-      "prerelease": false,
-      "body": "## Android 侧滑返回\n\n- 从专辑详情侧滑返回并按住时，封面跟随详情页移动。松手确认后，封面从手指停下时的位置飞回列表缩略图。取消手势会让详情页和封面一起复位。\n\n本次覆盖发布的构建号为 19，版本号仍为 1.1.1。已安装上一构建的 Android 用户可以下载相同架构的 APK 直接覆盖安装。应用内更新检查按版本号判断，因此不会提示这次同版本更新。\n",
+      "tag_name": "1.1.9-dev.11",
+      "name": "Echoes 1.1.9-dev.11",
+      "published_at": "2026-12-23T08:17:31Z",
+      "prerelease": true,
+      "body": "开发版 · 400f64be743254107e52ea55613d1441e35456ea\n\nperf(ui): 分帧加载播放器、搜索和编辑界面，预热玻璃渲染管线\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29157398,
+          "size": 31065347,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27406474,
+          "size": 29429111,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10267163,
+          "size": 11080793,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30718842,
+          "size": 32692327,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.1.0",
-      "name": "v1.1.0",
-      "published_at": "2026-12-02T13:20:11Z",
-      "prerelease": false,
-      "body": "# v1.1.0\n\n基于 `v1.0.5..v1.1.0`\n\n## 1. 特性新增\n\n- 音乐流首页可以调整板块顺序、隐藏板块，也可以将「我的」并入首页。顶栏服务器胶囊显示当前音乐库、线路和延迟，点开即可测速、切换线路或管理音乐库。\n- 每个音乐库单独保存播放队列、歌曲、进度和最近听过的 100 首单曲。切回音乐库后，可以从上次停下的位置继续。\n- 下载管理支持离线点播和连续播放当前库已下载的歌曲。「我的」集中展示下载任务、离线状态和聆听统计。\n- 播放器新增睡眠定时器，可自选 1 至 180 分钟或在本曲结束时暂停。ReplayGain 提供智能、曲目和专辑模式，可调整预放大并启用防削波。\n- 搜索结果按歌曲、专辑和歌手独立翻页，曲库长列表支持字母索引。\n\n## 2. bug修复\n\n- 消除迷你播放器单击展开前约 300 毫秒的双击判定等待。轻点封面、曲目信息或左侧区域的上下边缘即可展开，底边横拖可调进度。\n- 下载文件被移走时，单曲播放会提示重新下载；批量播放会跳过缺失文件，继续播放可用曲目。\n\n## 3. 其他修改\n\n- `1.0.5+16` 保存的旧播放会话缺少音乐库标识。升级后，各库从首次点歌起保存独立队列和进度，原始记录保留在本机。\n- 上线中英双语官网，并增加项目文档与下载入口。[Echoes 官网](https://echoesmusic.app/)",
+      "tag_name": "1.1.9-dev.10",
+      "name": "Echoes 1.1.9-dev.10",
+      "published_at": "2026-12-23T07:32:22Z",
+      "prerelease": true,
+      "body": "开发版 · 5a21c4407ab31a881463378a584ec6b4be9a957f\n\nperf(ui): 减少播放器开合时的重复绘制，优化专辑玻璃控件和歌曲编辑页加载\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 29156946,
+          "size": 31065347,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27406022,
+          "size": 29412727,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10266676,
+          "size": 11078976,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30718390,
+          "size": 32692327,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.0.5",
-      "name": "v1.0.5",
-      "published_at": "2026-07-30T12:14:18Z",
-      "prerelease": false,
-      "body": "fix: stabilize playlist and playback flows",
+      "tag_name": "1.1.9-dev.8",
+      "name": "Echoes 1.1.9-dev.8",
+      "published_at": "2026-12-22T12:26:11Z",
+      "prerelease": true,
+      "body": "开发版 · e509d06f3e03dde09ef54e94c390d5e2ed82ae68\n\nfix(ui): 让二级页面滚动穿过玻璃顶栏，修复歌手页遮挡与多选反馈\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 28830941,
+          "size": 31065347,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27096401,
+          "size": 29396347,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10059232,
+          "size": 11060255,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30392385,
+          "size": 32692331,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }
       ]
     },
     {
-      "tag_name": "v1.0.4",
-      "name": "v1.0.4",
-      "published_at": "2026-07-22T11:09:44Z",
-      "prerelease": false,
-      "body": "# v1.0.4\r\n\r\n基于 `v1.0.3..HEAD`\r\n\r\n## 1. 特性新增\n- 元数据歌曲搜索与封面查询改为客户端直连 GMusic，Embed Service 仅负责最终写入。\n- 支持按单曲名称、专辑名称和艺术家的任意组合进行搜索。\n- 网易云音乐与酷我音乐各保留前 3 条有效结果，支持独立刷新并保留其他渠道的成功结果。\n- 封面在客户端优先请求 500px，失败后回退到 300px。\n\n## 2. bug修复\n- 兼容 GMusic 艺术家和专辑字段返回字符串、数组或对象的情况。\n- 单条封面为空时不再丢弃歌曲结果，空列表或单渠道失败也不会阻塞另一渠道。\n\n## 3. 其他修改\n- 客户端版本更新为 `1.0.4+15`。\n- Embed Service 子模块同步至 `v0.2.15`，保留旧版候选接口兼容性。\n- Flutter Analyze 和 310 项完整测试通过。\n",
+      "tag_name": "1.1.9-dev.7",
+      "name": "Echoes 1.1.9-dev.7",
+      "published_at": "2026-12-22T11:40:32Z",
+      "prerelease": true,
+      "body": "开发版 · 7a9bae863887d4750204747365c7133321bb6f79\n\nfeat(ui): 统一液态玻璃与按压反馈，重构滚动顶栏、搜索和外观设置\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
       "assets": [
         {
           "name": "app-arm64-v8a-release.apk",
-          "size": 28765405,
+          "size": 31065351,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-armeabi-v7a-release.apk",
-          "size": 27047249,
+          "size": 29379963,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },
         {
           "name": "app-release-unsigned.ipa",
-          "size": 10037788,
+          "size": 11058670,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },
         {
           "name": "app-x86_64-release.apk",
-          "size": 30326849,
+          "size": 32626795,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

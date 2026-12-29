@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "tag_name": "v1.0.4",
+      "name": "v1.0.4",
+      "published_at": "2026-07-22T11:09:44Z",
+      "prerelease": false,
+      "body": "# v1.0.4\r\n\r\n基于 `v1.0.3..HEAD`\r\n\r\n## 1. 特性新增\n- 元数据歌曲搜索与封面查询改为客户端直连 GMusic，Embed Service 仅负责最终写入。\n- 支持按单曲名称、专辑名称和艺术家的任意组合进行搜索。\n- 网易云音乐与酷我音乐各保留前 3 条有效结果，支持独立刷新并保留其他渠道的成功结果。\n- 封面在客户端优先请求 500px，失败后回退到 300px。\n\n## 2. bug修复\n- 兼容 GMusic 艺术家和专辑字段返回字符串、数组或对象的情况。\n- 单条封面为空时不再丢弃歌曲结果，空列表或单渠道失败也不会阻塞另一渠道。\n\n## 3. 其他修改\n- 客户端版本更新为 `1.0.4+15`。\n- Embed Service 子模块同步至 `v0.2.15`，保留旧版候选接口兼容性。\n- Flutter Analyze 和 310 项完整测试通过。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 28765405,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27047249,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 10037788,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30326849,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "v1.0.3",
       "name": "v1.0.3",
       "published_at": "2026-07-17T15:34:56Z",
@@ -256,33 +289,6 @@
         {
           "name": "app-armeabi-v7a-release.apk",
           "size": 27450708,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30713924,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v0.4.7",
-      "name": "v0.4.7",
-      "published_at": "2026-03-16T08:21:25Z",
-      "prerelease": false,
-      "body": "ci(android): publish release directly without artifacts",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29152480,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27434324,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         },

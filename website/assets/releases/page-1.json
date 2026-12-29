@@ -1,6 +1,33 @@
 {
   "items": [
     {
+      "tag_name": "1.1.9-dev.24",
+      "name": "Echoes 1.1.9-dev.24",
+      "published_at": "2026-12-29T08:29:45Z",
+      "prerelease": true,
+      "body": "开发版 · f1c25d46062fdd34fbb38f86e79f885c9a1a9165\n\nfeat(settings): 将 Wi-Fi 和移动数据音质改为液态玻璃分段滑块\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 31262123,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 29560351,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 32758031,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "1.1.9-dev.23",
       "name": "Echoes 1.1.9-dev.23",
       "published_at": "2026-12-29T03:22:40Z",
@@ -274,39 +301,6 @@
         {
           "name": "app-release-unsigned.ipa",
           "size": 11099587,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 32692239,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "1.1.9-dev.13",
-      "name": "Echoes 1.1.9-dev.13",
-      "published_at": "2026-12-24T07:19:10Z",
-      "prerelease": true,
-      "body": "开发版 · cd45ef6c4407c01bca8d4b9d732218109f6768d8\n\nfix(ui): 优化播放器滑动切歌与玻璃转场，统一资料库和设置分组的按压效果\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 31130795,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 29461791,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 11090167,
           "content_type": "application/octet-stream",
           "state": "uploaded"
         },

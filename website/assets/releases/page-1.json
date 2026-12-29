@@ -20,6 +20,12 @@
           "state": "uploaded"
         },
         {
+          "name": "app-release-unsigned.ipa",
+          "size": 11145407,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
           "name": "app-x86_64-release.apk",
           "size": 32758031,
           "content_type": "application/vnd.android.package-archive",

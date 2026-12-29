@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "tag_name": "1.1.9-dev.23",
+      "name": "Echoes 1.1.9-dev.23",
+      "published_at": "2026-12-29T03:22:40Z",
+      "prerelease": true,
+      "body": "开发版 · 33a81a30259f57331bcfd3e33bc533fbf22ffbbe\n\nfix(android): 修复主界面重建后 MIUI 音乐控件无法暂停和切歌的问题\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 31262127,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 29560355,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 11143746,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 32758035,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "1.1.9-dev.22",
       "name": "Echoes 1.1.9-dev.22",
       "published_at": "2026-12-28T09:46:30Z",
@@ -280,39 +313,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 32692239,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "1.1.9-dev.9",
-      "name": "Echoes 1.1.9-dev.9",
-      "published_at": "2026-12-23T04:20:52Z",
-      "prerelease": true,
-      "body": "开发版 · 9bae222f9fb60d57f449d31a70686fa3f5f7c8d7\n\nfix(ui): 修复播放器开合空帧和专辑长按误跳，优化菜单及详情页转场\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 31065347,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 29412727,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 11073105,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 32692331,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

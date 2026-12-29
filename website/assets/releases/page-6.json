@@ -1,6 +1,33 @@
 {
   "items": [
     {
+      "tag_name": "v0.3.13",
+      "name": "v0.3.13",
+      "published_at": "2026-03-01T16:20:29Z",
+      "prerelease": false,
+      "body": "fix: 全屏播放器展开动画颜色跳变修复及状态栏智能色彩",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29073790,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27273714,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30635234,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "v0.3.12",
       "name": "v0.3.12",
       "published_at": "2026-02-28T11:32:59Z",
@@ -238,33 +265,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 29583508,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v0.3.3",
-      "name": "v0.3.3",
-      "published_at": "2026-02-14T17:27:39Z",
-      "prerelease": false,
-      "body": "fix: improve player lyrics sync and discover text contrast",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 27956148,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 26041388,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 29452060,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

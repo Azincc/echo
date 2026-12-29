@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "tag_name": "1.1.9-dev.4",
+      "name": "Echoes 1.1.9-dev.4",
+      "published_at": "2026-12-12T11:22:47Z",
+      "prerelease": true,
+      "body": "开发版 · c3b8575516ac3114b9b72625499868ee41f0abe1\n\nfeat: 按安装版本每天静默检查更新，在设置中提醒并支持忽略单个版本\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29550278,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27782970,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 10467103,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 31111722,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "1.1.9-dev.3",
       "name": "Echoes 1.1.9-dev.3",
       "published_at": "2026-12-12T11:07:23Z",
@@ -292,39 +325,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 30718390,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v1.0.5",
-      "name": "v1.0.5",
-      "published_at": "2026-07-30T12:14:18Z",
-      "prerelease": false,
-      "body": "fix: stabilize playlist and playback flows",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 28830941,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27096401,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 10059232,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30392385,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

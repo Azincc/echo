@@ -147,36 +147,53 @@ void main() {
     },
   );
 
-  testWidgets(
-    'queue exposes save and end-of-queue actions on a narrow phone',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 640);
-      addTearDown(tester.view.reset);
-      bool saved = false, stop = false;
-      await tester.pumpWidget(
-        buildSubject(
-          state: PlayerState(
-            currentSong: songs.first,
-            queue: songs,
-            currentIndex: 0,
-          ),
-          textScale: 2,
-          onSelect: (index) async {},
-          onClear: () async {},
-          onOpenSongActions: (_, _, _) async {},
-          onSave: () async => saved = true,
-          onStopAfterQueue: (value) => stop = value,
+  testWidgets('queue exposes save and end-of-queue actions on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    bool saved = false, stop = false;
+    Future<void> showQueue() => tester.pumpWidget(
+      buildSubject(
+        state: PlayerState(
+          currentSong: songs.first,
+          queue: songs,
+          currentIndex: 0,
+          stopAfterQueue: stop,
         ),
-      );
-      await tester.pump();
-      await tester.tap(find.bySemanticsLabel('保存队列到歌单'));
-      await tester.tap(find.bySemanticsLabel('播完队列停止'));
-      await tester.pump();
-      expect(saved && stop, isTrue);
-      expect(tester.takeException(), isNull);
-    },
-  );
+        textScale: 2,
+        onSelect: (index) async {},
+        onClear: () async {},
+        onOpenSongActions: (_, _, _) async {},
+        onSave: () async => saved = true,
+        onStopAfterQueue: (value) => stop = value,
+      ),
+    );
+    await showQueue();
+    await tester.pump();
+    final button = find.bySemanticsLabel('播完队列停止');
+    EchoPressable stopButton() => tester.widget(
+      find.byWidgetPredicate(
+        (w) => w is EchoPressable && w.semanticLabel == '播完队列停止',
+      ),
+    );
+    final colors = tester.element(button).echoColors;
+    expect(stopButton().decoration?.color, colors.raised);
+    expect(find.byIcon(AppIcons.radio), findsNothing);
+    await tester.tap(find.bySemanticsLabel('保存队列到歌单'));
+    await tester.tap(button);
+    await showQueue();
+    expect(saved && stop, isTrue);
+    expect(stopButton().toggled, isTrue);
+    expect(stopButton().decoration?.color, colors.accent);
+    expect(find.byIcon(AppIcons.radioSelected), findsNothing);
+    await tester.tap(button);
+    await showQueue();
+    expect(stop, isFalse);
+    expect(stopButton().decoration?.color, colors.raised);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('queue rows remain operable at 200% text', (tester) async {
     tester.view.devicePixelRatio = 1;

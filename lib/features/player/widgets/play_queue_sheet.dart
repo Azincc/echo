@@ -972,37 +972,43 @@ class _QueueActions extends StatelessWidget {
           ? () => unawaited(onSave!())
           : null,
     );
+    final stopActive = player.stopAfterQueue;
     final stop = EchoPressable(
       semanticLabel: '播完队列停止',
-      toggled: player.stopAfterQueue,
+      toggled: stopActive,
       feedbackAlignment: Alignment.center,
       borderRadius: context.echoRadii.pill,
-      onPressed: player.queue.isEmpty
+      decoration: BoxDecoration(
+        color: stopActive ? colors.accent : colors.raised,
+        border: stopActive
+            ? null
+            : Border.all(
+                color: MediaQuery.highContrastOf(context)
+                    ? colors.controlBoundary
+                    : colors.divider,
+              ),
+      ),
+      scaleOnPress: true,
+      enableHaptics: true,
+      haptic: EchoHaptic.selection,
+      onPressed: !canStop || player.queue.isEmpty
           ? null
-          : () {
-              EchoHaptics.play(context, EchoHaptic.selection);
-              onStopAfterQueue!(!player.stopAfterQueue);
-            },
-      child: ConstrainedBox(
+          : () => onStopAfterQueue!(!stopActive),
+      child: Container(
         constraints: BoxConstraints(
           minHeight: context.echoInteraction.buttonHeight,
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.sm),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                player.stopAfterQueue ? AppIcons.radioSelected : AppIcons.radio,
-                size: 19,
-                color: player.stopAfterQueue ? colors.accent : colors.muted,
-              ),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text('播完停止', style: context.echoTypography.label),
-              ),
-            ],
+        padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.md),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            '播完停止',
+            textAlign: TextAlign.center,
+            style: context.echoTypography.label.copyWith(
+              color: stopActive ? colors.onAccent : colors.ink,
+              fontWeight: stopActive ? FontWeight.w700 : FontWeight.w600,
+            ),
           ),
         ),
       ),

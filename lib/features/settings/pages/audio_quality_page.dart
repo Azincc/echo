@@ -87,43 +87,73 @@ class AudioQualityPage extends ConsumerWidget {
                 ],
               ),
               SizedBox(height: context.echoSpacing.xl),
-              EchoSettingsSection(
+              _QualitySlider(
                 title: settings.autoSwitch ? 'Wi-Fi 音质' : '全局音质',
-                description: settings.autoSwitch
-                    ? '连接 Wi-Fi 时优先保证音乐完整度。'
-                    : '此选择将用于所有网络。',
-                children: <Widget>[
-                  for (final quality in AudioQualityLevel.values)
-                    EchoChoiceRow(
-                      title: quality.displayName,
-                      description: _qualityDescription(quality),
-                      selected: settings.wifiQuality == quality,
-                      onPressed: () => notifier.setWifiQuality(quality),
-                      icon: AppIcons.quality,
-                    ),
-                ],
+                value: settings.wifiQuality,
+                onChanged: notifier.setWifiQuality,
               ),
               if (settings.autoSwitch) ...<Widget>[
                 SizedBox(height: context.echoSpacing.xl),
-                EchoSettingsSection(
+                _QualitySlider(
                   title: '移动数据音质',
-                  description: '在流量消耗、启动速度与听感之间选择。',
-                  children: <Widget>[
-                    for (final quality in AudioQualityLevel.values)
-                      EchoChoiceRow(
-                        title: quality.displayName,
-                        description: _qualityDescription(quality),
-                        selected: settings.mobileQuality == quality,
-                        onPressed: () => notifier.setMobileQuality(quality),
-                        icon: AppIcons.signal,
-                      ),
-                  ],
+                  value: settings.mobileQuality,
+                  onChanged: notifier.setMobileQuality,
                 ),
               ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _QualitySlider extends StatelessWidget {
+  const _QualitySlider({
+    required this.title,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final AudioQualityLevel value;
+  final ValueChanged<AudioQualityLevel> onChanged;
+
+  static const _options = [
+    (AudioQualityLevel.dataSaver, '省流'),
+    (AudioQualityLevel.standard, '标准'),
+    (AudioQualityLevel.high, '高品质'),
+    (AudioQualityLevel.original, '原始'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final rate = value.maxBitRate;
+    final description = _qualityDescription(value);
+    return EchoSettingsSection(
+      title: title,
+      children: [
+        EchoSegments(
+          labels: [for (final (_, label) in _options) label],
+          semanticLabels: [
+            for (final (quality, _) in _options)
+              '$title，${quality.displayName}',
+          ],
+          selected: _options.indexWhere((option) => option.$1 == value),
+          onSelected: (index) {
+            EchoHaptics.play(context, EchoHaptic.selection);
+            onChanged(_options[index].$1);
+          },
+        ),
+        SizedBox(height: context.echoSpacing.xs),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: context.echoSpacing.xs),
+          child: Text(
+            rate == null ? description : '$rate kbps · $description',
+            style: context.echoTypography.metadata,
+          ),
+        ),
+      ],
     );
   }
 }

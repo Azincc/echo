@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_icons.dart';
 import '../../utils/logger.dart';
 import '../echo_context.dart';
+import '../media/echo_media_color_scope.dart';
 import '../tokens/echo_spacing.dart';
 import 'echo_icon_button.dart';
 import 'echo_icon.dart';
@@ -279,7 +280,10 @@ class EchoActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final enabled = onPressed != null;
-    final accent = destructive ? colors.error : colors.accent;
+    final mediaScoped = EchoMediaColorScope.maybeColorsOf(context) != null;
+    final glyphTone = destructive
+        ? colors.error
+        : (selected || mediaScoped ? colors.accent : colors.ink);
     final foreground = enabled
         ? (destructive ? colors.error : colors.ink)
         : colors.onDisabled;
@@ -326,7 +330,8 @@ class EchoActionRow extends StatelessWidget {
                   child: EchoIcon(
                     icon,
                     size: 22,
-                    color: iconColor ?? (enabled ? accent : colors.onDisabled),
+                    color:
+                        iconColor ?? (enabled ? glyphTone : colors.onDisabled),
                   ),
                 ),
               ),

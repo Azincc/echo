@@ -292,8 +292,8 @@ class EchoSongRow extends StatelessWidget {
                   child: isCurrent
                       ? _CurrentPlayingBadge(
                           isPlaying: isPlaying,
-                          background: context.echoColors.accent,
-                          foreground: context.echoColors.onAccent,
+                          background: context.echoColors.primaryFill,
+                          foreground: context.echoColors.onPrimaryFill,
                         )
                       : null,
                 ),

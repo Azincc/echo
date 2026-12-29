@@ -647,7 +647,10 @@ class _SongOptionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final enabled = onPressed != null || onLongPress != null;
-    final accent = destructive ? colors.error : colors.accent;
+    final mediaScoped = EchoMediaColorScope.maybeColorsOf(context) != null;
+    final glyphTone = destructive
+        ? colors.error
+        : (selected || mediaScoped ? colors.accent : colors.ink);
     final foreground = enabled
         ? destructive
               ? colors.error
@@ -686,7 +689,7 @@ class _SongOptionRow extends StatelessWidget {
                   child: Icon(
                     icon,
                     size: 22,
-                    color: enabled ? accent : colors.onDisabled,
+                    color: enabled ? glyphTone : colors.onDisabled,
                   ),
                 ),
               ),

@@ -532,7 +532,7 @@ class EchoMetricBlock extends StatelessWidget {
               SizedBox.square(
                 dimension: context.echoInteraction.minimumTouchTarget,
                 child: Center(
-                  child: Icon(icon, size: 22, color: context.echoColors.accent),
+                  child: Icon(icon, size: 22, color: context.echoColors.ink),
                 ),
               ),
               SizedBox(width: context.echoSpacing.sm),

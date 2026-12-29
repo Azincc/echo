@@ -605,4 +605,104 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'color theme picker orders celadon, crystal, cobalt, quartz with celadon default and persists',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: Consumer(
+            builder: (context, ref, _) {
+              final settings = ref.watch(themeSettingsProvider);
+              return MaterialApp(
+                theme: AppTheme.light(appearance: settings.appearance),
+                darkTheme: AppTheme.dark(
+                  oled: settings.oled,
+                  appearance: settings.appearance,
+                ),
+                themeMode: ThemeMode.dark,
+                home: const ThemeSettingsPage(),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Default is celadon (雾霭青玉), ordered 2 -> 1 -> 3 -> 4.
+      expect(
+        (await LocalStorage.getAppearanceSettings()).colorTheme,
+        EchoColorTheme.celadon,
+      );
+      final celadonRect = tester.getRect(
+        find.byKey(const ValueKey<String>('color-theme-celadon')),
+      );
+      final crystalRect = tester.getRect(
+        find.byKey(const ValueKey<String>('color-theme-crystal')),
+      );
+      final cobaltRect = tester.getRect(
+        find.byKey(const ValueKey<String>('color-theme-cobalt')),
+      );
+      final quartzRect = tester.getRect(
+        find.byKey(const ValueKey<String>('color-theme-quartz')),
+      );
+      expect(celadonRect.left, lessThan(crystalRect.left));
+      expect(celadonRect.top, lessThan(cobaltRect.top));
+      expect(cobaltRect.left, lessThan(quartzRect.left));
+
+      // Select crystal, cobalt, quartz and verify persistence + live theme swap.
+      for (final theme in <EchoColorTheme>[
+        EchoColorTheme.crystal,
+        EchoColorTheme.cobalt,
+        EchoColorTheme.quartz,
+      ]) {
+        await tester.tap(
+          find.byKey(ValueKey<String>('color-theme-${theme.name}')),
+        );
+        await tester.pumpAndSettle();
+        expect((await LocalStorage.getAppearanceSettings()).colorTheme, theme);
+        final liveColors = tester
+            .element(find.byType(ThemeSettingsPage))
+            .echoColors;
+        expect(liveColors, EchoColors.dark(theme: theme));
+      }
+
+      // Resetting appearance restores celadon default while preserving mode.
+      final resetButton = find.text('恢复默认外观');
+      await tester.scrollUntilVisible(
+        resetButton,
+        320,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(resetButton);
+      await tester.pumpAndSettle();
+      expect(
+        (await LocalStorage.getAppearanceSettings()).colorTheme,
+        EchoColorTheme.celadon,
+      );
+
+      // 200% text scale renders grouped choice rows cleanly without overflow.
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.dark(),
+            home: const MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(2.0)),
+              child: ThemeSettingsPage(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('雾霭青玉（默认）'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -25,6 +25,9 @@ class ThemeSettingsNotifier extends StateNotifier<AppearanceSettings> {
   Future<void> setThemeMode(ThemeMode value) =>
       _save((current) => current.copyWith(mode: value));
 
+  Future<void> setColorTheme(EchoColorTheme value) =>
+      _save((current) => current.copyWith(colorTheme: value));
+
   Future<void> setOled(bool value) =>
       _save((current) => current.copyWith(oled: value));
 

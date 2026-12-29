@@ -237,8 +237,8 @@ class _DownloadRow extends StatelessWidget {
                 ),
                 if (count > 0)
                   Badge(
-                    backgroundColor: colors.accent,
-                    textColor: colors.onAccent,
+                    backgroundColor: colors.primaryFill,
+                    textColor: colors.onPrimaryFill,
                     label: Text(count > 99 ? '99+' : '$count'),
                   )
                 else
@@ -263,8 +263,9 @@ class _DownloadRow extends StatelessWidget {
                   maxWidth: constraints.maxWidth * 0.34,
                 ),
                 decoration: BoxDecoration(
-                  color: context.echoColors.accent,
+                  color: context.echoColors.ink.withValues(alpha: 0.08),
                   borderRadius: context.echoRadii.pill,
+                  border: Border.all(color: context.echoColors.divider),
                 ),
                 child: Padding(
                   padding: EdgeInsets.symmetric(
@@ -275,7 +276,7 @@ class _DownloadRow extends StatelessWidget {
                     '$count 项进行中',
                     textAlign: TextAlign.center,
                     style: context.echoTypography.label.copyWith(
-                      color: context.echoColors.onAccent,
+                      color: context.echoColors.ink,
                     ),
                   ),
                 ),

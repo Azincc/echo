@@ -11,16 +11,39 @@ import 'package:flutter/material.dart';
 /// One theme for the app. Only darkness, density and interaction preferences vary.
 abstract final class AppTheme {
   static ThemeData light({
+    EchoColorTheme? colorTheme,
     EchoDensity density = EchoDensity.standard,
     EchoAppearance appearance = EchoAppearance.standard,
-  }) => _build(Brightness.light, EchoColors.light(), density, appearance);
+  }) {
+    final resolvedTheme = colorTheme ?? appearance.colorTheme;
+    final resolvedAppearance = appearance.colorTheme == resolvedTheme
+        ? appearance
+        : appearance.copyWith(colorTheme: resolvedTheme);
+    return _build(
+      Brightness.light,
+      EchoColors.light(theme: resolvedTheme),
+      density,
+      resolvedAppearance,
+    );
+  }
 
   static ThemeData dark({
     bool oled = false,
+    EchoColorTheme? colorTheme,
     EchoDensity density = EchoDensity.standard,
     EchoAppearance appearance = EchoAppearance.standard,
-  }) =>
-      _build(Brightness.dark, EchoColors.dark(oled: oled), density, appearance);
+  }) {
+    final resolvedTheme = colorTheme ?? appearance.colorTheme;
+    final resolvedAppearance = appearance.colorTheme == resolvedTheme
+        ? appearance
+        : appearance.copyWith(colorTheme: resolvedTheme);
+    return _build(
+      Brightness.dark,
+      EchoColors.dark(theme: resolvedTheme, oled: oled),
+      density,
+      resolvedAppearance,
+    );
+  }
 
   static ThemeData _build(
     Brightness brightness,

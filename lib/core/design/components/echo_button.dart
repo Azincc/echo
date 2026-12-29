@@ -90,7 +90,7 @@ class EchoButton extends StatelessWidget {
     final enabled = onPressed != null;
     final background = enabled
         ? switch (variant) {
-            EchoButtonVariant.primary => colors.accent,
+            EchoButtonVariant.primary => colors.primaryFill,
             EchoButtonVariant.secondary => colors.raised,
             EchoButtonVariant.ghost => Colors.transparent,
             EchoButtonVariant.destructive => colors.error,
@@ -103,7 +103,7 @@ class EchoButton extends StatelessWidget {
           };
     final foreground = enabled
         ? switch (variant) {
-            EchoButtonVariant.primary => colors.onAccent,
+            EchoButtonVariant.primary => colors.onPrimaryFill,
             EchoButtonVariant.secondary => colors.ink,
             EchoButtonVariant.ghost => colors.ink,
             EchoButtonVariant.destructive => colors.onError,
@@ -159,12 +159,20 @@ class EchoButton extends StatelessWidget {
         !MediaQuery.accessibleNavigationOf(context)) {
       // The canvas or sheet already supplies the background. Vibrancy keeps
       // the spring, specular edge and glow without reading it a second time.
+      final primary = variant == EchoButtonVariant.primary;
       final secondary = variant == EchoButtonVariant.secondary;
       final staticGlass = quality == GlassQuality.minimal;
+      final glassAlpha = staticGlass
+          ? .94
+          : secondary
+          ? .58
+          : primary
+          ? colors.primaryGlassAlpha
+          : .84;
       final settings = EchoGlass.material(background, quality: quality)
           .copyWith(
             bodyMode: GlassBodyMode.clear,
-            glassColor: background.withValues(alpha: secondary ? .58 : .97),
+            glassColor: background.withValues(alpha: glassAlpha),
           );
       return InheritedLiquidGlass(
         settings: settings,

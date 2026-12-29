@@ -20,28 +20,58 @@ void main() {
     });
 
     test('brand, text and secondary labels stay readable on each canvas', () {
-      for (final (colors, minimum) in [
-        (EchoColors.light(), 4.5),
-        (EchoColors.dark(), 6.0),
-        (EchoColors.dark(oled: true), 6.0),
-      ]) {
-        expect(
-          EchoColors.contrastRatio(colors.onAccent, colors.accent),
-          greaterThanOrEqualTo(4.5),
-        );
-        for (final background in [
-          colors.canvas,
-          colors.surface,
-          colors.raised,
+      expect(EchoColorTheme.values, const <EchoColorTheme>[
+        EchoColorTheme.celadon,
+        EchoColorTheme.crystal,
+        EchoColorTheme.cobalt,
+        EchoColorTheme.quartz,
+      ]);
+      expect(EchoAppearance.standard.colorTheme, EchoColorTheme.celadon);
+
+      for (final theme in EchoColorTheme.values) {
+        for (final (colors, minimum) in [
+          (EchoColors.light(theme: theme), 4.5),
+          (EchoColors.dark(theme: theme), 6.0),
+          (EchoColors.dark(theme: theme, oled: true), 6.0),
         ]) {
           expect(
-            EchoColors.contrastRatio(colors.accent, background),
-            greaterThanOrEqualTo(minimum),
+            EchoColors.contrastRatio(colors.onAccent, colors.accent),
+            greaterThanOrEqualTo(4.5),
+            reason: '$theme onAccent vs accent',
           );
-          for (final ink in [colors.ink, colors.muted]) {
+          expect(
+            EchoColors.contrastRatio(colors.onPrimaryFill, colors.primaryFill),
+            greaterThanOrEqualTo(4.5),
+            reason: '$theme onPrimaryFill vs primaryFill',
+          );
+          expect(colors.primaryGlassAlpha, greaterThanOrEqualTo(0.60));
+          expect(colors.primaryGlassAlpha, lessThanOrEqualTo(0.90));
+          for (final background in [
+            colors.canvas,
+            colors.surface,
+            colors.raised,
+          ]) {
             expect(
-              EchoColors.contrastRatio(ink, background),
-              greaterThanOrEqualTo(4.5),
+              EchoColors.contrastRatio(colors.accent, background),
+              greaterThanOrEqualTo(minimum),
+              reason: '$theme accent vs $background',
+            );
+            for (final ink in [
+              colors.ink,
+              colors.muted,
+              colors.error,
+              colors.warning,
+            ]) {
+              expect(
+                EchoColors.contrastRatio(ink, background),
+                greaterThanOrEqualTo(4.5),
+                reason: '$theme ink $ink vs $background',
+              );
+            }
+            expect(
+              EchoColors.contrastRatio(colors.controlBoundary, background),
+              greaterThanOrEqualTo(3.0),
+              reason: '$theme controlBoundary vs $background',
             );
           }
         }
@@ -210,15 +240,25 @@ void main() {
 
   group('AppTheme bridge', () {
     test('registers every Echo ThemeExtension in both modes', () {
-      for (final theme in <ThemeData>[AppTheme.light(), AppTheme.dark()]) {
-        expect(theme.extension<EchoColors>(), isNotNull);
-        expect(theme.extension<EchoTypography>(), isNotNull);
-        expect(theme.extension<EchoSpacing>(), isNotNull);
-        expect(theme.extension<EchoRadii>(), isNotNull);
-        expect(theme.extension<EchoMotion>(), isNotNull);
-        expect(theme.extension<EchoInteraction>(), isNotNull);
-        expect(theme.extension<EchoBreakpoints>(), isNotNull);
-        expect(theme.splashFactory, NoSplash.splashFactory);
+      for (final colorTheme in EchoColorTheme.values) {
+        final appearance = EchoAppearance(
+          songRowStyle: EchoSongRowStyle.standard,
+          colorTheme: colorTheme,
+        );
+        for (final theme in <ThemeData>[
+          AppTheme.light(appearance: appearance),
+          AppTheme.dark(appearance: appearance),
+        ]) {
+          expect(theme.extension<EchoColors>(), isNotNull);
+          expect(theme.extension<EchoAppearance>()?.colorTheme, colorTheme);
+          expect(theme.extension<EchoTypography>(), isNotNull);
+          expect(theme.extension<EchoSpacing>(), isNotNull);
+          expect(theme.extension<EchoRadii>(), isNotNull);
+          expect(theme.extension<EchoMotion>(), isNotNull);
+          expect(theme.extension<EchoInteraction>(), isNotNull);
+          expect(theme.extension<EchoBreakpoints>(), isNotNull);
+          expect(theme.splashFactory, NoSplash.splashFactory);
+        }
       }
     });
 

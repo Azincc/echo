@@ -518,7 +518,7 @@ class _RankedRow extends StatelessWidget {
                         child: Center(
                           child: Icon(
                             icon ?? AppIcons.music,
-                            color: context.echoColors.accent,
+                            color: context.echoColors.muted,
                           ),
                         ),
                       ),
@@ -548,7 +548,7 @@ class _RankedRow extends StatelessWidget {
                 Text(
                   value,
                   style: context.echoTypography.label.copyWith(
-                    color: context.echoColors.accent,
+                    color: context.echoColors.ink,
                     fontFeatures: const <FontFeature>[
                       FontFeature.tabularFigures(),
                     ],
@@ -569,7 +569,7 @@ class _RankedRow extends StatelessWidget {
                 Text(
                   value,
                   style: context.echoTypography.label.copyWith(
-                    color: context.echoColors.accent,
+                    color: context.echoColors.ink,
                     fontFeatures: const <FontFeature>[
                       FontFeature.tabularFigures(),
                     ],

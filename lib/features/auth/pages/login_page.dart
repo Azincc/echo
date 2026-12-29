@@ -1240,7 +1240,7 @@ class _ConnectHeroHeader extends StatelessWidget {
     final emblemSize = expandedStage ? 64.0 : 48.0;
     final emblemRadius = expandedStage ? 20.0 : 15.0;
     final emblemBase = Color.alphaBlend(
-      colors.accent.withValues(alpha: dark ? 0.22 : 0.12),
+      colors.ink.withValues(alpha: dark ? 0.08 : 0.045),
       colors.surface,
     );
 
@@ -1371,13 +1371,15 @@ class _GlassQuickPill extends StatelessWidget {
     final solid = EchoGlass.qualityOf(context) == null;
 
     final baseColor = selected
-        ? Color.alphaBlend(
-            colors.accent.withValues(alpha: dark ? 0.26 : 0.14),
-            colors.surface,
-          )
+        ? (dark
+              ? Color.alphaBlend(
+                  Colors.white.withValues(alpha: 0.14),
+                  colors.surface,
+                )
+              : colors.surface)
         : accented
         ? Color.alphaBlend(
-            colors.accent.withValues(alpha: dark ? 0.14 : 0.08),
+            colors.ink.withValues(alpha: dark ? 0.06 : 0.03),
             colors.raised,
           )
         : colors.raised;
@@ -1615,7 +1617,6 @@ class _GuideItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.echoColors;
     final spacing = context.echoSpacing;
-    final dark = Theme.of(context).brightness == Brightness.dark;
 
     return Padding(
       padding: EdgeInsets.only(bottom: isLast ? 0 : spacing.md),
@@ -1624,12 +1625,12 @@ class _GuideItem extends StatelessWidget {
         children: <Widget>[
           DecoratedBox(
             decoration: BoxDecoration(
-              color: colors.accent.withValues(alpha: dark ? 0.18 : 0.10),
+              color: colors.raised,
               borderRadius: context.echoRadii.control,
             ),
             child: SizedBox.square(
               dimension: 40,
-              child: Center(child: Icon(icon, size: 20, color: colors.accent)),
+              child: Center(child: Icon(icon, size: 20, color: colors.ink)),
             ),
           ),
           SizedBox(width: spacing.sm),

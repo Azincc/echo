@@ -158,6 +158,9 @@ EchoColors _mediaColors(
   return parent.copyWith(
     accent: visuals.controlAccent,
     onAccent: onAccent,
+    primaryFill: visuals.controlAccent,
+    onPrimaryFill: onAccent,
+    primaryGlassAlpha: 0.78,
     contentTint: visuals.controlAccent,
     onContentTint: onAccent,
     canvas: canvas,

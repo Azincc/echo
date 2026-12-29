@@ -79,9 +79,7 @@ class _AudioCacheSection extends ConsumerWidget {
                         children: <Widget>[
                           DecoratedBox(
                             decoration: BoxDecoration(
-                              color: context.echoColors.accent.withValues(
-                                alpha: 0.12,
-                              ),
+                              color: context.echoColors.raised,
                               borderRadius: context.echoRadii.control,
                             ),
                             child: SizedBox.square(
@@ -90,7 +88,7 @@ class _AudioCacheSection extends ConsumerWidget {
                                 child: Icon(
                                   AppIcons.music,
                                   size: 20,
-                                  color: context.echoColors.accent,
+                                  color: context.echoColors.ink,
                                 ),
                               ),
                             ),
@@ -412,7 +410,7 @@ class _CacheResourceRow extends StatelessWidget {
         children: <Widget>[
           SizedBox.square(
             dimension: 40,
-            child: Center(child: Icon(icon, size: 22, color: colors.accent)),
+            child: Center(child: Icon(icon, size: 22, color: colors.ink)),
           ),
           SizedBox(width: spacing.sm),
           Expanded(

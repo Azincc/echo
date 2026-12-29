@@ -735,7 +735,7 @@ class _LibraryDestinationRow extends StatelessWidget {
             SizedBox.square(
               dimension: context.echoInteraction.minimumTouchTarget,
               child: Center(
-                child: Icon(icon, size: 24, color: context.echoColors.accent),
+                child: Icon(icon, size: 24, color: context.echoColors.ink),
               ),
             ),
             SizedBox(width: context.echoSpacing.sm),

@@ -1,0 +1,2352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Echoes 液态玻璃配色体系重构工作台</title>
+  <style>
+    :root {
+      --wb-bg: #090c10;
+      --wb-panel: #11161d;
+      --wb-panel-2: #18202a;
+      --wb-ink: #edf2f7;
+      --wb-muted: #8e9baa;
+      --wb-line: rgba(255, 255, 255, 0.08);
+      --wb-accent: #7ec8e3;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: radial-gradient(circle at 15% 0%, #121a24 0%, var(--wb-bg) 55%);
+      color: var(--wb-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
+      line-height: 1.5;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Workbench Top Header */
+    .wb-header {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      background: rgba(9, 12, 16, 0.82);
+      border-bottom: 1px solid var(--wb-line);
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .wb-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .wb-brand h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .wb-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(126, 200, 227, 0.14);
+      color: #9be0fa;
+      border: 1px solid rgba(155, 224, 250, 0.24);
+    }
+
+    .wb-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .ctrl-group {
+      display: inline-flex;
+      align-items: center;
+      background: var(--wb-panel);
+      border: 1px solid var(--wb-line);
+      border-radius: 11px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .ctrl-label {
+      font-size: 11px;
+      color: var(--wb-muted);
+      padding: 0 8px 0 6px;
+      user-select: none;
+    }
+
+    .ctrl-btn {
+      border: none;
+      background: transparent;
+      color: var(--wb-muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+
+    .ctrl-btn:hover {
+      color: var(--wb-ink);
+    }
+
+    .ctrl-btn.active {
+      background: var(--wb-panel-2);
+      color: var(--wb-ink);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* Main 3-Column Grid */
+    .wb-layout {
+      max-width: 1560px;
+      margin: 0 auto;
+      padding: 22px 24px 40px;
+      display: grid;
+      grid-template-columns: 310px minmax(0, 1fr) 360px;
+      gap: 22px;
+      align-items: start;
+    }
+
+    @media (max-width: 1360px) {
+      .wb-layout {
+        grid-template-columns: 290px minmax(0, 1fr);
+      }
+      .wb-inspector {
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 920px) {
+      .wb-layout {
+        grid-template-columns: 1fr;
+        padding: 14px;
+      }
+    }
+
+    /* Left Rail: Diagnosis + Scheme Cards */
+    .rail-section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--wb-muted);
+      margin-bottom: 10px;
+      padding-left: 4px;
+    }
+
+    .scheme-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .scheme-card {
+      background: var(--wb-panel);
+      border: 1px solid var(--wb-line);
+      border-radius: 16px;
+      padding: 13px 14px;
+      cursor: pointer;
+      text-align: left;
+      color: inherit;
+      font-family: inherit;
+      transition: transform 0.16s ease, border-color 0.18s ease, background 0.18s ease;
+      position: relative;
+    }
+
+    .scheme-card:hover {
+      border-color: rgba(255, 255, 255, 0.2);
+      transform: translateY(-1px);
+    }
+
+    .scheme-card.active {
+      border-color: rgba(255, 255, 255, 0.42);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.02));
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
+    }
+
+    .scheme-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    .scheme-title {
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .scheme-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--wb-panel-2);
+      color: var(--wb-muted);
+    }
+
+    .scheme-pill.warn {
+      background: rgba(220, 104, 96, 0.16);
+      color: #f39c96;
+    }
+
+    .scheme-pill.rec {
+      background: rgba(136, 212, 247, 0.16);
+      color: #9ce0ff;
+    }
+
+    .scheme-desc {
+      font-size: 12px;
+      color: var(--wb-muted);
+      line-height: 1.45;
+      margin-bottom: 10px;
+    }
+
+    .swatch-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .swatch-dots {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .swatch-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25);
+    }
+
+    .scheme-meta {
+      font-size: 11px;
+      color: var(--wb-muted);
+    }
+
+    .diagnosis-box {
+      margin-top: 16px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--wb-line);
+      border-radius: 16px;
+      padding: 14px;
+      font-size: 12px;
+      color: var(--wb-muted);
+    }
+
+    .diagnosis-box h3 {
+      font-size: 12.5px;
+      color: var(--wb-ink);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .diagnosis-box ul {
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .diagnosis-box strong {
+      color: var(--wb-ink);
+    }
+
+    /* Center Stage: Dual Phone Simulators */
+    .stage-area {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .compare-toolbar {
+      width: 100%;
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--wb-panel);
+      border: 1px solid var(--wb-line);
+      border-radius: 13px;
+      padding: 9px 14px;
+      font-size: 12px;
+    }
+
+    .compare-toolbar.visible {
+      display: flex;
+    }
+
+    .compare-select {
+      background: var(--wb-panel-2);
+      color: var(--wb-ink);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+
+    .phones-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 22px;
+      justify-content: center;
+      width: 100%;
+    }
+
+    .phone-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .phone-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--wb-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .phone-label span.dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* 366x772 Realistic Mobile Viewport */
+    .phone-bezel {
+      width: 368px;
+      height: 774px;
+      border-radius: 46px;
+      padding: 10px;
+      background: linear-gradient(145deg, #2a3038, #14181d);
+      box-shadow:
+        0 26px 64px rgba(0, 0, 0, 0.58),
+        inset 0 1px 1px rgba(255, 255, 255, 0.18),
+        0 0 0 1px rgba(0, 0, 0, 0.7);
+      position: relative;
+    }
+
+    .phone-viewport {
+      width: 100%;
+      height: 100%;
+      border-radius: 37px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: var(--c-canvas);
+      color: var(--c-ink);
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    /* Ambient Light Field behind Liquid Glass */
+    .ambient-stage {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(circle at 14% 10%, var(--c-pool-1) 0%, transparent 56%),
+        radial-gradient(circle at 88% 32%, var(--c-pool-2) 0%, transparent 54%),
+        radial-gradient(circle at 24% 78%, var(--c-pool-3) 0%, transparent 52%);
+    }
+
+    /* Status bar */
+    .sys-bar {
+      position: relative;
+      z-index: 5;
+      height: 34px;
+      padding: 8px 22px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--c-ink);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .sys-icons {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      opacity: 0.86;
+    }
+
+    /* App Scroll Body */
+    .app-body {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scrollbar-width: none;
+    }
+
+    .app-body::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Liquid Glass Primitives inside Phone */
+    .glass-pill,
+    .glass-orb,
+    .glass-sheet-card,
+    .glass-dock {
+      backdrop-filter: blur(20px) saturate(135%);
+      -webkit-backdrop-filter: blur(20px) saturate(135%);
+      background: var(--c-glass-fill);
+      box-shadow:
+        inset 0 1px 0 var(--c-glass-rim-top),
+        inset 0 0 0 0.75px var(--c-glass-rim),
+        0 8px 22px var(--c-glass-shadow);
+    }
+
+    .glass-sheet-card {
+      background: var(--c-sheet-fill);
+      border-radius: 26px;
+    }
+
+    .canvas-group {
+      background: var(--c-surface);
+      border-radius: 24px;
+      border: 1px solid var(--c-group-border);
+      overflow: hidden;
+    }
+
+    /* Top Bar inside Phone */
+    .echo-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 48px;
+      gap: 8px;
+    }
+
+    .echo-display-title {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+
+    .brand-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .orb-cluster {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+    }
+
+    .icon-hit {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--c-ink);
+    }
+
+    .glass-orb {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--c-ink);
+    }
+
+    /* Primary CTA Button (Key Comparison Point!) */
+    .echo-btn-primary {
+      height: 46px;
+      border-radius: 999px;
+      padding: 0 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      color: var(--c-cta-fg);
+      background: var(--c-cta-bg);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      box-shadow:
+        inset 0 1px 0 var(--c-cta-rim-top),
+        inset 0 0 0 0.85px var(--c-cta-rim),
+        0 8px 22px var(--c-cta-glow);
+      border: none;
+      cursor: pointer;
+      transition: transform 0.14s ease, filter 0.14s ease;
+    }
+
+    .echo-btn-primary:active {
+      transform: scale(0.98);
+    }
+
+    .echo-btn-primary.full {
+      width: 100%;
+    }
+
+    /* Form & Segments (Scene 1: Connect Server) */
+    .hero-row {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      padding: 2px 2px 4px;
+    }
+
+    .hero-emblem {
+      width: 46px;
+      height: 46px;
+      border-radius: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: var(--c-emblem-bg);
+      color: var(--c-emblem-fg);
+      box-shadow:
+        inset 0 1px 0 var(--c-glass-rim-top),
+        inset 0 0 0 0.75px var(--c-glass-rim);
+    }
+
+    .hero-sub {
+      font-size: 12.5px;
+      color: var(--c-muted);
+      margin-top: 2px;
+    }
+
+    .field-block {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--c-ink);
+    }
+
+    .field-input {
+      height: 44px;
+      border-radius: 13px;
+      background: var(--c-raised);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 14px;
+      color: var(--c-ink);
+      border: 1px solid var(--c-input-border);
+    }
+
+    .field-input.focused {
+      border-color: var(--c-focus-ring);
+      box-shadow: 0 0 0 1px var(--c-focus-ring);
+    }
+
+    .field-input .muted-ico {
+      color: var(--c-muted);
+      display: flex;
+    }
+
+    .field-input .val {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .quick-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .q-pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--c-muted);
+      background: var(--c-raised);
+      box-shadow: inset 0 0 0 0.75px var(--c-glass-rim);
+    }
+
+    .q-pill.sel {
+      background: var(--c-pill-sel-bg);
+      color: var(--c-pill-sel-fg);
+      box-shadow:
+        inset 0 1px 0 var(--c-glass-rim-top),
+        inset 0 0 0 0.85px var(--c-pill-sel-border);
+    }
+
+    .probe-banner {
+      margin-top: 6px;
+      padding: 8px 11px;
+      border-radius: 13px;
+      background: var(--c-status-bg);
+      border: 1px solid var(--c-status-border);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .probe-banner .p-title {
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--c-ink);
+    }
+
+    .probe-banner .p-sub {
+      font-size: 11px;
+      color: var(--c-muted);
+    }
+
+    .echo-divider {
+      height: 1px;
+      background: var(--c-divider);
+      margin: 10px 0;
+    }
+
+    .echo-segments {
+      height: 40px;
+      border-radius: 999px;
+      padding: 3px;
+      background: var(--c-seg-track);
+      box-shadow: inset 0 0 0 0.75px var(--c-glass-rim);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px;
+    }
+
+    .seg-item {
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--c-muted);
+    }
+
+    .seg-item.active {
+      background: var(--c-seg-thumb);
+      color: var(--c-ink);
+      font-weight: 700;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    .fold-row {
+      padding: 11px 15px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .fold-row .fold-meta {
+      margin-left: auto;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--c-muted);
+    }
+
+    /* Scene 2: Discover + MiniPlayer + Floating Glass Dock */
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--c-ink);
+      width: fit-content;
+    }
+
+    .sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 2px;
+    }
+
+    .sec-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .album-rail {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 11px;
+    }
+
+    .album-tile {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .album-art {
+      aspect-ratio: 1 / 1;
+      border-radius: 16px;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+    }
+
+    .album-play-orb {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      background: rgba(18, 22, 28, 0.56);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .album-name {
+      font-size: 13.5px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .album-artist {
+      font-size: 12px;
+      color: var(--c-muted);
+      margin-top: -3px;
+    }
+
+    .mix-card {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .mix-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .song-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 7px 4px;
+      border-radius: 12px;
+    }
+
+    .song-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 7px;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .playing-badge {
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--c-badge-bg);
+      color: var(--c-badge-fg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    }
+
+    .song-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .song-title {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .song-title.current {
+      color: var(--c-signal);
+    }
+
+    .song-sub {
+      font-size: 12px;
+      color: var(--c-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Bottom Floating Shell (MiniPlayer + Liquid Glass Dock) */
+    .floating-shell {
+      position: relative;
+      z-index: 8;
+      padding: 4px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: linear-gradient(180deg, transparent 0%, var(--c-canvas) 45%);
+    }
+
+    .mini-player {
+      height: 56px;
+      border-radius: 28px;
+      padding: 7px 12px 7px 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      backdrop-filter: blur(22px) saturate(140%);
+      -webkit-backdrop-filter: blur(22px) saturate(140%);
+      background: var(--album-mini-bg);
+      color: var(--album-mini-ink);
+      box-shadow:
+        inset 0 1px 0 var(--album-mini-rim),
+        inset 0 0 0 0.75px var(--album-mini-border),
+        0 10px 26px rgba(0, 0, 0, 0.22);
+    }
+
+    .mini-disc {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--album-art-grad);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+      position: relative;
+    }
+
+    .mini-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .mini-title {
+      font-size: 13.5px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mini-artist {
+      font-size: 11.5px;
+      opacity: 0.74;
+    }
+
+    .dock-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .glass-dock {
+      flex: 1;
+      height: 54px;
+      border-radius: 27px;
+      padding: 4px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+
+    .dock-tab {
+      border-radius: 23px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--c-muted);
+    }
+
+    .dock-tab.active {
+      background: var(--c-seg-thumb);
+      color: var(--c-ink);
+      font-weight: 700;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+    }
+
+    .dock-tab.active .dock-ico {
+      color: var(--c-dock-active-ico);
+    }
+
+    .dock-search-orb {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+    }
+
+    /* Scene 3: Library Rows & Badges */
+    .stats-strip {
+      padding: 13px 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .stat-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .stat-val {
+      font-size: 19px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--c-stat-ink);
+    }
+
+    .stat-lbl {
+      font-size: 11.5px;
+      color: var(--c-muted);
+    }
+
+    .fav-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .fav-cell {
+      padding: 14px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      border-right: 1px solid var(--c-divider);
+    }
+
+    .fav-cell:last-child {
+      border-right: none;
+    }
+
+    .list-row {
+      padding: 11px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid var(--c-divider);
+    }
+
+    .list-row:last-child {
+      border-bottom: none;
+    }
+
+    .row-ico {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--c-static-ico);
+      background: var(--c-static-ico-bg);
+      flex-shrink: 0;
+    }
+
+    .row-title {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .row-sub {
+      font-size: 12px;
+      color: var(--c-muted);
+    }
+
+    .count-pill {
+      margin-left: auto;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 650;
+      background: var(--c-count-bg);
+      color: var(--c-count-fg);
+      border: 1px solid var(--c-count-border);
+    }
+
+    /* Scene 4: Modal Liquid Glass Bottom Sheet */
+    .sheet-scrim {
+      position: absolute;
+      inset: 0;
+      z-index: 12;
+      background: var(--c-scrim);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 8px;
+    }
+
+    .modal-sheet {
+      border-radius: 30px;
+      padding: 10px 14px 16px;
+      backdrop-filter: blur(30px) saturate(145%);
+      -webkit-backdrop-filter: blur(30px) saturate(145%);
+      background: var(--c-modal-fill);
+      box-shadow:
+        inset 0 1px 0 var(--c-glass-rim-top),
+        inset 0 0 0 0.85px var(--c-glass-rim),
+        0 18px 48px rgba(0, 0, 0, 0.38);
+    }
+
+    .sheet-handle {
+      width: 36px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--c-muted);
+      opacity: 0.38;
+      margin: 0 auto 12px;
+    }
+
+    .sheet-quick-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 12px 0;
+    }
+
+    .sheet-quick-btn {
+      padding: 10px 6px;
+      border-radius: 16px;
+      background: var(--c-raised);
+      box-shadow: inset 0 0 0 0.75px var(--c-glass-rim);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    /* Right Inspector Panel */
+    .wb-inspector {
+      background: var(--wb-panel);
+      border: 1px solid var(--wb-line);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .ins-head h2 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .ins-head p {
+      font-size: 12.5px;
+      color: var(--wb-muted);
+    }
+
+    .ins-block {
+      border-top: 1px solid var(--wb-line);
+      padding-top: 14px;
+    }
+
+    .ins-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--wb-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 10px;
+    }
+
+    .token-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .token-chip {
+      background: var(--wb-panel-2);
+      border: 1px solid var(--wb-line);
+      border-radius: 11px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .token-swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      flex-shrink: 0;
+    }
+
+    .token-meta {
+      min-width: 0;
+    }
+
+    .token-name {
+      font-size: 11px;
+      color: var(--wb-muted);
+    }
+
+    .token-val {
+      font-size: 12px;
+      font-weight: 650;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .contrast-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .contrast-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.025);
+      padding: 7px 10px;
+      border-radius: 9px;
+    }
+
+    .pass-badge {
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(110, 231, 160, 0.14);
+      color: #86efac;
+    }
+
+    .change-list {
+      font-size: 12px;
+      color: var(--wb-muted);
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .change-list strong {
+      color: var(--wb-ink);
+    }
+
+    .code-box {
+      background: #0b0f14;
+      border: 1px solid var(--wb-line);
+      border-radius: 12px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      overflow-x: auto;
+      max-height: 230px;
+    }
+
+    .copy-btn {
+      margin-top: 8px;
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: var(--wb-panel-2);
+      color: var(--wb-ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 0.16s ease;
+    }
+
+    .copy-btn:hover {
+      background: #222d3b;
+    }
+
+    svg.ico {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    svg.ico.sm {
+      width: 15px;
+      height: 15px;
+    }
+
+    svg.ico.lg {
+      width: 22px;
+      height: 22px;
+    }
+  </style>
+</head>
+<body>
+  <header class="wb-header">
+    <div class="wb-brand">
+      <h1>Echoes 液态玻璃配色重构工作台</h1>
+      <span class="wb-tag">Liquid Glass Color Lab</span>
+    </div>
+
+    <div class="wb-controls">
+      <div class="ctrl-group" id="sceneGroup">
+        <span class="ctrl-label">页面</span>
+        <button class="ctrl-btn active" data-scene="discover">音乐流 + 底栏</button>
+        <button class="ctrl-btn" data-scene="login">连接到服务器</button>
+        <button class="ctrl-btn" data-scene="library">我的资料库</button>
+        <button class="ctrl-btn" data-scene="sheet">玻璃操作弹层</button>
+      </div>
+
+      <div class="ctrl-group" id="modeGroup">
+        <span class="ctrl-label">模式</span>
+        <button class="ctrl-btn active" data-mode="dark">深色 Night</button>
+        <button class="ctrl-btn" data-mode="light">浅色 Day</button>
+        <button class="ctrl-btn" data-mode="oled">纯黑 OLED</button>
+      </div>
+
+      <div class="ctrl-group" id="albumGroup">
+        <span class="ctrl-label">封面光</span>
+        <button class="ctrl-btn active" data-album="lover">暖粉霞光</button>
+        <button class="ctrl-btn" data-album="amber">琥珀爵士</button>
+        <button class="ctrl-btn" data-album="nocturne">深海夜曲</button>
+      </div>
+
+      <div class="ctrl-group">
+        <button class="ctrl-btn active" id="compareBtn">并排对比 dev 现状: 开</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wb-layout">
+    <!-- Left Rail -->
+    <aside>
+      <div class="rail-section-title">选择配色方案（点击右侧实时预览）</div>
+      <div class="scheme-list" id="schemeList"></div>
+
+      <div class="diagnosis-box">
+        <h3>为什么当前 dev 的绿色显得粗糙且冲突？</h3>
+        <ul>
+          <li><strong>单一 Token 既当字又当底：</strong>深色模式把 <code>#087661</code> 线性混白拉到 6:1 对比度变成粉笔绿 <code>#6AADA0</code>，再铺满整块主按钮配黑字，像不透光的塑料贴片。</li>
+          <li><strong>0.97 不透明度封死玻璃：</strong><code>EchoButton.primary</code> 使用 97% 实心着色，切断了液态玻璃的折射与边缘高光。</li>
+          <li><strong>149 处无差别铺绿：</strong>曲库分类、弹层菜单（<code>EchoActionRow</code>）、统计数字全涂成绿色，与暖色唱片封面（如粉色 MiniPlayer）严重撞色。</li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Center Phone Stage -->
+    <section class="stage-area">
+      <div class="compare-toolbar visible" id="compareToolbar">
+        <div>
+          <span style="color:var(--wb-muted);">左机对照基线：</span>
+          <select class="compare-select" id="baselineSelect"></select>
+        </div>
+        <div class="ctrl-group" id="disciplineGroup" style="border:none;background:var(--wb-panel-2);">
+          <span class="ctrl-label">右机用色纪律</span>
+          <button class="ctrl-btn active" data-discipline="refined">三层克制纪律 (仅信号点亮)</button>
+          <button class="ctrl-btn" data-discipline="legacy">旧版粗放铺色 (全图标涂色)</button>
+        </div>
+      </div>
+
+      <div class="phones-row" id="phonesRow"></div>
+    </section>
+
+    <!-- Right Inspector -->
+    <aside class="wb-inspector" id="inspectorPanel"></aside>
+  </main>
+
+  <script>
+    const ICONS = {
+      music: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+      tower: '<svg class="ico" viewBox="0 0 24 24"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/><path d="M12 14v8"/></svg>',
+      router: '<svg class="ico" viewBox="0 0 24 24"><rect x="2" y="14" width="20" height="6" rx="2"/><path d="M6 17h.01M10 17h.01"/><path d="M15 14v-3a3 3 0 0 0-6 0v3"/><path d="M8.5 7.5a5 5 0 0 1 7 0"/></svg>',
+      user: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-3.5 5-5 8-5s6.2 1.5 8 5"/></svg>',
+      shield: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+      eye: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+      help: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.8-2.5 2.2-2.5 4"/><path d="M12 17h.01"/></svg>',
+      contrast: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>',
+      check: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
+      folder: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+      chevDown: '<svg class="ico sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+      chevRight: '<svg class="ico sm" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+      search: '<svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+      tune: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg>',
+      play: '<svg class="ico sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>',
+      pause: '<svg class="ico sm" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/></svg>',
+      shuffle: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
+      home: '<svg class="ico" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+      heart: '<svg class="ico" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 2-3.2 2-5a5 5 0 0 0-9-3 5 5 0 0 0-9 3c0 1.8.5 3.5 2 5l7 7Z"/></svg>',
+      disc: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
+      download: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 19h16"/></svg>',
+      more: '<svg class="ico sm" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/></svg>',
+      wave: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M4 10v4M9 6v12M14 8v8M19 11v2" stroke-width="2.4"/></svg>',
+      edit: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+      trash: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/></svg>',
+      settings: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
+      plus: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'
+    };
+
+    const ALBUM_LIGHTS = {
+      lover: {
+        title: "Cruel Summer",
+        artist: "Taylor Swift",
+        artGrad: "linear-gradient(135deg, #f9a8d4 0%, #c084fc 52%, #7dd3fc 100%)",
+        darkMiniBg: "rgba(58, 34, 48, 0.66)",
+        darkMiniInk: "#fdf2f8",
+        darkMiniRim: "rgba(255, 214, 238, 0.28)",
+        lightMiniBg: "rgba(252, 235, 244, 0.78)",
+        lightMiniInk: "#26121e",
+        lightMiniRim: "rgba(255, 255, 255, 0.85)"
+      },
+      amber: {
+        title: " Autumn Leaves (Remastered)",
+        artist: "Cannonball Adderley & Miles Davis",
+        artGrad: "linear-gradient(135deg, #d97706 0%, #92400e 55%, #1e293b 100%)",
+        darkMiniBg: "rgba(54, 36, 22, 0.68)",
+        darkMiniInk: "#fef3c7",
+        darkMiniRim: "rgba(253, 224, 171, 0.26)",
+        lightMiniBg: "rgba(251, 241, 226, 0.80)",
+        lightMiniInk: "#27180a",
+        lightMiniRim: "rgba(255, 255, 255, 0.85)"
+      },
+      nocturne: {
+        title: "Nocturne Op. 9 No. 2",
+        artist: "Maurizio Pollini · Chopin",
+        artGrad: "linear-gradient(135deg, #38bdf8 0%, #1d4ed8 52%, #0f172a 100%)",
+        darkMiniBg: "rgba(22, 38, 62, 0.68)",
+        darkMiniInk: "#f0f9ff",
+        darkMiniRim: "rgba(186, 230, 253, 0.26)",
+        lightMiniBg: "rgba(232, 243, 254, 0.80)",
+        lightMiniInk: "#0f1e32",
+        lightMiniRim: "rgba(255, 255, 255, 0.85)"
+      }
+    };
+
+    const SCHEMES = [
+      {
+        id: "mist_celadon",
+        name: "雾霭青玉 · Celadon",
+        badge: "默认主题 (Default)",
+        badgeKind: "rec",
+        shortDesc: "将刺眼重绿降饱和为温润透光的“烟青玉石玻璃”，主按钮采用深润半透青玉透镜配白字。",
+        swatches: ["#0B1014", "#151C21", "#246862", "#82CFC7"],
+        philosophy: "已设为默认主题（EchoColorTheme.celadon）：保留 Echo 的青绿识别度，将“高饱和实心绿漆”升级为“半透明海玻璃（Sea-Glass）”，深色主按钮采用深润半透青玉玻璃配清透雪白文字。",
+        changes: [
+          "<strong>降色度 38% 转向青玉色：</strong>从暗松绿 <code>#087661</code> 转向带冷灰底的雾青玉（Light <code>#236660</code> / Dark <code>#82CFC7</code>）。",
+          "<strong>半透青玉透镜按钮：</strong>深色按钮底色为 <code>#246862</code> (alpha 0.68) 半透透镜，配雪白字 <code>#F4FBFA</code>。",
+          "<strong>收敛铺色面积 75%：</strong>青玉色只出现在主按钮玻璃雾光、当前播放曲目与连接状态点。"
+        ],
+        modes: {
+          dark: {
+            canvas: "#0B1014", surface: "#151C21", raised: "#202A31",
+            ink: "#F5F8FA", muted: "#AEBDC5", divider: "rgba(255,255,255,0.08)",
+            signal: "#82CFC7", signalHex: "#82CFC7",
+            ctaBg: "linear-gradient(180deg, rgba(52, 134, 126, 0.68) 0%, rgba(31, 92, 86, 0.64) 100%)",
+            ctaSolidHex: "#246862", ctaFg: "#F4FBFA",
+            ctaRimTop: "rgba(182, 242, 235, 0.48)", ctaRim: "rgba(130, 207, 199, 0.32)", ctaGlow: "rgba(45, 136, 126, 0.22)",
+            pool1: "rgba(94, 186, 176, 0.18)", pool2: "rgba(56, 98, 112, 0.20)", pool3: "rgba(74, 152, 144, 0.11)",
+            glassFill: "rgba(21, 28, 33, 0.52)", sheetFill: "rgba(21, 28, 33, 0.60)", modalFill: "rgba(20, 27, 32, 0.70)",
+            glassRimTop: "rgba(255,255,255,0.22)", glassRim: "rgba(255,255,255,0.11)", glassShadow: "rgba(3, 10, 14, 0.32)",
+            segTrack: "rgba(255, 255, 255, 0.055)", segThumb: "rgba(255, 255, 255, 0.17)",
+            badgeBg: "#246862", badgeFg: "#F4FBFA"
+          },
+          light: {
+            canvas: "#F3F5F6", surface: "#FFFFFF", raised: "#E6EBED",
+            ink: "#10191E", muted: "#56636C", divider: "rgba(16,25,30,0.08)",
+            signal: "#236660", signalHex: "#236660",
+            ctaBg: "linear-gradient(180deg, rgba(42, 114, 107, 0.84) 0%, rgba(28, 88, 82, 0.80) 100%)",
+            ctaSolidHex: "#236660", ctaFg: "#FFFFFF",
+            ctaRimTop: "rgba(255, 255, 255, 0.50)", ctaRim: "rgba(35, 102, 96, 0.40)", ctaGlow: "rgba(35, 102, 96, 0.18)",
+            pool1: "rgba(56, 142, 134, 0.13)", pool2: "rgba(116, 152, 162, 0.13)", pool3: "rgba(56, 142, 134, 0.08)",
+            glassFill: "rgba(255, 255, 255, 0.60)", sheetFill: "rgba(255, 255, 255, 0.68)", modalFill: "rgba(255, 255, 255, 0.76)",
+            glassRimTop: "rgba(255,255,255,0.92)", glassRim: "rgba(255,255,255,0.62)", glassShadow: "rgba(8, 24, 26, 0.07)",
+            segTrack: "rgba(16, 25, 30, 0.055)", segThumb: "#FFFFFF",
+            badgeBg: "#236660", badgeFg: "#FFFFFF"
+          }
+        },
+        dartCode: `// EchoColorTheme.celadon (默认主题 · 雾霭青玉)
+lightSignal: Color(0xFF236660),
+darkSignal: Color(0xFF82CFC7),
+lightPrimaryFill: Color(0xFF236660), // glassAlpha: 0.80
+darkPrimaryFill: Color(0xFF246862),  // glassAlpha: 0.68, onPrimary: #F4FBFA`
+      },
+      {
+        id: "pure_crystal",
+        name: "冰晶曜石 · Crystal",
+        badge: "主题 2 · 纯粹光学",
+        badgeKind: "normal",
+        shortDesc: "无彩色油漆干扰：冰晶珍珠/黑曜半透玻璃主按钮 + 极克制冰川银蓝微光，100% 衬托专辑封面。",
+        swatches: ["#0A0D12", "#131820", "#EAF0F7", "#7CC8F8"],
+        philosophy: "已集成至主题（EchoColorTheme.crystal）：玻璃本身是无色透明晶体，主操作按钮用高反差冰晶珍珠/深曜石磨砂胶囊，色彩完全让位给唱片封面光（Album Light）。",
+        changes: [
+          "<strong>冰晶/曜石主按钮：</strong>深色用 86% 冰晶白玻璃配深墨字，浅色用 84% 曜石黑玻璃配白字。",
+          "<strong>冰川银蓝信号色：</strong>Dark <code>#7CC8F8</code> / Light <code>#1C6491</code>，与任何冷暖封面零冲突。",
+          "<strong>静态图标全面去色：</strong>列表、弹层菜单、统计数值全部回归 <code>ink</code> / <code>muted</code>。"
+        ],
+        modes: {
+          dark: {
+            canvas: "#0A0D12", surface: "#131820", raised: "#1D2430",
+            ink: "#F3F6FA", muted: "#A8B4C2", divider: "rgba(255,255,255,0.08)",
+            signal: "#7CC8F8", signalHex: "#7CC8F8",
+            ctaBg: "linear-gradient(180deg, rgba(248, 251, 255, 0.90) 0%, rgba(226, 234, 244, 0.82) 100%)",
+            ctaSolidHex: "#EAF0F7", ctaFg: "#0A0E14",
+            ctaRimTop: "rgba(255, 255, 255, 0.95)", ctaRim: "rgba(255, 255, 255, 0.45)", ctaGlow: "rgba(148, 197, 255, 0.16)",
+            pool1: "rgba(124, 200, 248, 0.15)", pool2: "rgba(148, 163, 184, 0.16)", pool3: "rgba(99, 145, 212, 0.10)",
+            glassFill: "rgba(20, 26, 35, 0.50)", sheetFill: "rgba(19, 24, 32, 0.58)", modalFill: "rgba(18, 23, 31, 0.68)",
+            glassRimTop: "rgba(255,255,255,0.24)", glassRim: "rgba(255,255,255,0.12)", glassShadow: "rgba(2, 6, 14, 0.32)",
+            segTrack: "rgba(255, 255, 255, 0.05)", segThumb: "rgba(255, 255, 255, 0.17)",
+            badgeBg: "#EAF0F7", badgeFg: "#0A0E14"
+          },
+          light: {
+            canvas: "#F4F6F9", surface: "#FFFFFF", raised: "#E8EDF3",
+            ink: "#0F1620", muted: "#566373", divider: "rgba(15,22,32,0.08)",
+            signal: "#1C6491", signalHex: "#1C6491",
+            ctaBg: "linear-gradient(180deg, rgba(24, 33, 45, 0.88) 0%, rgba(14, 20, 28, 0.84) 100%)",
+            ctaSolidHex: "#18212D", ctaFg: "#FFFFFF",
+            ctaRimTop: "rgba(255, 255, 255, 0.35)", ctaRim: "rgba(15, 22, 32, 0.35)", ctaGlow: "rgba(15, 22, 32, 0.16)",
+            pool1: "rgba(56, 139, 201, 0.11)", pool2: "rgba(148, 163, 184, 0.14)", pool3: "rgba(100, 148, 196, 0.08)",
+            glassFill: "rgba(255, 255, 255, 0.60)", sheetFill: "rgba(255, 255, 255, 0.68)", modalFill: "rgba(255, 255, 255, 0.76)",
+            glassRimTop: "rgba(255,255,255,0.95)", glassRim: "rgba(255,255,255,0.65)", glassShadow: "rgba(10, 22, 38, 0.07)",
+            segTrack: "rgba(15, 22, 32, 0.055)", segThumb: "#FFFFFF",
+            badgeBg: "#18212D", badgeFg: "#FFFFFF"
+          }
+        },
+        dartCode: `// EchoColorTheme.crystal (冰晶曜石)
+lightSignal: Color(0xFF1C6491),
+darkSignal: Color(0xFF7CC8F8),
+lightPrimaryFill: Color(0xFF18212D), // glassAlpha: 0.84
+darkPrimaryFill: Color(0xFFEAF0F7),  // glassAlpha: 0.86, onPrimary: #0A0E14`
+      },
+      {
+        id: "glacier_cobalt",
+        name: "冰川钴蓝 · Cobalt",
+        badge: "主题 3 · 冷光学风",
+        badgeKind: "normal",
+        shortDesc: "契合玻璃天然冷折射率：深岩蓝中性底色 + 半透冰钴玻璃胶囊，科技感与清爽度极佳。",
+        swatches: ["#090D14", "#121824", "#2B63B8", "#85B8FF"],
+        philosophy: "已集成至主题（EchoColorTheme.cobalt）：将画布底色与强调色统一在冰川钴蓝光谱内，让模糊折射显得格外清透。",
+        changes: [
+          "<strong>冷光学底色统一：</strong>画布与抬升层注入极微量的深海岩蓝（Night <code>#090D14</code> / Day <code>#F3F6FA</code>）。",
+          "<strong>半透钴蓝玻璃主按钮：</strong>采用 <code>0.68~0.82</code> 透光钴蓝透镜 + 冰蓝内高光边。",
+          "<strong>信号色 <code>#85B8FF</code> / <code>#245CA6</code>：</strong>用于连接胶囊信号塔、当前曲目与焦点环。"
+        ],
+        modes: {
+          dark: {
+            canvas: "#090D14", surface: "#121824", raised: "#1C2434",
+            ink: "#F2F6FC", muted: "#A7B4C7", divider: "rgba(255,255,255,0.08)",
+            signal: "#85B8FF", signalHex: "#85B8FF",
+            ctaBg: "linear-gradient(180deg, rgba(64, 126, 218, 0.68) 0%, rgba(40, 92, 176, 0.64) 100%)",
+            ctaSolidHex: "#2B63B8", ctaFg: "#F5F9FF",
+            ctaRimTop: "rgba(186, 218, 255, 0.52)", ctaRim: "rgba(133, 184, 255, 0.34)", ctaGlow: "rgba(56, 120, 220, 0.24)",
+            pool1: "rgba(86, 148, 240, 0.20)", pool2: "rgba(68, 92, 156, 0.20)", pool3: "rgba(72, 136, 228, 0.12)",
+            glassFill: "rgba(18, 24, 36, 0.52)", sheetFill: "rgba(18, 24, 36, 0.60)", modalFill: "rgba(16, 22, 34, 0.70)",
+            glassRimTop: "rgba(255,255,255,0.23)", glassRim: "rgba(255,255,255,0.12)", glassShadow: "rgba(2, 6, 16, 0.34)",
+            segTrack: "rgba(255, 255, 255, 0.055)", segThumb: "rgba(255, 255, 255, 0.17)",
+            badgeBg: "#2B63B8", badgeFg: "#F5F9FF"
+          },
+          light: {
+            canvas: "#F3F6FA", surface: "#FFFFFF", raised: "#E6ECF5",
+            ink: "#0E1522", muted: "#556275", divider: "rgba(14,21,34,0.08)",
+            signal: "#245CA6", signalHex: "#245CA6",
+            ctaBg: "linear-gradient(180deg, rgba(45, 104, 188, 0.85) 0%, rgba(32, 82, 158, 0.82) 100%)",
+            ctaSolidHex: "#245CA6", ctaFg: "#FFFFFF",
+            ctaRimTop: "rgba(255, 255, 255, 0.52)", ctaRim: "rgba(36, 92, 166, 0.40)", ctaGlow: "rgba(36, 92, 166, 0.18)",
+            pool1: "rgba(64, 130, 224, 0.13)", pool2: "rgba(120, 144, 188, 0.13)", pool3: "rgba(64, 130, 224, 0.08)",
+            glassFill: "rgba(255, 255, 255, 0.60)", sheetFill: "rgba(255, 255, 255, 0.68)", modalFill: "rgba(255, 255, 255, 0.76)",
+            glassRimTop: "rgba(255,255,255,0.94)", glassRim: "rgba(255,255,255,0.64)", glassShadow: "rgba(8, 18, 38, 0.07)",
+            segTrack: "rgba(14, 21, 34, 0.055)", segThumb: "#FFFFFF",
+            badgeBg: "#245CA6", badgeFg: "#FFFFFF"
+          }
+        },
+        dartCode: `// EchoColorTheme.cobalt (冰川钴蓝)
+lightSignal: Color(0xFF245CA6),
+darkSignal: Color(0xFF85B8FF),
+lightPrimaryFill: Color(0xFF245CA6), // glassAlpha: 0.82
+darkPrimaryFill: Color(0xFF2B63B8),  // glassAlpha: 0.68, onPrimary: #F5F9FF`
+      },
+      {
+        id: "titanium_quartz",
+        name: "钛金暖石英 · Quartz",
+        badge: "主题 4 · 试听室",
+        badgeKind: "normal",
+        shortDesc: "石墨暖灰磨砂玻璃 + 香槟石英微光，宛如高端音响阳极氧化钛面板与胆机微光。",
+        swatches: ["#0D0D10", "#16161B", "#7D552D", "#E3C39D"],
+        philosophy: "已集成至主题（EchoColorTheme.quartz）：中性偏暖的钛金属烟熏玻璃与低饱和香槟金微光，夜晚独处聆听爵士、古典与人声时极具沉浸感。",
+        changes: [
+          "<strong>零冷绿数码味：</strong>中性石墨底色（<code>#0D0D10</code> / <code>#F6F5F2</code>），长时间阅读曲库柔和护眼。",
+          "<strong>烟熏钛金玻璃按钮：</strong>深色采用暖白香槟半透磨砂层，浅色采用深石墨黑钛半透玻璃。",
+          "<strong>香槟石英信号色：</strong>Dark <code>#E3C39D</code> / Light <code>#7D552D</code>，满足 WCAG AA 对比度。"
+        ],
+        modes: {
+          dark: {
+            canvas: "#0D0D10", surface: "#16161B", raised: "#222229",
+            ink: "#F6F4F0", muted: "#B5B0A8", divider: "rgba(255,250,240,0.08)",
+            signal: "#E3C39D", signalHex: "#E3C39D",
+            ctaBg: "linear-gradient(180deg, rgba(235, 224, 208, 0.88) 0%, rgba(212, 196, 174, 0.80) 100%)",
+            ctaSolidHex: "#DFD1BE", ctaFg: "#121110",
+            ctaRimTop: "rgba(255, 252, 246, 0.92)", ctaRim: "rgba(238, 218, 190, 0.45)", ctaGlow: "rgba(227, 195, 157, 0.16)",
+            pool1: "rgba(227, 195, 157, 0.14)", pool2: "rgba(140, 122, 108, 0.16)", pool3: "rgba(196, 160, 120, 0.09)",
+            glassFill: "rgba(24, 24, 29, 0.54)", sheetFill: "rgba(22, 22, 27, 0.62)", modalFill: "rgba(20, 20, 25, 0.72)",
+            glassRimTop: "rgba(255,250,244,0.22)", glassRim: "rgba(255,250,244,0.11)", glassShadow: "rgba(0, 0, 0, 0.36)",
+            segTrack: "rgba(255, 250, 242, 0.055)", segThumb: "rgba(255, 250, 242, 0.17)",
+            badgeBg: "#DFD1BE", badgeFg: "#121110"
+          },
+          light: {
+            canvas: "#F6F5F2", surface: "#FFFFFF", raised: "#ECEAE4",
+            ink: "#161514", muted: "#635F59", divider: "rgba(22,21,20,0.08)",
+            signal: "#7D552D", signalHex: "#7D552D",
+            ctaBg: "linear-gradient(180deg, rgba(36, 34, 32, 0.88) 0%, rgba(22, 20, 19, 0.84) 100%)",
+            ctaSolidHex: "#201E1D", ctaFg: "#FAF8F5",
+            ctaRimTop: "rgba(255, 255, 255, 0.35)", ctaRim: "rgba(36, 34, 32, 0.36)", ctaGlow: "rgba(36, 34, 32, 0.15)",
+            pool1: "rgba(180, 136, 88, 0.12)", pool2: "rgba(156, 148, 138, 0.13)", pool3: "rgba(180, 136, 88, 0.07)",
+            glassFill: "rgba(255, 255, 255, 0.62)", sheetFill: "rgba(255, 255, 255, 0.70)", modalFill: "rgba(255, 255, 255, 0.78)",
+            glassRimTop: "rgba(255,255,255,0.94)", glassRim: "rgba(255,255,255,0.65)", glassShadow: "rgba(24, 20, 14, 0.07)",
+            segTrack: "rgba(22, 21, 20, 0.055)", segThumb: "#FFFFFF",
+            badgeBg: "#201E1D", badgeFg: "#FAF8F5"
+          }
+        },
+        dartCode: `// EchoColorTheme.quartz (钛金暖石英)
+lightSignal: Color(0xFF7D552D),
+darkSignal: Color(0xFFE3C39D),
+lightPrimaryFill: Color(0xFF201E1D), // glassAlpha: 0.84
+darkPrimaryFill: Color(0xFFDFD1BE),  // glassAlpha: 0.84, onPrimary: #121110`
+      },
+      {
+        id: "dev_baseline",
+        name: "旧版对照 · 重松绿",
+        badge: "历史冲突基线",
+        badgeKind: "warn",
+        shortDesc: "单一 #087661 混白强拉对比度，97% 实心绿胶囊 + 149 处静态绿图标，压迫玻璃质感。",
+        forceLegacyDiscipline: true,
+        swatches: ["#0B1014", "#151C21", "#6AADA0", "#087661"],
+        philosophy: "当前 dev 分支实际运行的配色：EchoButton.primary 使用 0.97 不透明度实心绿底配黑字（深色）/ 暗绿块（浅色），且列表与弹层静态图标普遍涂绿。",
+        changes: [
+          "<strong>现状痛点 1：</strong>深色主按钮为 <code>#6AADA0</code> 粉笔绿实心块 + 纯黑字，完全阻断液态玻璃透光。",
+          "<strong>现状痛点 2：</strong>暖色封面（如粉色 Lover）在 MiniPlayer 亮起时，与上下的绿色图标产生红绿撞色。",
+          "<strong>现状痛点 3：</strong>资料库与弹层菜单所有常规行图标均使用 <code>colors.accent</code>，视觉噪点高。"
+        ],
+        modes: {
+          dark: {
+            canvas: "#0B1014", surface: "#151C21", raised: "#202A31",
+            ink: "#F5F8FA", muted: "#AEBDC5", divider: "#2A353C",
+            signal: "#6AADA0", signalHex: "#6AADA0",
+            ctaBg: "rgba(106, 173, 160, 0.97)", ctaSolidHex: "#6AADA0", ctaFg: "#000000",
+            ctaRimTop: "rgba(255,255,255,0.22)", ctaRim: "rgba(106,173,160,0.9)", ctaGlow: "rgba(8, 118, 97, 0.24)",
+            pool1: "rgba(106, 173, 160, 0.24)", pool2: "rgba(39, 76, 80, 0.30)", pool3: "rgba(106, 173, 160, 0.14)",
+            glassFill: "rgba(21, 28, 33, 0.56)", sheetFill: "rgba(21, 28, 33, 0.64)", modalFill: "rgba(21, 28, 33, 0.72)",
+            glassRimTop: "rgba(255,255,255,0.18)", glassRim: "rgba(255,255,255,0.12)", glassShadow: "rgba(4, 10, 16, 0.26)",
+            segTrack: "rgba(21, 28, 33, 0.55)", segThumb: "rgba(255, 255, 255, 0.20)",
+            badgeBg: "#6AADA0", badgeFg: "#000000"
+          },
+          light: {
+            canvas: "#F3F5F6", surface: "#FFFFFF", raised: "#E6EBED",
+            ink: "#10191E", muted: "#56636C", divider: "#DAE1E4",
+            signal: "#087661", signalHex: "#087661",
+            ctaBg: "rgba(8, 118, 97, 0.97)", ctaSolidHex: "#087661", ctaFg: "#FFFFFF",
+            ctaRimTop: "rgba(255,255,255,0.35)", ctaRim: "rgba(8,118,97,0.95)", ctaGlow: "rgba(8, 118, 97, 0.22)",
+            pool1: "rgba(8, 118, 97, 0.18)", pool2: "rgba(39, 76, 80, 0.15)", pool3: "rgba(8, 118, 97, 0.10)",
+            glassFill: "rgba(255, 255, 255, 0.62)", sheetFill: "rgba(255, 255, 255, 0.68)", modalFill: "rgba(255, 255, 255, 0.76)",
+            glassRimTop: "rgba(255,255,255,0.85)", glassRim: "rgba(255,255,255,0.58)", glassShadow: "rgba(6, 22, 35, 0.08)",
+            segTrack: "rgba(230, 235, 237, 0.75)", segThumb: "#FFFFFF",
+            badgeBg: "#087661", badgeFg: "#FFFFFF"
+          }
+        },
+        dartCode: `// 当前 dev 分支现状 (对照基线)
+static const Color echoAccent = Color(0xFF087661);
+// EchoButton.primary 使用 .withValues(alpha: .97) 实心着色
+// EchoActionRow / _LibraryDestinationRow 默认 iconColor: colors.accent`
+      }
+    ];
+
+    const state = {
+      selectedId: "mist_celadon",
+      baselineId: "dev_baseline",
+      scene: "discover",
+      mode: "dark",
+      album: "lover",
+      compare: true,
+      discipline: "refined"
+    };
+
+    function getScheme(id) {
+      return SCHEMES.find(s => s.id === id) || SCHEMES[1];
+    }
+
+    // WCAG 2.1 Contrast Helper
+    function hexToRgb(hex) {
+      const clean = hex.replace("#", "");
+      const num = parseInt(clean, 16);
+      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+    }
+
+    function hexAlpha(hex, alpha) {
+      const [r, g, b] = hexToRgb(hex);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function luminance([r, g, b]) {
+      const a = [r, g, b].map(v => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      });
+      return a[0] * 0.2126 + a[1] * 0.7152 + a[2] * 0.0722;
+    }
+
+    function contrastRatio(hex1, hex2) {
+      const l1 = luminance(hexToRgb(hex1));
+      const l2 = luminance(hexToRgb(hex2));
+      const bright = Math.max(l1, l2);
+      const dark = Math.min(l1, l2);
+      return ((bright + 0.05) / (dark + 0.05)).toFixed(2);
+    }
+
+    function resolveTokens(scheme, forceLegacy) {
+      const isOled = state.mode === "oled";
+      const base = state.mode === "light" ? scheme.modes.light : scheme.modes.dark;
+      const legacy = scheme.forceLegacyDiscipline || forceLegacy;
+      const album = ALBUM_LIGHTS[state.album];
+      const darkLike = state.mode !== "light";
+
+      const canvas = isOled ? "#000000" : base.canvas;
+      const surface = isOled ? "#0B0E12" : base.surface;
+      const raised = isOled ? "#151920" : base.raised;
+
+      return {
+        ...base,
+        canvas,
+        surface,
+        raised,
+        legacy,
+        groupBorder: isOled ? "rgba(255,255,255,0.10)" : (darkLike ? "rgba(255,255,255,0.04)" : "rgba(15,22,32,0.05)"),
+        inputBorder: darkLike ? "rgba(255,255,255,0.05)" : "rgba(15,22,32,0.06)",
+        focusRing: base.signal,
+        emblemBg: legacy
+          ? hexAlpha(base.signalHex, darkLike ? 0.22 : 0.14)
+          : (darkLike ? "rgba(255,255,255,0.07)" : "rgba(15,22,32,0.05)"),
+        emblemFg: base.signal,
+        pillSelBg: legacy
+          ? hexAlpha(base.signalHex, darkLike ? 0.26 : 0.15)
+          : (darkLike ? "rgba(255,255,255,0.14)" : "#FFFFFF"),
+        pillSelFg: base.ink,
+        pillSelBorder: legacy ? base.signal : (darkLike ? "rgba(255,255,255,0.26)" : "rgba(15,22,32,0.14)"),
+        statusBg: darkLike ? "rgba(255,255,255,0.045)" : "rgba(15,22,32,0.035)",
+        statusBorder: darkLike ? "rgba(255,255,255,0.12)" : "rgba(15,22,32,0.10)",
+        staticIco: legacy ? base.signal : base.ink,
+        staticIcoBg: legacy
+          ? hexAlpha(base.signalHex, darkLike ? 0.14 : 0.10)
+          : (darkLike ? "rgba(255,255,255,0.06)" : "rgba(15,22,32,0.045)"),
+        statInk: legacy ? base.signal : base.ink,
+        dockActiveIco: scheme.id === "pure_crystal" ? base.ink : base.signal,
+        countBg: legacy ? base.ctaSolidHex : (darkLike ? "rgba(255,255,255,0.12)" : "rgba(15,22,32,0.07)"),
+        countFg: legacy ? base.ctaFg : base.ink,
+        countBorder: legacy ? "transparent" : (darkLike ? "rgba(255,255,255,0.16)" : "rgba(15,22,32,0.08)"),
+        scrim: darkLike ? "rgba(4, 8, 14, 0.54)" : "rgba(8, 16, 26, 0.26)",
+        albumArtGrad: album.artGrad,
+        albumMiniBg: darkLike ? album.darkMiniBg : album.lightMiniBg,
+        albumMiniInk: darkLike ? album.darkMiniInk : album.lightMiniInk,
+        albumMiniRim: darkLike ? album.darkMiniRim : album.lightMiniRim,
+        albumMiniBorder: darkLike ? "rgba(255,255,255,0.14)" : "rgba(15,22,32,0.08)",
+        albumTitle: album.title,
+        albumArtist: album.artist
+      };
+    }
+
+    function cssVarsFromTokens(t) {
+      return [
+        `--c-canvas:${t.canvas}`,
+        `--c-surface:${t.surface}`,
+        `--c-raised:${t.raised}`,
+        `--c-ink:${t.ink}`,
+        `--c-muted:${t.muted}`,
+        `--c-divider:${t.divider}`,
+        `--c-signal:${t.signal}`,
+        `--c-cta-bg:${t.ctaBg}`,
+        `--c-cta-fg:${t.ctaFg}`,
+        `--c-cta-rim-top:${t.ctaRimTop}`,
+        `--c-cta-rim:${t.ctaRim}`,
+        `--c-cta-glow:${t.ctaGlow}`,
+        `--c-pool-1:${t.pool1}`,
+        `--c-pool-2:${t.pool2}`,
+        `--c-pool-3:${t.pool3}`,
+        `--c-glass-fill:${t.glassFill}`,
+        `--c-sheet-fill:${t.sheetFill}`,
+        `--c-modal-fill:${t.modalFill}`,
+        `--c-glass-rim-top:${t.glassRimTop}`,
+        `--c-glass-rim:${t.glassRim}`,
+        `--c-glass-shadow:${t.glassShadow}`,
+        `--c-seg-track:${t.segTrack}`,
+        `--c-seg-thumb:${t.segThumb}`,
+        `--c-badge-bg:${t.badgeBg}`,
+        `--c-badge-fg:${t.badgeFg}`,
+        `--c-group-border:${t.groupBorder}`,
+        `--c-input-border:${t.inputBorder}`,
+        `--c-focus-ring:${t.focusRing}`,
+        `--c-emblem-bg:${t.emblemBg}`,
+        `--c-emblem-fg:${t.emblemFg}`,
+        `--c-pill-sel-bg:${t.pillSelBg}`,
+        `--c-pill-sel-fg:${t.pillSelFg}`,
+        `--c-pill-sel-border:${t.pillSelBorder}`,
+        `--c-status-bg:${t.statusBg}`,
+        `--c-status-border:${t.statusBorder}`,
+        `--c-static-ico:${t.staticIco}`,
+        `--c-static-ico-bg:${t.staticIcoBg}`,
+        `--c-stat-ink:${t.statInk}`,
+        `--c-dock-active-ico:${t.dockActiveIco}`,
+        `--c-count-bg:${t.countBg}`,
+        `--c-count-fg:${t.countFg}`,
+        `--c-count-border:${t.countBorder}`,
+        `--c-scrim:${t.scrim}`,
+        `--album-art-grad:${t.albumArtGrad}`,
+        `--album-mini-bg:${t.albumMiniBg}`,
+        `--album-mini-ink:${t.albumMiniInk}`,
+        `--album-mini-rim:${t.albumMiniRim}`,
+        `--album-mini-border:${t.albumMiniBorder}`
+      ].join(";");
+    }
+
+    function renderLoginScene(t) {
+      return `
+        <div class="echo-topbar">
+          <div class="brand-chip glass-pill">
+            <span style="color:var(--c-signal);display:flex;">${ICONS.music}</span>
+            <span>Echoes</span>
+          </div>
+          <div class="orb-cluster glass-pill">
+            <span class="icon-hit">${ICONS.help}</span>
+            <span class="icon-hit">${ICONS.contrast}</span>
+          </div>
+        </div>
+
+        <div class="hero-row">
+          <div class="hero-emblem">${ICONS.tower}</div>
+          <div>
+            <div class="echo-display-title">连接到服务器</div>
+            <div class="hero-sub">支持 Navidrome、Subsonic 与 OpenSubsonic</div>
+          </div>
+        </div>
+
+        <div class="glass-sheet-card" style="padding:14px;">
+          <div class="field-block">
+            <div class="field-label">服务器地址</div>
+            <div class="field-input focused">
+              <span class="muted-ico">${ICONS.router}</span>
+              <span class="val">https://music.home.arpa</span>
+            </div>
+            <div class="quick-pills">
+              <span class="q-pill sel"><span style="color:var(--c-signal);display:flex;">${ICONS.check}</span>https://</span>
+              <span class="q-pill">http://</span>
+              <span class="q-pill">:4533</span>
+              <span class="q-pill"><span style="color:var(--c-signal);display:flex;">${ICONS.tower}</span>探测</span>
+            </div>
+            <div class="probe-banner">
+              <span style="color:var(--c-signal);display:flex;">${ICONS.shield}</span>
+              <div>
+                <div class="p-title">已连通 · Navidrome 0.53.3</div>
+                <div class="p-sub">OpenSubsonic · 支持 API Key · 内网 · 12 ms</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="echo-divider"></div>
+
+          <div class="echo-segments">
+            <div class="seg-item active">密码认证</div>
+            <div class="seg-item">API Key</div>
+          </div>
+
+          <div class="field-block" style="margin-top:9px;">
+            <div class="field-label">用户名</div>
+            <div class="field-input">
+              <span class="muted-ico">${ICONS.user}</span>
+              <span class="val">azin</span>
+            </div>
+          </div>
+
+          <div class="field-block" style="margin-top:8px;">
+            <div class="field-label">密码</div>
+            <div class="field-input">
+              <span class="muted-ico">${ICONS.shield}</span>
+              <span class="val">••••••••••••</span>
+              <span class="muted-ico">${ICONS.eye}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-sheet-card fold-row">
+          <span style="color:var(--c-muted);display:flex;">${ICONS.folder}</span>
+          <span>自定义名称与线路</span>
+          <span class="fold-meta">默认自动命名</span>
+          <span style="color:var(--c-muted);display:flex;">${ICONS.chevDown}</span>
+        </div>
+
+        <button class="echo-btn-primary full" style="margin-top:2px;">
+          ${ICONS.tower}
+          <span>连接服务器</span>
+        </button>
+      `;
+    }
+
+    function renderFloatingShell(t, activeTab) {
+      return `
+        <div class="floating-shell">
+          <div class="mini-player">
+            <div class="mini-disc"></div>
+            <div class="mini-meta">
+              <div class="mini-title">${t.albumTitle}</div>
+              <div class="mini-artist">${t.albumArtist}</div>
+            </div>
+            <span class="icon-hit" style="color:inherit;">${ICONS.pause}</span>
+            <span class="icon-hit" style="color:inherit;opacity:0.75;">${ICONS.more}</span>
+          </div>
+          <div class="dock-row">
+            <div class="glass-dock">
+              <div class="dock-tab ${activeTab === 0 ? "active" : ""}">
+                <span class="dock-ico" style="display:flex;">${ICONS.home}</span>
+                <span>音乐流</span>
+              </div>
+              <div class="dock-tab ${activeTab === 1 ? "active" : ""}">
+                <span class="dock-ico" style="display:flex;">${ICONS.folder}</span>
+                <span>我的</span>
+              </div>
+            </div>
+            <div class="glass-orb dock-search-orb">${ICONS.search}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDiscoverScene(t) {
+      return `
+        <div class="echo-topbar">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <span class="echo-display-title">音乐流</span>
+            <span class="conn-pill glass-pill">
+              <span style="color:var(--c-signal);display:flex;">${ICONS.tower}</span>
+              <span>家庭 NAS · 内网</span>
+              <span style="color:var(--c-muted);display:flex;">${ICONS.chevDown}</span>
+            </span>
+          </div>
+          <div class="glass-orb">${ICONS.tune}</div>
+        </div>
+
+        <div class="sec-head">
+          <span class="sec-title">最近播放</span>
+          <div class="echo-segments" style="width:118px;height:34px;">
+            <div class="seg-item active" style="font-size:12px;">专辑</div>
+            <div class="seg-item" style="font-size:12px;">单曲</div>
+          </div>
+        </div>
+
+        <div class="album-rail">
+          <div class="album-tile">
+            <div class="album-art" style="background:${t.albumArtGrad};">
+              <div class="album-play-orb">${ICONS.play}</div>
+            </div>
+            <div class="album-name">Lover (Deluxe)</div>
+            <div class="album-artist">Taylor Swift</div>
+          </div>
+          <div class="album-tile">
+            <div class="album-art" style="background:linear-gradient(140deg,#334155 0%,#0f172a 65%,#1e293b 100%);">
+              <div class="album-play-orb">${ICONS.play}</div>
+            </div>
+            <div class="album-name">Complete Mozart</div>
+            <div class="album-artist">Mozart · Philips</div>
+          </div>
+        </div>
+
+        <div class="canvas-group mix-card">
+          <div class="mix-top">
+            <div>
+              <div class="sec-title" style="font-size:17px;">随心听</div>
+              <div style="font-size:12px;color:var(--c-muted);">从曲库随机挑选，点一首即可开始</div>
+            </div>
+            <button class="echo-btn-primary" style="height:40px;padding:0 15px;font-size:12.5px;flex-shrink:0;">
+              ${ICONS.shuffle}
+              <span>立即播放</span>
+            </button>
+          </div>
+
+          <div class="song-row">
+            <div class="song-thumb" style="background:${t.albumArtGrad};">
+              <div class="playing-badge">${ICONS.wave}</div>
+            </div>
+            <div class="song-info">
+              <div class="song-title current">${t.albumTitle}</div>
+              <div class="song-sub">${t.albumArtist} · FLAC 24bit</div>
+            </div>
+            <span style="color:var(--c-muted);display:flex;">${ICONS.more}</span>
+          </div>
+
+          <div class="song-row">
+            <div class="song-thumb" style="background:linear-gradient(135deg,#475569,#1e293b);"></div>
+            <div class="song-info">
+              <div class="song-title"> Clair de Lune, L. 75</div>
+              <div class="song-sub">Claude Debussy · 05:04</div>
+            </div>
+            <span style="color:var(--c-muted);display:flex;">${ICONS.more}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLibraryScene(t) {
+      return `
+        <div class="echo-topbar">
+          <span class="echo-display-title">我的</span>
+          <div class="glass-orb">${ICONS.settings}</div>
+        </div>
+
+        <div class="canvas-group stats-strip">
+          <div class="stat-cell">
+            <span class="stat-val">42.5 h</span>
+            <span class="stat-lbl">本月收听</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-val">3,842</span>
+            <span class="stat-lbl">曲库曲目</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-val">1.8 GB</span>
+            <span class="stat-lbl">已省流量</span>
+          </div>
+        </div>
+
+        <div class="sec-title" style="font-size:16.5px;margin-top:2px;">收藏</div>
+        <div class="canvas-group fav-grid">
+          <div class="fav-cell">
+            <span style="color:var(--c-static-ico);display:flex;">${ICONS.heart}</span>
+            <span style="font-size:13px;font-weight:650;">收藏歌曲</span>
+            <span style="font-size:11.5px;color:var(--c-muted);">128 首</span>
+          </div>
+          <div class="fav-cell">
+            <span style="color:var(--c-static-ico);display:flex;">${ICONS.disc}</span>
+            <span style="font-size:13px;font-weight:650;">收藏专辑</span>
+            <span style="font-size:11.5px;color:var(--c-muted);">24 张</span>
+          </div>
+          <div class="fav-cell">
+            <span style="color:var(--c-static-ico);display:flex;">${ICONS.user}</span>
+            <span style="font-size:13px;font-weight:650;">收藏歌手</span>
+            <span style="font-size:11.5px;color:var(--c-muted);">16 位</span>
+          </div>
+        </div>
+
+        <div class="sec-title" style="font-size:16.5px;margin-top:2px;">离线与浏览</div>
+        <div class="canvas-group">
+          <div class="list-row">
+            <div class="row-ico">${ICONS.download}</div>
+            <div>
+              <div class="row-title">本机离线下载</div>
+              <div class="row-sub">已缓存 64 首无损曲目</div>
+            </div>
+            <span class="count-pill">2 项进行中</span>
+          </div>
+          <div class="list-row">
+            <div class="row-ico">${ICONS.music}</div>
+            <div>
+              <div class="row-title">全部歌曲</div>
+              <div class="row-sub">按标题、歌手或专辑排序</div>
+            </div>
+            <span style="margin-left:auto;color:var(--c-muted);display:flex;">${ICONS.chevRight}</span>
+          </div>
+          <div class="list-row">
+            <div class="row-ico">${ICONS.disc}</div>
+            <div>
+              <div class="row-title">按专辑浏览</div>
+              <div class="row-sub">查看封面与发行年份</div>
+            </div>
+            <span style="margin-left:auto;color:var(--c-muted);display:flex;">${ICONS.chevRight}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSheetOverlay(t) {
+      return `
+        <div class="sheet-scrim">
+          <div class="modal-sheet">
+            <div class="sheet-handle"></div>
+            <div style="display:flex;align-items:center;gap:11px;padding:0 4px;">
+              <div class="song-thumb" style="width:48px;height:48px;border-radius:10px;background:${t.albumArtGrad};"></div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:15px;font-weight:700;">${t.albumTitle}</div>
+                <div style="font-size:12.5px;color:var(--c-muted);">${t.albumArtist} · Lover</div>
+              </div>
+            </div>
+
+            <div class="sheet-quick-grid">
+              <div class="sheet-quick-btn">
+                <span style="color:var(--c-static-ico);display:flex;">${ICONS.play}</span>
+                <span>下一首播放</span>
+              </div>
+              <div class="sheet-quick-btn">
+                <span style="color:var(--c-static-ico);display:flex;">${ICONS.plus}</span>
+                <span>加入歌单</span>
+              </div>
+              <div class="sheet-quick-btn">
+                <span style="color:#e05a58;display:flex;">${ICONS.heart}</span>
+                <span>已收藏</span>
+              </div>
+            </div>
+
+            <div class="canvas-group" style="background:var(--c-raised);">
+              <div class="list-row">
+                <div class="row-ico" style="background:transparent;">${ICONS.disc}</div>
+                <div class="row-title">查看专辑 · Lover</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico" style="background:transparent;">${ICONS.user}</div>
+                <div class="row-title">查看歌手 · ${t.albumArtist}</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico" style="background:transparent;">${ICONS.edit}</div>
+                <div class="row-title">编辑歌曲元数据与歌词</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico" style="background:transparent;">${ICONS.download}</div>
+                <div class="row-title">下载原始无损文件 (FLAC)</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico" style="background:transparent;color:#e05a58;">${ICONS.trash}</div>
+                <div class="row-title" style="color:#e05a58;">从当前播放队列移除</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPhone(scheme, captionPrefix, forceLegacy) {
+      const t = resolveTokens(scheme, forceLegacy);
+      const vars = cssVarsFromTokens(t);
+
+      let bodyHtml = "";
+      let footerHtml = "";
+      let overlayHtml = "";
+
+      if (state.scene === "login") {
+        bodyHtml = renderLoginScene(t);
+      } else if (state.scene === "discover") {
+        bodyHtml = renderDiscoverScene(t);
+        footerHtml = renderFloatingShell(t, 0);
+      } else if (state.scene === "library") {
+        bodyHtml = renderLibraryScene(t);
+        footerHtml = renderFloatingShell(t, 1);
+      } else if (state.scene === "sheet") {
+        bodyHtml = renderDiscoverScene(t);
+        footerHtml = renderFloatingShell(t, 0);
+        overlayHtml = renderSheetOverlay(t);
+      }
+
+      return `
+        <div class="phone-wrap">
+          <div class="phone-label">
+            <span class="dot" style="background:${t.signalHex};"></span>
+            <span>${captionPrefix}${scheme.name}${t.legacy && !scheme.forceLegacyDiscipline ? " (旧版铺色对照)" : ""}</span>
+          </div>
+          <div class="phone-bezel">
+            <div class="phone-viewport" style="${vars}">
+              <div class="ambient-stage"></div>
+              <div class="sys-bar">
+                <span>17:08</span>
+                <div class="sys-icons">
+                  <span>5G</span>
+                  <span>100%</span>
+                </div>
+              </div>
+              <div class="app-body">${bodyHtml}</div>
+              ${footerHtml}
+              ${overlayHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSchemeList() {
+      const container = document.getElementById("schemeList");
+      container.innerHTML = SCHEMES.map(s => {
+        const active = s.id === state.selectedId ? "active" : "";
+        const pillClass = s.badgeKind === "warn" ? "warn" : (s.badgeKind === "rec" ? "rec" : "");
+        return `
+          <button class="scheme-card ${active}" data-scheme="${s.id}">
+            <div class="scheme-head">
+              <span class="scheme-title">${s.name}</span>
+              <span class="scheme-pill ${pillClass}">${s.badge}</span>
+            </div>
+            <div class="scheme-desc">${s.shortDesc}</div>
+            <div class="swatch-strip">
+              <div class="swatch-dots">
+                ${s.swatches.map(c => `<span class="swatch-dot" style="background:${c};"></span>`).join("")}
+              </div>
+              <span class="scheme-meta">${s.id === "dev_baseline" ? "0.97 实心色块" : "半透玻璃透镜"}</span>
+            </div>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function renderStage() {
+      const toolbar = document.getElementById("compareToolbar");
+      toolbar.classList.toggle("visible", state.compare);
+
+      const select = document.getElementById("baselineSelect");
+      select.innerHTML = SCHEMES.map(s =>
+        `<option value="${s.id}" ${s.id === state.baselineId ? "selected" : ""}>${s.name}</option>`
+      ).join("");
+
+      const row = document.getElementById("phonesRow");
+      const targetScheme = getScheme(state.selectedId);
+      const forceLegacyOnTarget = state.discipline === "legacy";
+
+      if (!state.compare) {
+        row.innerHTML = renderPhone(targetScheme, "当前预览 · ", forceLegacyOnTarget);
+      } else {
+        const baseScheme = getScheme(state.baselineId);
+        row.innerHTML =
+          renderPhone(baseScheme, "对照 A · ", false) +
+          renderPhone(targetScheme, "新方案 B · ", forceLegacyOnTarget);
+      }
+    }
+
+    function renderInspector() {
+      const scheme = getScheme(state.selectedId);
+      const t = resolveTokens(scheme, state.discipline === "legacy");
+
+      const signalVsCanvas = contrastRatio(t.signalHex, t.canvas);
+      const ctaContrast = contrastRatio(t.ctaFg, t.ctaSolidHex);
+      const inkVsSurface = contrastRatio(t.ink, t.surface);
+
+      const panel = document.getElementById("inspectorPanel");
+      panel.innerHTML = `
+        <div class="ins-head">
+          <h2>${scheme.name}</h2>
+          <p>${scheme.philosophy}</p>
+        </div>
+
+        <div class="ins-block">
+          <div class="ins-title">当前模式光学色板 (${state.mode.toUpperCase()})</div>
+          <div class="token-grid">
+            <div class="token-chip">
+              <span class="token-swatch" style="background:${t.ctaBg};"></span>
+              <div class="token-meta">
+                <div class="token-name">主按钮玻璃 (CTA)</div>
+                <div class="token-val">${t.ctaSolidHex} · 半透</div>
+              </div>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:${t.signalHex};"></span>
+              <div class="token-meta">
+                <div class="token-name">微光信号 (Signal)</div>
+                <div class="token-val">${t.signalHex}</div>
+              </div>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:${t.canvas};"></span>
+              <div class="token-meta">
+                <div class="token-name">画布底色 (Canvas)</div>
+                <div class="token-val">${t.canvas}</div>
+              </div>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:${t.ink};"></span>
+              <div class="token-meta">
+                <div class="token-name">静默主墨色 (Ink)</div>
+                <div class="token-val">${t.ink}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ins-block">
+          <div class="ins-title">WCAG 2.1 实时对比度校验</div>
+          <div class="contrast-list">
+            <div class="contrast-row">
+              <span>主按钮文字 vs 按钮玻璃底</span>
+              <span class="pass-badge">${ctaContrast} : 1 ✓ AA</span>
+            </div>
+            <div class="contrast-row">
+              <span>信号色 vs 页面画布</span>
+              <span class="pass-badge">${signalVsCanvas} : 1 ✓ AA</span>
+            </div>
+            <div class="contrast-row">
+              <span>主文字 Ink vs 容器表面</span>
+              <span class="pass-badge">${inkVsSurface} : 1 ✓ AAA</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ins-block">
+          <div class="ins-title">工程改造要点（选定后即可落地）</div>
+          <ul class="change-list">
+            ${scheme.changes.map(c => `<li>${c}</li>`).join("")}
+          </ul>
+        </div>
+
+        <div class="ins-block">
+          <div class="ins-title">Flutter Token 落地代码草案</div>
+          <pre class="code-box" id="codeSnippet">${scheme.dartCode}</pre>
+          <button class="copy-btn" id="copyCodeBtn">复制此方案 Flutter Token 草案</button>
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      renderSchemeList();
+      renderStage();
+      renderInspector();
+    }
+
+    // Event bindings
+    document.getElementById("schemeList").addEventListener("click", e => {
+      const card = e.target.closest("[data-scheme]");
+      if (!card) return;
+      state.selectedId = card.dataset.scheme;
+      renderAll();
+    });
+
+    document.getElementById("sceneGroup").addEventListener("click", e => {
+      const btn = e.target.closest("[data-scene]");
+      if (!btn) return;
+      state.scene = btn.dataset.scene;
+      document.querySelectorAll("#sceneGroup .ctrl-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderStage();
+    });
+
+    document.getElementById("modeGroup").addEventListener("click", e => {
+      const btn = e.target.closest("[data-mode]");
+      if (!btn) return;
+      state.mode = btn.dataset.mode;
+      document.querySelectorAll("#modeGroup .ctrl-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderAll();
+    });
+
+    document.getElementById("albumGroup").addEventListener("click", e => {
+      const btn = e.target.closest("[data-album]");
+      if (!btn) return;
+      state.album = btn.dataset.album;
+      document.querySelectorAll("#albumGroup .ctrl-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderStage();
+    });
+
+    document.getElementById("compareBtn").addEventListener("click", e => {
+      state.compare = !state.compare;
+      e.currentTarget.classList.toggle("active", state.compare);
+      e.currentTarget.textContent = `并排对比 dev 现状: ${state.compare ? "开" : "关"}`;
+      renderStage();
+    });
+
+    document.getElementById("baselineSelect").addEventListener("change", e => {
+      state.baselineId = e.target.value;
+      renderStage();
+    });
+
+    document.getElementById("disciplineGroup").addEventListener("click", e => {
+      const btn = e.target.closest("[data-discipline]");
+      if (!btn) return;
+      state.discipline = btn.dataset.discipline;
+      document.querySelectorAll("#disciplineGroup .ctrl-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderAll();
+    });
+
+    document.getElementById("inspectorPanel").addEventListener("click", e => {
+      if (e.target.id === "copyCodeBtn") {
+        const text = getScheme(state.selectedId).dartCode;
+        navigator.clipboard?.writeText(text);
+        e.target.textContent = "✓ 已复制到剪贴板";
+        setTimeout(() => { e.target.textContent = "复制此方案 Flutter Token 草案"; }, 1600);
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

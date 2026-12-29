@@ -49,6 +49,11 @@ class ThemeSettingsPage extends ConsumerWidget {
                 ],
               ),
               SizedBox(height: context.echoSpacing.lg),
+              _ColorThemePicker(
+                settings: settings,
+                onSelected: notifier.setColorTheme,
+              ),
+              SizedBox(height: context.echoSpacing.lg),
               _AppearanceSelector<EchoGlassQuality>(
                 title: '液态玻璃',
                 description: solid ? '已按系统辅助功能设置暂时使用纯色。' : null,
@@ -128,8 +133,11 @@ class _ModePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final light = EchoColors.light();
-    final dark = EchoColors.dark(oled: settings.oled);
+    final light = EchoColors.light(theme: settings.colorTheme);
+    final dark = EchoColors.dark(
+      theme: settings.colorTheme,
+      oled: settings.oled,
+    );
     final colors = context.echoColors;
     final spacing = context.echoSpacing;
     const modes = {
@@ -254,7 +262,7 @@ class _ThemeSample extends StatelessWidget {
             ),
           );
       final covers = [
-        colors.accent,
+        colors.primaryFill,
         const Color(0xffbd826b),
         const Color(0xff758cb1),
       ];
@@ -343,6 +351,292 @@ class _ThemeSample extends StatelessWidget {
         ),
         Positioned.fill(right: 11, top: 12, child: current),
       ],
+    );
+  }
+}
+
+class _ColorThemePicker extends StatelessWidget {
+  const _ColorThemePicker({required this.settings, required this.onSelected});
+
+  final AppearanceSettings settings;
+  final ValueChanged<EchoColorTheme> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = settings.colorTheme;
+    final spacing = context.echoSpacing;
+    final colors = context.echoColors;
+    final useDarkPreview = switch (settings.mode) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+    };
+
+    void select(EchoColorTheme theme) {
+      if (theme == selected) return;
+      EchoHaptics.play(context, EchoHaptic.selection);
+      onSelected(theme);
+    }
+
+    final large =
+        MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
+        MediaQuery.sizeOf(context).width < 340;
+
+    if (large) {
+      return EchoSettingsSection(
+        title: '主题配色',
+        grouped: true,
+        children: <Widget>[
+          for (final option in EchoColorTheme.values)
+            EchoChoiceRow(
+              title: option == EchoColorTheme.celadon
+                  ? '${option.label}（默认）'
+                  : option.label,
+              description: option.description,
+              selected: selected == option,
+              onPressed: () => select(option),
+            ),
+        ],
+      );
+    }
+
+    const themes = EchoColorTheme.values;
+    return EchoSettingsSection(
+      title: '主题配色',
+      children: <Widget>[
+        EchoCanvasGroup(
+          padding: EdgeInsets.all(spacing.xs),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 520) {
+                return Row(
+                  children: <Widget>[
+                    for (var i = 0; i < themes.length; i++) ...<Widget>[
+                      if (i > 0) SizedBox(width: spacing.xs),
+                      Expanded(
+                        child: _ColorThemeTile(
+                          theme: themes[i],
+                          isDefault: i == 0,
+                          compact: true,
+                          selected: selected == themes[i],
+                          useDarkPreview: useDarkPreview,
+                          oled: settings.oled,
+                          onPressed: () => select(themes[i]),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              }
+              return Column(
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: _ColorThemeTile(
+                          theme: themes[0],
+                          isDefault: true,
+                          selected: selected == themes[0],
+                          useDarkPreview: useDarkPreview,
+                          oled: settings.oled,
+                          onPressed: () => select(themes[0]),
+                        ),
+                      ),
+                      SizedBox(width: spacing.xs),
+                      Expanded(
+                        child: _ColorThemeTile(
+                          theme: themes[1],
+                          selected: selected == themes[1],
+                          useDarkPreview: useDarkPreview,
+                          oled: settings.oled,
+                          onPressed: () => select(themes[1]),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: spacing.xs),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: _ColorThemeTile(
+                          theme: themes[2],
+                          selected: selected == themes[2],
+                          useDarkPreview: useDarkPreview,
+                          oled: settings.oled,
+                          onPressed: () => select(themes[2]),
+                        ),
+                      ),
+                      SizedBox(width: spacing.xs),
+                      Expanded(
+                        child: _ColorThemeTile(
+                          theme: themes[3],
+                          selected: selected == themes[3],
+                          useDarkPreview: useDarkPreview,
+                          oled: settings.oled,
+                          onPressed: () => select(themes[3]),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        SizedBox(height: spacing.xs),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: spacing.xs),
+          child: Text(
+            selected.description,
+            style: context.echoTypography.metadata.copyWith(
+              color: colors.muted,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ColorThemeTile extends StatelessWidget {
+  const _ColorThemeTile({
+    required this.theme,
+    required this.selected,
+    required this.useDarkPreview,
+    required this.oled,
+    required this.onPressed,
+    this.isDefault = false,
+    this.compact = false,
+  });
+
+  final EchoColorTheme theme;
+  final bool selected;
+  final bool useDarkPreview;
+  final bool oled;
+  final bool isDefault;
+  final bool compact;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.echoColors;
+    final spacing = context.echoSpacing;
+    final sample = useDarkPreview
+        ? EchoColors.dark(theme: theme, oled: oled)
+        : EchoColors.light(theme: theme);
+
+    return EchoPressable(
+      key: ValueKey<String>('color-theme-${theme.name}'),
+      semanticLabel: '主题配色，${theme.label}${isDefault ? '，默认' : ''}',
+      selected: selected,
+      scaleOnPress: true,
+      borderRadius: context.echoRadii.surface,
+      onPressed: onPressed,
+      child: AnimatedContainer(
+        duration: context.echoMotion.resolve(context, context.echoMotion.state),
+        curve: context.echoMotion.easeOut,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? spacing.xs : spacing.sm,
+          vertical: compact ? spacing.xs : spacing.xs + 2,
+        ),
+        decoration: BoxDecoration(
+          color: selected
+              ? colors.selectionFill
+              : colors.raised.withValues(alpha: 0.45),
+          borderRadius: context.echoRadii.surface,
+          border: Border.all(
+            color: selected ? colors.ink : colors.divider,
+            width: selected ? 1.8 : 1,
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            _OpticalThemeSwatch(sample: sample),
+            SizedBox(width: spacing.xs + 2),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    theme.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.echoTypography.label.copyWith(
+                      color: selected ? colors.ink : colors.muted,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                  if (isDefault && !compact)
+                    Text(
+                      '默认',
+                      style: context.echoTypography.metadata.copyWith(
+                        fontSize: 11,
+                        color: colors.muted,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (selected) Icon(AppIcons.check, size: 16, color: colors.accent),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OpticalThemeSwatch extends StatelessWidget {
+  const _OpticalThemeSwatch({required this.sample});
+
+  final EchoColors sample;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: Container(
+        width: 34,
+        height: 34,
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          color: sample.canvas,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: sample.divider),
+        ),
+        child: Stack(
+          children: <Widget>[
+            Align(
+              alignment: AlignmentDirectional.bottomStart,
+              child: Container(
+                width: 17,
+                height: 17,
+                decoration: BoxDecoration(
+                  color: sample.primaryFill.withValues(
+                    alpha: sample.primaryGlassAlpha,
+                  ),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    width: 0.8,
+                  ),
+                ),
+              ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.topEnd,
+              child: Container(
+                width: 11,
+                height: 11,
+                decoration: BoxDecoration(
+                  color: sample.accent,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

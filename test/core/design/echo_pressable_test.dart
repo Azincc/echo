@@ -306,21 +306,32 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      app(EchoButton.primary(label: '保存', onPressed: () {})),
+      MaterialApp(
+        theme: AppTheme.dark(colorTheme: EchoColorTheme.crystal),
+        home: Scaffold(
+          body: Center(
+            child: EchoButton.primary(label: '保存', onPressed: () {}),
+          ),
+        ),
+      ),
     );
     final target = find.byType(EchoPressable);
     final colors = tester.element(target).echoColors;
-    expect(_background(tester, target), colors.accent);
+    expect(colors.primaryFill, isNot(colors.accent));
+    expect(_background(tester, target), colors.primaryFill);
     final pointer = await tester.startGesture(tester.getCenter(target));
     await tester.pump();
     expect(
       _background(tester, target),
-      Color.alphaBlend(colors.ink.withValues(alpha: .06), colors.accent),
+      Color.alphaBlend(colors.ink.withValues(alpha: .10), colors.primaryFill),
     );
-    expect(tester.widget<Text>(find.text('保存')).style?.color, colors.onAccent);
+    expect(
+      tester.widget<Text>(find.text('保存')).style?.color,
+      colors.onPrimaryFill,
+    );
     await pointer.cancel();
     await tester.pumpAndSettle();
-    expect(_background(tester, target), colors.accent);
+    expect(_background(tester, target), colors.primaryFill);
   });
 
   group('EchoPressable focus feedback', () {

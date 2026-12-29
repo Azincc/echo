@@ -6,6 +6,7 @@ import '../../core/design/tokens/echo_appearance.dart';
 class AppearanceSettings {
   const AppearanceSettings({
     this.mode = ThemeMode.system,
+    this.colorTheme = EchoColorTheme.celadon,
     this.oled = false,
     this.glassQuality = EchoGlassQuality.auto,
     this.hapticLevel = EchoHapticLevel.standard,
@@ -24,6 +25,7 @@ class AppearanceSettings {
       : 1.0;
 
   final ThemeMode mode;
+  final EchoColorTheme colorTheme;
   final bool oled;
   final EchoGlassQuality glassQuality;
   final EchoHapticLevel hapticLevel;
@@ -33,12 +35,14 @@ class AppearanceSettings {
 
   EchoAppearance get appearance => EchoAppearance(
     songRowStyle: songRowStyle,
+    colorTheme: colorTheme,
     glassQuality: glassQuality,
     hapticLevel: hapticLevel,
   );
 
   AppearanceSettings copyWith({
     ThemeMode? mode,
+    EchoColorTheme? colorTheme,
     bool? oled,
     EchoGlassQuality? glassQuality,
     EchoHapticLevel? hapticLevel,
@@ -48,6 +52,7 @@ class AppearanceSettings {
   }) {
     return AppearanceSettings(
       mode: mode ?? this.mode,
+      colorTheme: colorTheme ?? this.colorTheme,
       oled: oled ?? this.oled,
       glassQuality: glassQuality ?? this.glassQuality,
       hapticLevel: hapticLevel ?? this.hapticLevel,
@@ -59,6 +64,7 @@ class AppearanceSettings {
 
   Map<String, dynamic> toJson() => {
     'mode': mode.name,
+    'colorTheme': colorTheme.name,
     'oled': oled,
     'glassQuality': glassQuality.name,
     'hapticLevel': hapticLevel.name,
@@ -83,6 +89,11 @@ class AppearanceSettings {
         legacyGlassMode == 'light';
     return AppearanceSettings(
       mode: choice('mode', ThemeMode.values, ThemeMode.system),
+      colorTheme: choice(
+        'colorTheme',
+        EchoColorTheme.values,
+        EchoColorTheme.celadon,
+      ),
       oled: oled is bool ? oled : legacyPalette == 'amoled',
       glassQuality: savedQuality is String
           ? choice(
@@ -114,6 +125,7 @@ class AppearanceSettings {
   bool operator ==(Object other) =>
       other is AppearanceSettings &&
       other.mode == mode &&
+      other.colorTheme == colorTheme &&
       other.oled == oled &&
       other.glassQuality == glassQuality &&
       other.hapticLevel == hapticLevel &&
@@ -124,6 +136,7 @@ class AppearanceSettings {
   @override
   int get hashCode => Object.hash(
     mode,
+    colorTheme,
     oled,
     glassQuality,
     hapticLevel,

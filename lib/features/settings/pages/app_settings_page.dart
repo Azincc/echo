@@ -337,7 +337,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     final library = authState.currentLibrary;
     final librariesAsync = ref.watch(librariesProvider);
     final activeAddress = ref.watch(activeAddressProvider);
-    final themeMode = ref.watch(themeSettingsProvider.select((s) => s.mode));
+    final (themeMode, colorTheme) = ref.watch(
+      themeSettingsProvider.select((s) => (s.mode, s.colorTheme)),
+    );
     final homeLayout = ref.watch(homeLayoutProvider);
     final qualitySettings = ref.watch(audioQualitySettingsProvider);
     final crossfadeMs = ref.watch(crossfadeDurationMsProvider);
@@ -443,7 +445,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                   EchoSettingRow(
                     icon: AppIcons.appearance,
                     title: '外观与触觉',
-                    value: _themeModeText(themeMode),
+                    value: '${colorTheme.label} · ${_themeModeText(themeMode)}',
                     onPressed: () => _pushPage(const ThemeSettingsPage()),
                   ),
                   EchoSettingRow(

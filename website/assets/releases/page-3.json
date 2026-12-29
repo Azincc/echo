@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "tag_name": "1.1.9-dev.5",
+      "name": "Echoes 1.1.9-dev.5",
+      "published_at": "2026-12-13T03:59:07Z",
+      "prerelease": true,
+      "body": "开发版 · 6414c5949cd879b258fa5a9ca3d613c1fb7c8fa7\n\nfeat: 首页支持直接编辑、预览和调整栏目样式与数量，修复封面圆角跳变及歌单拼图不一致\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29550278,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27832122,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 10481545,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 31111722,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "1.1.9-dev.4",
       "name": "Echoes 1.1.9-dev.4",
       "published_at": "2026-12-12T11:22:47Z",
@@ -292,39 +325,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 30718842,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v1.1.0",
-      "name": "v1.1.0",
-      "published_at": "2026-12-02T13:20:11Z",
-      "prerelease": false,
-      "body": "# v1.1.0\n\n基于 `v1.0.5..v1.1.0`\n\n## 1. 特性新增\n\n- 音乐流首页可以调整板块顺序、隐藏板块，也可以将「我的」并入首页。顶栏服务器胶囊显示当前音乐库、线路和延迟，点开即可测速、切换线路或管理音乐库。\n- 每个音乐库单独保存播放队列、歌曲、进度和最近听过的 100 首单曲。切回音乐库后，可以从上次停下的位置继续。\n- 下载管理支持离线点播和连续播放当前库已下载的歌曲。「我的」集中展示下载任务、离线状态和聆听统计。\n- 播放器新增睡眠定时器，可自选 1 至 180 分钟或在本曲结束时暂停。ReplayGain 提供智能、曲目和专辑模式，可调整预放大并启用防削波。\n- 搜索结果按歌曲、专辑和歌手独立翻页，曲库长列表支持字母索引。\n\n## 2. bug修复\n\n- 消除迷你播放器单击展开前约 300 毫秒的双击判定等待。轻点封面、曲目信息或左侧区域的上下边缘即可展开，底边横拖可调进度。\n- 下载文件被移走时，单曲播放会提示重新下载；批量播放会跳过缺失文件，继续播放可用曲目。\n\n## 3. 其他修改\n\n- `1.0.5+16` 保存的旧播放会话缺少音乐库标识。升级后，各库从首次点歌起保存独立队列和进度，原始记录保留在本机。\n- 上线中英双语官网，并增加项目文档与下载入口。[Echoes 官网](https://echoesmusic.app/)",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29156946,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27406022,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 10266676,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30718390,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

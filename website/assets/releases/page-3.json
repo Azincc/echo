@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "tag_name": "1.1.9-dev.6",
+      "name": "Echoes 1.1.9-dev.6",
+      "published_at": "2026-12-22T02:20:31Z",
+      "prerelease": true,
+      "body": "开发版 · 4b76307eafd380d1343b940a0588fb8915f89525\n\nfeat: 重构液态玻璃界面和悬浮导航，优化播放器跟手开合、队列与触觉反馈\n\n与正式版共用应用数据，请仅安装更新的版本。iOS 包未签名。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 31065075,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 29428839,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 11079294,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 32692055,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "1.1.9-dev.5",
       "name": "Echoes 1.1.9-dev.5",
       "published_at": "2026-12-13T03:59:07Z",
@@ -292,39 +325,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 30652854,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v1.1.1",
-      "name": "v1.1.1",
-      "published_at": "2026-12-02T14:08:18Z",
-      "prerelease": false,
-      "body": "## Android 侧滑返回\n\n- 从专辑详情侧滑返回并按住时，封面跟随详情页移动。松手确认后，封面从手指停下时的位置飞回列表缩略图。取消手势会让详情页和封面一起复位。\n\n本次覆盖发布的构建号为 19，版本号仍为 1.1.1。已安装上一构建的 Android 用户可以下载相同架构的 APK 直接覆盖安装。应用内更新检查按版本号判断，因此不会提示这次同版本更新。\n",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29157398,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27406474,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-release-unsigned.ipa",
-          "size": 10267163,
-          "content_type": "application/octet-stream",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30718842,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

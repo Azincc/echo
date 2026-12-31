@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "tag_name": "v1.1.1",
+      "name": "v1.1.1",
+      "published_at": "2026-12-02T14:08:18Z",
+      "prerelease": false,
+      "body": "## Android 侧滑返回\n\n- 从专辑详情侧滑返回并按住时，封面跟随详情页移动。松手确认后，封面从手指停下时的位置飞回列表缩略图。取消手势会让详情页和封面一起复位。\n\n本次覆盖发布的构建号为 19，版本号仍为 1.1.1。已安装上一构建的 Android 用户可以下载相同架构的 APK 直接覆盖安装。应用内更新检查按版本号判断，因此不会提示这次同版本更新。\n",
+      "assets": [
+        {
+          "name": "app-arm64-v8a-release.apk",
+          "size": 29157398,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-armeabi-v7a-release.apk",
+          "size": 27406474,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-release-unsigned.ipa",
+          "size": 10267163,
+          "content_type": "application/octet-stream",
+          "state": "uploaded"
+        },
+        {
+          "name": "app-x86_64-release.apk",
+          "size": 30718842,
+          "content_type": "application/vnd.android.package-archive",
+          "state": "uploaded"
+        }
+      ]
+    },
+    {
       "tag_name": "v1.1.0",
       "name": "v1.1.0",
       "published_at": "2026-12-02T13:20:11Z",
@@ -280,33 +313,6 @@
         {
           "name": "app-x86_64-release.apk",
           "size": 30844980,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        }
-      ]
-    },
-    {
-      "tag_name": "v0.4.10",
-      "name": "v0.4.10",
-      "published_at": "2026-03-21T10:55:11Z",
-      "prerelease": false,
-      "body": "chore: align app version with release tag",
-      "assets": [
-        {
-          "name": "app-arm64-v8a-release.apk",
-          "size": 29152484,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-armeabi-v7a-release.apk",
-          "size": 27450712,
-          "content_type": "application/vnd.android.package-archive",
-          "state": "uploaded"
-        },
-        {
-          "name": "app-x86_64-release.apk",
-          "size": 30713928,
           "content_type": "application/vnd.android.package-archive",
           "state": "uploaded"
         }

@@ -167,6 +167,8 @@ class EditableSongMetadata {
   final String comment;
   final String composer;
   final String label;
+  final List<String> clearFields;
+  final bool setAlbumArtist;
 
   const EditableSongMetadata({
     this.title = '',
@@ -182,50 +184,58 @@ class EditableSongMetadata {
     this.comment = '',
     this.composer = '',
     this.label = '',
+    this.clearFields = const [],
+    this.setAlbumArtist = false,
   });
+
+  // Read only file tags. Clear/replace instructions belong to a new edit.
+  factory EditableSongMetadata.fromJson(Map<String, dynamic> json) {
+    return EditableSongMetadata(
+      title: json['title'] as String? ?? '',
+      artist: json['artist'] as String? ?? '',
+      album: json['album'] as String? ?? '',
+      albumArtist: json['albumArtist'] as String? ?? '',
+      trackNumber: json['trackNumber'] as int? ?? 0,
+      discNumber: json['discNumber'] as int? ?? 0,
+      year: json['year'] as int? ?? 0,
+      genre: json['genre'] as String? ?? '',
+      lyrics: json['lyrics'] as String? ?? '',
+      coverUrl: json['coverUrl'] as String? ?? '',
+      comment: json['comment'] as String? ?? '',
+      composer: json['composer'] as String? ?? '',
+      label: json['label'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> _optionalTags() => {
+    if (album.trim().isNotEmpty) 'album': album,
+    if (albumArtist.trim().isNotEmpty) 'albumArtist': albumArtist,
+    if (trackNumber > 0) 'trackNumber': trackNumber,
+    if (discNumber > 0) 'discNumber': discNumber,
+    if (year > 0) 'year': year,
+    if (genre.trim().isNotEmpty) 'genre': genre,
+    if (lyrics.trim().isNotEmpty) 'lyrics': lyrics,
+    if (coverUrl.trim().isNotEmpty) 'coverUrl': coverUrl,
+    if (comment.trim().isNotEmpty) 'comment': comment,
+    if (composer.trim().isNotEmpty) 'composer': composer,
+    if (label.trim().isNotEmpty) 'label': label,
+  };
+
+  bool get _isEmpty =>
+      title.trim().isEmpty && artist.trim().isEmpty && _optionalTags().isEmpty;
 
   Map<String, dynamic> toJson() {
     return {
       'title': title,
       'artist': artist,
-      'album': album,
-      'albumArtist': albumArtist,
-      'trackNumber': trackNumber,
-      'discNumber': discNumber,
-      'year': year,
-      'genre': genre,
-      'lyrics': lyrics,
-      'coverUrl': coverUrl,
-      'comment': comment,
-      'composer': composer,
-      'label': label,
+      ..._optionalTags(),
+      if (clearFields.isNotEmpty) 'clearFields': clearFields,
+      if (setAlbumArtist) 'setAlbumArtist': true,
     };
   }
 }
 
 enum MetadataSearchDimension { title, album, artist }
-
-class MetadataCandidate {
-  final String source;
-  final String trackId;
-  final EditableSongMetadata metadata;
-
-  const MetadataCandidate({
-    required this.source,
-    required this.trackId,
-    required this.metadata,
-  });
-}
-
-class MetadataCandidatesResponse {
-  final EditableSongMetadata current;
-  final List<MetadataCandidate> candidates;
-
-  const MetadataCandidatesResponse({
-    required this.current,
-    required this.candidates,
-  });
-}
 
 class MetadataApplyJobStatus {
   final String jobId;
@@ -277,6 +287,7 @@ class MetadataApplyJobStatus {
 /// Embed Service API 客户端
 class EmbedServiceClient {
   static const Duration _defaultReceiveTimeout = Duration(seconds: 15);
+  static const Duration _metadataReadTimeout = Duration(seconds: 4);
   static const Duration _metadataApplyReceiveTimeout = Duration(seconds: 30);
 
   final Dio _dio;
@@ -768,6 +779,46 @@ class EmbedServiceClient {
     }
   }
 
+  Map<String, dynamic> _metadataSongReference(
+    EmbedServiceConfig config,
+    Song song,
+  ) => {'id': song.id, 'path': song.path, 'libraryId': config.libraryId};
+
+  /// Empty dimensions skip external searches. Omit library display values so
+  /// the service cannot echo them as file tags when a read fails.
+  Future<EditableSongMetadata?> readCurrentMetadata({
+    required EmbedServiceConfig config,
+    required Song song,
+  }) async {
+    if (!config.isConfigured || (song.path ?? '').trim().isEmpty) return null;
+
+    try {
+      final response = await _dio.post(
+        '${config.baseUrl}/v1/metadata/candidates',
+        data: {
+          'song': _metadataSongReference(config, song),
+          'search': {'dimensions': const <String>[]},
+        },
+        options: Options(
+          headers: {'X-API-Key': config.apiKey},
+          connectTimeout: _metadataReadTimeout,
+          sendTimeout: _metadataReadTimeout,
+          receiveTimeout: _metadataReadTimeout,
+        ),
+      );
+      if (response.statusCode != 200) return null;
+      final current = _asMap(response.data)?['current'];
+      if (current is! Map<String, dynamic>) return null;
+      final metadata = EditableSongMetadata.fromJson(current);
+      return metadata._isEmpty ? null : metadata;
+    } on DioException {
+      return null;
+    } on TypeError {
+      // Older services may return an incompatible tag schema.
+      return null;
+    }
+  }
+
   Future<String> applyMetadata({
     required EmbedServiceConfig config,
     required Song song,
@@ -781,11 +832,7 @@ class EmbedServiceClient {
       final response = await _dio.post(
         '${config.baseUrl}/v1/metadata/apply',
         data: {
-          'song': {
-            'id': song.id,
-            'path': song.path,
-            'libraryId': config.libraryId,
-          },
+          'song': _metadataSongReference(config, song),
           'metadata': metadata.toJson(),
         },
         options: Options(
